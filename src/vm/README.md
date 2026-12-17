@@ -7,7 +7,7 @@ This document provides a deep dive into the architecture of a high-performance, 
 The VM is built on a foundation of clean architecture and modern software design principles. The core philosophy is to achieve a clear **separation of concerns**, ensuring that each component of the system is decoupled, independently testable, and highly cohesive.
 
 This results in a system that is:
--   **Modular:** Logic is encapsulated in distinct, well-defined packages (`vm`, `bytecode`, `objects`, `executors`).
+-   **Modular:** Logic is encapsulated in distinct, well-defined packages (`vm`, `bytecode`, `objects`, `handler`, `sequencers`).
 -   **Extensible:** Adding new features, such as new instructions, is a clean and safe process that does not require modifying the core execution engine.
 -   **Maintainable:** The codebase is easy to navigate, understand, and debug due to its logical structure and adherence to the Single Responsibility Principle.
 
@@ -17,20 +17,20 @@ This results in a system that is:
 
 ### 1. The Instruction Set Architecture: A Data-Driven Approach
 
-The heart of the VM's consistency lies in `vm/bytecode/opcodes.go`. Instead of scattering magic numbers and instruction details across the codebase, this file implements a **metadata-driven system**.
+The heart of the VM's consistency lies in the per-opcode metadata defined alongside each executor (e.g., `opcodes.NewOpcode(OpConstantId, operands, "OpConstant")` in `sequencers/native`). Instead of scattering magic numbers and instruction details across the codebase, this implements a **metadata-driven system**.
 
--   **Single Source of Truth (SSoT):** A central `_opcodesDetail` slice acts as a database for the entire instruction set. Each opcode is defined here with its name and the precise structure of its operands (e.g., one 2-byte operand, or one 2-byte followed by a 1-byte).
+-   **Single Source of Truth (SSoT):** Each opcode declares, via `opcodes.OperandFeature`, the precise structure of its operands (e.g., one 2-byte operand, or one 2-byte followed by a 1-byte).
 -   **Automated Behavior:** Components like the compiler, disassembler, and the VM's execution loop *query* this central source to understand how to build, format, or execute bytecode.
--   **Effortless Maintenance:** To modify an instruction (e.g., add an operand), only the central definition in `opcodes.go` needs to be changed. The rest of the system adapts automatically, drastically reducing the risk of bugs.
+-   **Effortless Maintenance:** To modify an instruction (e.g., add an operand), only the central definition in the executor needs to be changed. The rest of the system adapts automatically, drastically reducing the risk of bugs.
 
 ### 2. The Execution Engine: A Strategic Choice for Modularity
 
-The VM's core execution loop deliberately avoids a monolithic `switch` statement. Instead, it uses the **Strategy Pattern** in its purest form, implemented across `vm/sequencer.go` and `vm/executors.go`. This is a fundamental architectural decision that prioritizes long-term health and flexibility over trivial micro-optimizations.
+The VM's core execution loop deliberately avoids a monolithic `switch` statement. Instead, it uses the **Strategy Pattern** in its purest form, implemented across `vm/sequencers/` and the `handler` package. This is a fundamental architectural decision that prioritizes long-term health and flexibility over trivial micro-optimizations.
 
 -   **Architecture Over Micro-Performance:** Even if a giant `switch` statement were to be faster by a small margin, it would be a complicated choice. The value of this architecture is not measured in clock cycles, but in **flexibility and maintainability**.
 -   **Encapsulated Logic:** The logic for each opcode is encapsulated in its own dedicated `struct` (e.g., `OpConstant`, `OpBinary`), which implements the `IOpExecutor` interface. Each executor is a small, focused "specialist."
 -   **Pragmatic Performance:** While prioritizing design, the system remains performant. During initialization, the `Sequencer` creates a slice of **direct function pointers** to each executor's `Execute` method. This means the main loop performs a direct function call, which is extremely fast, avoiding any dynamic dispatch overhead at runtime.
--   **Reverse Operand Decoding:** A key implementation detail of the VM's decoder is its "reverse operand" strategy. Operands for an instruction are read backwards from the bytecode stream. This convention simplifies the decoding logic but requires that all `IOpExecutor` implementations read their operands in reverse order (e.g., `decoder.Read(0)` accesses the last operand). This is a crucial convention to follow when adding new instructions.
+-   **Reverse Operand Decoding:** A key implementation detail of the VM's decoder is its "reverse operand" strategy. Operands for an instruction are read backwards from the bytecode stream. This convention simplifies the decoding logic but requires that all `IOpExecutor` implementations read their operands in reverse order (e.g., `decoder.Operand(0)` accesses the last operand). This is a crucial convention to follow when adding new instructions.
 
 ### 3. Modular Architecture: The Sequencer as an Interchangeable Engine
 
@@ -70,22 +70,23 @@ This design ensures that every instruction operates under the **Principle of Lea
 
 #### The Handshake Protocol:
 
-1.  **Granular Access Contracts (`core/iaccess.go`):** The system defines a hierarchy of Go interfaces (`IVMStackOnly`, `IVMReadOnly`, `IVMControlFlow`, etc.). Each interface acts as a formal contract, exposing only the minimal set of VM functionalities required for a specific class of operations (e.g., stack manipulation, control flow changes, read-only access).
+1.  **Granular Access Contracts (`handler/iaccess.go`):** The system defines a hierarchy of Go interfaces (`IVMStackOnly`, `IVMReadOnly`, `IVMControlFlow`, etc.). Each interface acts as a formal contract, exposing only the minimal set of VM functionalities required for a specific class of operations (e.g., stack manipulation, control flow changes, read-only access).
 
 2.  **The Sequencer as the Policy Maker:** The `Sequencer` is the sole authority on security policy. It is responsible for deciding which access contract (which interface) is appropriate for each opcode. For instance, its policy dictates that `OpConstant` should only have read-only access, while `OpJump` requires control-flow privileges.
 
-3.  **The Executor as the Verifier:** Each `IOpExecutor`'s constructor accepts a base `IVM` interface, allowing for a uniform signature that enables clean auto-registration via `init()` functions. However, as its very first action, the constructor performs a type assertion to verify that the provided VM object implements the *exact* specific interface it requires to function correctly.
+3.  **The Executor as the Verifier:** Each `IOpExecutor` is constructed with a uniform, parameter-less signature that enables clean auto-registration via `init()` functions. However, when the executor is later bound to a VM via its `Bind` method, that method performs a type assertion to verify that the provided VM object implements the *exact* specific interface it requires to function correctly.
 
     ```go
-    // Example from the NewOpArray constructor
-    func NewOpArray(vm core.IVM, op *bytecode.Opcodes) (core.IOpExecutor, error) {
+    // Example from the Bind method of a typical executor
+    func (op *OpConstant) Bind(vm handler.IVM) error {
         // The executor verifies that the policy supplied by the Sequencer is correct.
-        vmFullAccess, ok := vm.(core.IVMFullAccess)
+        vmT, ok := vm.(handler.IVMFullAccess)
         if !ok {
             // If the contract is not met, the VM fails to initialize.
-            return nil, fmt.Errorf("vm does not implement IVMFullAccess")
+            return fmt.Errorf("vm does not implement IVMFullAccess")
         }
-        return &OpArray{ vm: vmFullAccess, ... }, nil
+        op.vm = vmT
+        return nil
     }
     ```
 
