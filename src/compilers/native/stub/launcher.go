@@ -14,10 +14,12 @@ import (
 
 // Launcher represents a system that facilitates compilation, setup, and execution of bytecode through a virtual machine.
 type Launcher struct {
-	gk      objects.IGateKeeper
-	vm      *handler.VM
-	debug   bool
-	entries map[string]uint
+	gk        objects.IGateKeeper
+	seq       handler.ISequencer
+	bc        *bytecode.Bytecode
+	vm        *handler.VM
+	debug     bool
+	entries   map[string]uint
 }
 
 // NewLauncher creates and returns a new instance of Launcher with a pre-initialized GateKeeper.
@@ -62,6 +64,8 @@ func (l *Launcher) Setup(seqId string, sources []*FileInfo) error {
 			return err
 		}
 	}
+	l.seq = seq
+	l.bc = bc
 	if l.debug {
 		d := bytecode.NewDisassembler(bc, seq)
 		_ = d.Disassemble(log.Writer())
@@ -69,6 +73,17 @@ func (l *Launcher) Setup(seqId string, sources []*FileInfo) error {
 	l.vm = handler.NewVM(l.gk, seq, seq)
 	l.entries, err = l.vm.Setup(loader, bc)
 	return err
+}
+
+// Bytecode returns the compiled bytecode produced by the most recent Setup call.
+func (l *Launcher) Bytecode() *bytecode.Bytecode {
+	return l.bc
+}
+
+// Disassembler returns a Disassembler bound to the launcher's bytecode and opcodes,
+// ready to decode instruction sequences for inspection (e.g. in codegen tests).
+func (l *Launcher) Disassembler() *bytecode.Disassembler {
+	return bytecode.NewDisassembler(l.bc, l.seq)
 }
 
 // Exec executes a specified entry point with given arguments and returns the results or an error if execution fails.

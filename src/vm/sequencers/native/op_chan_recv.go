@@ -72,7 +72,7 @@ func (op *OpChanRecv) Execute(decoder *handler.Decoder) {
 
 	// We must block until a value is available.
 	op.vm.StackPush(chObj)
-	op.vm.SetIp(op.vm.GetIp() - 1)
+	op.vm.SetIp(op.vm.GetIpStart())
 	op.vm.BlockCurrentCore()
 	data.AddRecv(op.vm.CoreId())
 }

@@ -54,8 +54,11 @@ func (op *OpChanSend) Execute(decoder *handler.Decoder) {
 	}
 	data := ch.Data()
 
+	// If a receiver is already waiting, hand the value directly to it. This is a rendezvous and
+	// must bypass the capacity check, otherwise an unbuffered channel (capacity 0) would drop the
+	// value and the woken receiver would find an empty buffer and block forever (livelock).
 	if wakeId, wakeOk := data.GetRecv(); wakeOk {
-		data.AddBuffer(val)
+		data.AddBufferForRecv(val)
 		op.vm.WakeCore(wakeId)
 		return
 	}
@@ -68,7 +71,7 @@ func (op *OpChanSend) Execute(decoder *handler.Decoder) {
 	// Otherwise, we must block. Restore the stack and IP to retry this instruction later.
 	op.vm.StackPush(chObj)
 	op.vm.StackPush(val)
-	op.vm.SetIp(op.vm.GetIp() - 1)
+	op.vm.SetIp(op.vm.GetIpStart())
 	op.vm.BlockCurrentCore()
 	data.AddSend(op.vm.CoreId())
 }

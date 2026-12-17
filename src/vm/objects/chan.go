@@ -26,6 +26,15 @@ func (data *ChanData) AddBuffer(val IObject) bool {
 	return true
 }
 
+// AddBufferForRecv appends a value to the buffer regardless of capacity. This is used to perform a
+// direct rendezvous delivery to a receiver that is already blocked waiting on the channel: the value
+// will be immediately consumed by that receiver, so the capacity limit must not apply. This is
+// essential for unbuffered channels (capacity 0), where the only way to hand a value to a waiting
+// receiver is to bypass the capacity check.
+func (data *ChanData) AddBufferForRecv(val IObject) {
+	data.buffer = append(data.buffer, val)
+}
+
 // GetBuffer retrieves the first element from the buffer if available, removing it; returns nil if the buffer is empty.
 func (data *ChanData) GetBuffer() IObject {
 	if len(data.buffer) == 0 {

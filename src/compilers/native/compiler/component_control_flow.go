@@ -174,12 +174,15 @@ func (c *ControlFlow) SwitchStmt(node *ast.SwitchStmt) error {
 	// 2. Iterate over all 'case' statements (except 'default', which we handle at the end)
 	for _, clauseStmt := range node.Body.List {
 		clause := clauseStmt.(*ast.CaseClause)
+		// Save the default clause for later. A 'default' clause has no case
+		// expressions (clause.List == nil), so this check must happen *before*
+		// the range loop below, which would otherwise iterate zero times and
+		// never detect the default clause.
+		if clause.List == nil {
+			defaultClause = clause
+			continue
+		}
 		for _, clauseEntry := range clause.List {
-			// Save the default clause for later
-			if clause.List == nil {
-				defaultClause = clause
-				continue
-			}
 			// Back-patch: connect previous case jumps to this one
 			afterPreviousCasePos := scope.InstructionsLen()
 			for _, pos := range jumpsToNextCase {

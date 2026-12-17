@@ -16,6 +16,21 @@ type DisassemblerOpcode struct {
 	operands []int
 }
 
+// Name returns the opcode's human-readable name (e.g. "OpJumpFalsy").
+func (d *DisassemblerOpcode) Name() string {
+	return d.name
+}
+
+// Start returns the byte offset at which the instruction begins within the code slice.
+func (d *DisassemblerOpcode) Start() int {
+	return d.start
+}
+
+// Operands returns the decoded operand values for the instruction.
+func (d *DisassemblerOpcode) Operands() []int {
+	return d.operands
+}
+
 // Disassembler is used to analyze and break down bytecode into readable instructions through opcode resolution.
 // It links a Bytecode object and opcode manager to interpret operations and their respective instructions.
 type Disassembler struct {
@@ -59,6 +74,35 @@ func (d *Disassembler) Disassemble(writer io.Writer) error {
 		_, _ = fmt.Fprintf(writer, "total objects: %d\n", count)
 	}
 	return nil
+}
+
+// Instructions decodes the raw bytecode into a structured slice of DisassemblerOpcode,
+// exposing each instruction's name, start offset, and operands. This is the programmatic
+// counterpart to Disassemble (which only writes formatted text) and is intended for
+// tests and tooling that need to assert on the generated instruction sequence.
+func (d *Disassembler) Instructions(code []byte) ([]DisassemblerOpcode, error) {
+	return d.disassembleInstructions(code)
+}
+
+// FuncInstructions locates the function named name within the bytecode and returns its
+// decoded instruction sequence. It scans every container (compiled functions are stored
+// in the constants container) and returns the first match. It returns an error if the
+// function cannot be found. This is the primary entry point for codegen tests that need
+// to assert on the exact opcode sequence emitted for a single function.
+func (d *Disassembler) FuncInstructions(name string) ([]DisassemblerOpcode, error) {
+	for _, container := range d.cd.Containers() {
+		for _, obj := range container.Objects() {
+			fn, ok := obj.(*objects.Func)
+			if !ok {
+				continue
+			}
+			if fn.Name() != name {
+				continue
+			}
+			return d.disassembleInstructions(fn.Code())
+		}
+	}
+	return nil, fmt.Errorf("function %q not found in bytecode", name)
 }
 
 // disassembleObject generates a disassembly of the provided object and returns it as a slice of strings or an error.

@@ -24,6 +24,7 @@ type Core struct {
 	frames           *Frames
 	currFrame        *Frame
 	ip               uint
+	ipStart          uint
 	sequencer        []*Decoder
 	sequencerMask    int
 	imports          *Imports
@@ -257,6 +258,14 @@ func (v *Core) SetIp(ip uint) {
 // GetIp retrieves the current instruction pointer value from the virtual machine.
 func (v *Core) GetIp() uint {
 	return v.ip
+}
+
+// GetIpStart retrieves the start address of the instruction currently being executed.
+// This is the address at which the current instruction's header begins, which is needed
+// by blocking operations (e.g. channel send/recv) that must rewind the instruction pointer
+// to retry the current instruction after being woken up.
+func (v *Core) GetIpStart() uint {
+	return v.ipStart
 }
 
 // Call executes a function or method with the specified number of arguments and handles variadic functions if applicable.
@@ -504,12 +513,12 @@ func (v *Core) Finalize() int {
 
 // Execute processes the current instruction in the Core, updating the instruction pointer and executing the decoded operation.
 func (v *Core) Execute() {
+	v.ipStart = v.ip
 	opcode, headerSize := v.currFrame.Fetch(v.ip)
 	decoder := v.sequencer[opcode&v.sequencerMask]
 	v.ip += headerSize + decoder.OperandsSize() - 1 //zero-based index
 	decoder.DecodeReverse(v.currFrame, v.ip)
 	v.ip++ //next instruction
-	//log.Printf("Executing instruction opcode: %d name: %s ip: %d decoded: %v", opcode, decoder.Name(), v.ip, decoder.decodedOperands[:decoder.operandsSize])
 	decoder.Execute()
 }
 

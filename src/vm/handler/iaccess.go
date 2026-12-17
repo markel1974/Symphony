@@ -72,6 +72,7 @@ type IVMControlFlow interface {
 	IVMFrameOnly
 	SetIp(ip uint)
 	GetIp() uint
+	GetIpStart() uint
 }
 
 // IVMFullAccess is an interface that merges IVMReadWrite and IVMControlFlow functionalities with additional execution controls.
