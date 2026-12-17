@@ -26,11 +26,12 @@ type GateAllocator struct {
 	poolError         sync.Pool
 
 	// Pools for containers
-	poolBytes  sync.Pool
-	poolArray  sync.Pool
-	poolMap    sync.Pool
-	poolStruct sync.Pool
-	poolChan   sync.Pool
+	poolBytes       sync.Pool
+	poolArray       sync.Pool
+	poolMap         sync.Pool
+	poolStruct      sync.Pool
+	poolChan        sync.Pool
+	poolSelectTable sync.Pool
 
 	// Pools for iterators
 	poolArrayIterator  sync.Pool
@@ -72,6 +73,7 @@ func NewGateAllocator(gk *GateKeeper) *GateAllocator {
 	ga.poolMap.New = ga.allocatedObjects.NewMap
 	ga.poolStruct.New = ga.allocatedObjects.NewStruct
 	ga.poolChan.New = ga.allocatedObjects.NewChan
+	ga.poolSelectTable.New = ga.allocatedObjects.NewSelectTable
 	ga.poolAny.New = ga.allocatedObjects.NewAny
 
 	// Iterators
@@ -190,6 +192,13 @@ func (f *GateAllocator) NewTime(frame int, value time.Time) IObject {
 func (f *GateAllocator) NewBytes(frame int, v []byte) IObject {
 	obj := f.poolBytes.Get().(*Bytes)
 	obj.Setup(frame, v)
+	return obj
+}
+
+// NewSelectTable creates and returns a new SelectTable object from the pool using the given frame and table data.
+func (f *GateAllocator) NewSelectTable(frame int, table []byte) IObject {
+	obj := f.poolSelectTable.Get().(*SelectTable)
+	obj.Setup(frame, table)
 	return obj
 }
 

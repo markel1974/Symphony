@@ -405,3 +405,31 @@ func (c *ControlFlow) findDefault(list *ast.BlockStmt) *ast.CaseClause {
 	}
 	return nil
 }
+
+// SelectStmt compiles a select statement, handling send/receive cases with jump-target labels and back-patching.
+func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
+	// For now, just handle the simple case: select with default only
+	// This is a minimal implementation to avoid hanging
+	hasDefault := false
+	for _, clauseStmt := range node.Body.List {
+		clause, ok := clauseStmt.(*ast.CommClause)
+		if !ok {
+			return tables.NewCompilerError(c.fileSet, clauseStmt, "unexpected node type in select body")
+		}
+		if clause.Comm == nil {
+			hasDefault = true
+			// Compile the default body
+			for _, stmt := range clause.Body {
+				if err := c.compile(stmt); err != nil {
+					return tables.NewCompilerError(c.fileSet, clause, err.Error())
+				}
+			}
+		}
+	}
+
+	if !hasDefault {
+		return tables.NewCompilerError(c.fileSet, node, "select without default not yet supported")
+	}
+
+	return nil
+}

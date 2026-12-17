@@ -104,6 +104,11 @@ func (f *AllocatedObjects) NewBytes() any {
 	return f.add(newBytes(NewAllocator(f.gk, FrameStatic), []byte{}))
 }
 
+// NewSelectTable allocates and returns a new SelectTable object, initializing it with an empty table.
+func (f *AllocatedObjects) NewSelectTable() any {
+	return f.add(newSelectTable(NewAllocator(f.gk, FrameStatic), []byte{}))
+}
+
 // NewArray allocates and returns a new array object, using the internal GateKeeper and predefined configuration.
 func (f *AllocatedObjects) NewArray() any {
 	return f.add(newArray(NewAllocator(f.gk, FrameStatic), []IObject{}))

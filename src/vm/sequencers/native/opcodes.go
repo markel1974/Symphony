@@ -192,6 +192,9 @@ const (
 	// OpChanRecvId receives a value from a channel.
 	OpChanRecvId
 
+	// OpSelectId represents an operation for selecting among multiple channel operations in a virtual machine context.
+	OpSelectId
+
 	// OpUnknownId represents an undefined and latest opcode in the instruction set
 	OpUnknownId
 )

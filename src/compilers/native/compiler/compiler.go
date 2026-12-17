@@ -192,6 +192,8 @@ func (c *Compiler) compile(in ast.Node) error {
 		err = c.functions.ExprStmt(node)
 	case *ast.SendStmt:
 		err = c.functions.SendStmt(node)
+	case *ast.SelectStmt:
+		err = c.controlFlow.SelectStmt(node)
 	case *ast.RangeStmt:
 		err = c.loops.RangeStmt(node)
 	case *ast.ForStmt:

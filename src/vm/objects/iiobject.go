@@ -80,6 +80,7 @@ type IGateAllocator interface {
 	NewFunc(frame int, name string, instructions []byte, numLocals int, numParameters int, varArgs bool, sourceMap map[int]int) IObject
 	NewFuncImport(frame int, name string, args int, fn Invocable) IObject
 	NewFuncJit(frame int, name string, data []byte) IObject
+	NewSelectTable(frame int, table []byte) IObject
 	NewArray(frame int, values []IObject) IObject
 	NewBool(frame int, value bool) IObject
 	NewBytes(frame int, value []byte) IObject

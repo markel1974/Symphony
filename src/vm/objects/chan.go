@@ -78,6 +78,26 @@ func (data *ChanData) AddSend(id uint) {
 	data.sendQueue = append(data.sendQueue, id)
 }
 
+// SendQueueLen returns the number of senders waiting on the channel.
+func (data *ChanData) SendQueueLen() int {
+	return len(data.sendQueue)
+}
+
+// RecvQueueLen returns the number of receivers waiting on the channel.
+func (data *ChanData) RecvQueueLen() int {
+	return len(data.recvQueue)
+}
+
+// BufferLen returns the number of elements currently in the buffer.
+func (data *ChanData) BufferLen() int {
+	return len(data.buffer)
+}
+
+// Capacity returns the maximum number of elements the buffer can hold.
+func (data *ChanData) Capacity() int {
+	return data.capacity
+}
+
 // Chan represents a memory-managed channel structure with send/receive queues and a buffer for object storage.
 type Chan struct {
 	IAllocator
