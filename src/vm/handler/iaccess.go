@@ -87,4 +87,10 @@ type IVMFullAccess interface {
 	Shutdown(err error)
 	BlockCurrentCore()
 	WakeCore(id uint)
+
+	// Panic raises a Symphony-level panic with the given value, initiating the
+	// same unwinding process used by the panic() builtin. It allows sequencer
+	// operations (such as sending on a closed channel) to trigger a panic that a
+	// deferred recover() can handle, rather than shutting the whole VM down.
+	Panic(value objects.IObject)
 }

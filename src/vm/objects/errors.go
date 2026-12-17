@@ -50,6 +50,20 @@ var (
 
 	// ErrIndexInvalidValueType represents an error occurring when an index operation involves an invalid index Code type.
 	ErrIndexInvalidValueType = errors.New("invalid index Code type")
+
+	// ErrCloseNilChannel is returned when attempting to close a nil channel.
+	// It mirrors the Go runtime panic "close of nil channel" and should be
+	// surfaced to the Symphony code as a panic.
+	ErrCloseNilChannel = errors.New("close of nil channel")
+
+	// ErrCloseClosedChannel is returned when attempting to close a channel that
+	// has already been closed. It mirrors the Go runtime panic "close of closed
+	// channel" and should be surfaced to the Symphony code as a panic.
+	ErrCloseClosedChannel = errors.New("close of closed channel")
+
+	// ErrSendOnClosedChannel is returned when attempting to send on a closed
+	// channel. It mirrors the Go runtime panic "send on closed channel".
+	ErrSendOnClosedChannel = errors.New("send on closed channel")
 )
 
 // NewInvalidArgumentError creates and returns an error indicating that an argument has an invalid type.

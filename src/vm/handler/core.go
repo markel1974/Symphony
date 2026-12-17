@@ -327,6 +327,14 @@ func (v *Core) Call(value objects.IObject, async bool, spread bool, numArgs int)
 
 // CallObject invokes a callable object with the given arguments and handles stack cleanup and error management.
 func (v *Core) CallObject(value objects.IObject, numArgs int, args ...objects.IObject) {
+	// recover() is a special builtin that must be intercepted at the frame level
+	// because it needs access to the panic state maintained during unwinding.
+	// The builtin itself cannot reach the *Frame, so we handle it here.
+	if fi, ok := value.(*objects.FuncInternal); ok && fi.CallId() == objects.CallIdRecover {
+		v.stack.DecrementCount(uint(numArgs) + 1)
+		v.handleRecover()
+		return
+	}
 	retCount, ret, err := value.Call(v.currFrame.Id(), args...)
 	v.stack.DecrementCount(uint(numArgs) + 1)
 	if err != nil {
@@ -368,6 +376,14 @@ func (v *Core) CallObject(value objects.IObject, numArgs int, args ...objects.IO
 	}
 }
 
+// Panic is the exported entry point used by sequencer operations (and any other
+// component with IVMFullAccess) to raise a Symphony-level panic. It behaves
+// exactly like the panic() builtin: it sets the panic value on the current frame
+// and begins unwinding so that a deferred recover() can intercept it.
+func (v *Core) Panic(value objects.IObject) {
+	v.handlePanic(value)
+}
+
 // handlePanic initiates panic unwinding by setting the panic value on the current frame
 // and starting the unwinding process through deferred calls.
 func (v *Core) handlePanic(value objects.IObject) {
@@ -377,6 +393,55 @@ func (v *Core) handlePanic(value objects.IObject) {
 	// Start unwinding by calling Return with the panic value
 	// This will trigger the defer chain and unwind frames until recovery or shutdown
 	v.unwindPanic(value)
+}
+
+// handleRecover implements the recover() builtin. It searches the active frame
+// stack (from the current frame upward) for a frame that is unwinding due to a
+// panic. When such a frame is found, the panic value is consumed (cleared) and
+// returned to the caller, which stops the unwinding process. This mirrors Go's
+// semantics where recover() returns the value passed to panic and halts the
+// panic propagation for the frame that recovers.
+//
+// If no frame is panicking, recover() returns the undefined value, matching
+// Go's behaviour where recover() returns nil outside of a panicking function.
+func (v *Core) handleRecover() {
+	// Remember the current frame position so we can restore it after the search.
+	// recover() must not permanently alter the frame stack: the deferred closure
+	// continues executing in its own frame after the panic value is consumed.
+	savedIndex := v.frames.FramesIndex()
+	savedFrame := v.currFrame
+
+	// Walk up the frame stack looking for a frame holding an active panic value.
+	// The deferred closure that invokes recover() runs in a child frame, while
+	// the panic value is stored on the frame that is being unwound (its parent
+	// or an ancestor). We scan from the current frame towards the root.
+	var recovered objects.IObject
+	found := false
+	for {
+		if panicValue := v.currFrame.GetPanicValue(); panicValue != nil {
+			// Found the panicking frame: consume the panic and return its value.
+			v.currFrame.ClearPanicValue()
+			recovered = panicValue
+			found = true
+			break
+		}
+		if !v.frames.CanMovePrevious() {
+			break
+		}
+		v.frames.MovePrevious()
+		v.currFrame = v.frames.Current()
+	}
+
+	// Restore the original frame position regardless of the search outcome.
+	v.frames.SetFramesIndex(savedIndex)
+	v.currFrame = savedFrame
+
+	if found {
+		v.stack.Push(recovered)
+		return
+	}
+	// No active panic: recover() yields undefined, as in Go.
+	v.stack.Push(v.gk.UndefinedValue())
 }
 
 // unwindPanic unwinds the stack looking for frames that can recover from the panic.

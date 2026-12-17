@@ -86,6 +86,18 @@ func (f *Frames) CanMovePrevious() bool {
 	return f.framesIndex > RootFrame
 }
 
+// FramesIndex returns the current frame index within the frames stack.
+func (f *Frames) FramesIndex() uint {
+	return f.framesIndex
+}
+
+// SetFramesIndex restores the frame index to the given value. It is used to
+// temporarily navigate the frame stack (for example while searching for an
+// active panic during recover()) without permanently altering execution state.
+func (f *Frames) SetFramesIndex(index uint) {
+	f.framesIndex = index
+}
+
 // Unroll iterates through the frames in reverse order, appending each one to a slice, and decreases the frame index.
 func (f *Frames) Unroll() []*Frame {
 	var currFrame []*Frame

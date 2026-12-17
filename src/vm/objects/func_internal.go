@@ -223,6 +223,13 @@ func (o *FuncInternal) Call(frame int, args ...IObject) (uint, IObject, error) {
 	return 1, v, err
 }
 
+// CallId returns the identifier of the internal function so that callers (such as
+// the virtual machine) can distinguish specific builtins like recover() that need
+// to be intercepted at the frame level rather than executed as a plain builtin.
+func (o *FuncInternal) CallId() CallId {
+	return o.id
+}
+
 // prepare initializes the function pointer `fn` based on the given CallId by mapping it to the appropriate method.
 func (o *FuncInternal) prepare(id CallId) {
 	switch id {
@@ -279,7 +286,13 @@ func (o *FuncInternal) close(frame int, args []IObject) (IObject, error) {
 	if !ok {
 		return nil, fmt.Errorf("close of non-channel %s", args[0].TypeName())
 	}
-	ch.Close()
+	if err := ch.Close(); err != nil {
+		// Mirroring Go's runtime behaviour, closing a nil or already-closed
+		// channel is a panic rather than a plain error. Surface it as a
+		// PanicError carrying a descriptive string so the VM unwinds and a
+		// deferred recover() can handle it.
+		return nil, NewPanicError(o.GateKeeper().NewString(frame, err.Error()))
+	}
 	return o.GateKeeper().UndefinedValue(), nil
 }
 
@@ -427,7 +440,13 @@ func (o *FuncInternal) panic(frame int, args []IObject) (IObject, error) {
 	return nil, NewPanicError(o.GateKeeper().UndefinedValue())
 }
 
-// recover attempts to gracefully handle potential panics or errors within the function and ensures a safe fallback response.
+// recover is a placeholder for the recover() builtin. The actual recover()
+// logic requires access to the panic state maintained on the active frame,
+// which is not reachable from here; therefore the virtual machine intercepts
+// recover() calls (see Core.CallObject / handleRecover) before this function is
+// ever invoked. Reaching this stub means the interception did not happen, so we
+// fall back to the Go behaviour of recover() outside a panicking function and
+// return the undefined (nil) value.
 func (o *FuncInternal) recover(_ int, _ []IObject) (IObject, error) {
 	return o.GateKeeper().UndefinedValue(), nil
 }

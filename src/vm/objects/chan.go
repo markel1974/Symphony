@@ -127,15 +127,18 @@ func (o *Chan) Setup(frame int, capacity int, elemType string) {
 
 // Close marks the channel as closed, preventing further sends. Receivers can
 // still drain remaining buffered values; once empty, receives return the zero
-// value instead of blocking. Closing an already closed channel panics.
-func (o *Chan) Close() {
+// value instead of blocking. Closing an already closed or nil channel is an
+// error (mirroring Go's panic semantics); the returned error value should be
+// surfaced to the caller as a panic.
+func (o *Chan) Close() error {
 	if o.data == nil {
-		panic("close of nil channel")
+		return ErrCloseNilChannel
 	}
 	if o.data.closed {
-		panic("close of closed channel")
+		return ErrCloseClosedChannel
 	}
 	o.data.closed = true
+	return nil
 }
 
 // IsClosed reports whether the channel has been closed.

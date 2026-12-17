@@ -52,6 +52,16 @@ func (op *OpChanSend) Execute(decoder *handler.Decoder) {
 		op.vm.Shutdown(fmt.Errorf("send to non-chan type"))
 		return
 	}
+
+	// Sending on a closed channel is a panic in Go semantics. Raise it as a
+	// Symphony-level panic so a deferred recover() can handle it. The stack is
+	// not restored because this instruction will not be retried: the frame is
+	// unwound instead.
+	if ch.IsClosed() {
+		op.vm.Panic(op.vm.Factory().NewString(op.vm.FrameId(), "send on closed channel"))
+		return
+	}
+
 	data := ch.Data()
 
 	// If a receiver is already waiting, hand the value directly to it. This is a rendezvous and
