@@ -21,6 +21,7 @@ type Frame struct {
 	savedReturnValues    []objects.IObject
 	hasSavedReturnValues bool
 	shutdownSignal       func(err error)
+	panicValue           objects.IObject // non-nil when this frame is unwinding due to panic
 }
 
 // NewFrame creates and returns a new Frame instance with its instruction pointer initialized to -1.
@@ -183,4 +184,19 @@ func (f *Frame) PopParentReturnValues() []objects.IObject {
 	f.savedReturnValues = []objects.IObject{}
 	f.hasSavedReturnValues = false
 	return ret
+}
+
+// SetPanicValue sets the panic value for this frame, indicating that a panic is in progress.
+func (f *Frame) SetPanicValue(v objects.IObject) {
+	f.panicValue = v
+}
+
+// GetPanicValue returns the current panic value, or nil if no panic is in progress.
+func (f *Frame) GetPanicValue() objects.IObject {
+	return f.panicValue
+}
+
+// ClearPanicValue clears the panic value, indicating the panic has been recovered.
+func (f *Frame) ClearPanicValue() {
+	f.panicValue = nil
 }

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
@@ -329,6 +330,14 @@ func (v *Core) CallObject(value objects.IObject, numArgs int, args ...objects.IO
 	retCount, ret, err := value.Call(v.currFrame.Id(), args...)
 	v.stack.DecrementCount(uint(numArgs) + 1)
 	if err != nil {
+		// Check if this is a panic (Symphony-level) or a system error
+		var panicErr *objects.PanicError
+		if errors.As(err, &panicErr) {
+			// This is a panic - start unwinding
+			v.handlePanic(panicErr.Value)
+			return
+		}
+		// This is a system error - shutdown
 		v.Shutdown(objects.ComputeCallError(err, value.TypeName()))
 		return
 	}
@@ -356,6 +365,53 @@ func (v *Core) CallObject(value objects.IObject, numArgs int, args ...objects.IO
 		//	v.stack.Push(item)
 		//}
 		return
+	}
+}
+
+// handlePanic initiates panic unwinding by setting the panic value on the current frame
+// and starting the unwinding process through deferred calls.
+func (v *Core) handlePanic(value objects.IObject) {
+	// Set panic value on current frame
+	v.currFrame.SetPanicValue(value)
+	
+	// Start unwinding by calling Return with the panic value
+	// This will trigger the defer chain and unwind frames until recovery or shutdown
+	v.unwindPanic(value)
+}
+
+// unwindPanic unwinds the stack looking for frames that can recover from the panic.
+// It processes deferred calls and moves up the frame stack until recovery or root frame.
+func (v *Core) unwindPanic(value objects.IObject) {
+	// If current frame has deferred calls, execute them
+	if v.currFrame.HasDeferredCalls() {
+		if deferredCall := v.currFrame.DeferredPop(); deferredCall != nil {
+			// Prepare frame for deferred call
+			deferredFrame := v.prepareForCall(deferredCall, 0)
+			// Save the panic value so deferred call can potentially recover
+			deferredFrame.SaveParentReturnValues([]objects.IObject{value})
+			return
+		}
+	}
+	
+	// No more deferred calls in this frame, move to parent
+	if v.frames.CanMovePrevious() {
+		// Move to previous frame
+		prevFrame := v.frames.Previous()
+		v.frames.MovePrevious()
+		v.currFrame = prevFrame
+		
+		// Check if parent frame has a panic value (meaning it's also unwinding)
+		// or continue unwinding
+		if prevFrame.GetPanicValue() != nil {
+			// Parent is also unwinding, continue
+			return
+		}
+		
+		// Continue unwinding in parent frame
+		v.unwindPanic(value)
+	} else {
+		// Reached root frame without recovery - this is an unhandled panic
+		v.Shutdown(fmt.Errorf("panic: %v", value))
 	}
 }
 

@@ -15,6 +15,7 @@ type ChanData struct {
 	capacity  int
 	sendQueue []uint // core IDs waiting to send
 	recvQueue []uint // core IDs waiting to receive
+	closed    bool
 }
 
 // AddBuffer appends a value to the buffer if capacity allows, returning true on success and false if the buffer is full.
@@ -116,7 +117,26 @@ func (o *Chan) Setup(frame int, capacity int) {
 		o.data.capacity = capacity
 		o.data.sendQueue = o.data.sendQueue[:0]
 		o.data.recvQueue = o.data.recvQueue[:0]
+		o.data.closed = false
 	}
+}
+
+// Close marks the channel as closed, preventing further sends. Receivers can
+// still drain remaining buffered values; once empty, receives return the zero
+// value instead of blocking. Closing an already closed channel panics.
+func (o *Chan) Close() {
+	if o.data == nil {
+		panic("close of nil channel")
+	}
+	if o.data.closed {
+		panic("close of closed channel")
+	}
+	o.data.closed = true
+}
+
+// IsClosed reports whether the channel has been closed.
+func (o *Chan) IsClosed() bool {
+	return o.data != nil && o.data.closed
 }
 
 // AsInterface returns the current instance as an empty interface, allowing for generic usage and type abstraction.

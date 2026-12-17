@@ -43,6 +43,7 @@ const (
 	CallIdPrintf
 	CallIdSprintf
 	CallIdMake
+	CallIdClose
 )
 
 // _callIdContainer maps string keys to their corresponding CallId constants for identifying various operations or types.
@@ -65,6 +66,7 @@ var _callIdContainer = map[string]CallId{
 	"byte":   CallIdChar,
 	"string": CallIdString,
 	"time":   CallIdTime,
+	"close":  CallIdClose,
 }
 
 // init initializes the package by registering the FuncInternal type with the gob encoder/decoder.
@@ -254,6 +256,8 @@ func (o *FuncInternal) prepare(id CallId) {
 		o.fn = o.delete
 	case CallIdMake:
 		o.fn = o.make
+	case CallIdClose:
+		o.fn = o.close
 	default:
 		o.fn = o.undefined
 	}
@@ -261,6 +265,21 @@ func (o *FuncInternal) prepare(id CallId) {
 
 // undefined returns an IObject representing an undefined value, leveraging the GateKeeper's UndefinedValue method.
 func (o *FuncInternal) undefined(_ int, _ []IObject) (IObject, error) {
+	return o.GateKeeper().UndefinedValue(), nil
+}
+
+// close closes a channel. Sending on a closed channel panics; receiving from
+// a closed channel returns the zero value once the buffer is drained.
+// Closing an already closed channel or a nil channel panics.
+func (o *FuncInternal) close(frame int, args []IObject) (IObject, error) {
+	if len(args) != 1 {
+		return nil, ErrInvalidArgumentsNumber
+	}
+	ch, ok := args[0].(*Chan)
+	if !ok {
+		return nil, fmt.Errorf("close of non-channel %s", args[0].TypeName())
+	}
+	ch.Close()
 	return o.GateKeeper().UndefinedValue(), nil
 }
 
@@ -401,11 +420,11 @@ func (o *FuncInternal) delete(_ int, args []IObject) (IObject, error) {
 }
 
 // panic triggers a runtime panic by returning an error with the message from the first argument or a default "panic" message.
-func (o *FuncInternal) panic(_ int, args []IObject) (IObject, error) {
+func (o *FuncInternal) panic(frame int, args []IObject) (IObject, error) {
 	if len(args) > 0 {
-		return nil, fmt.Errorf("%s", args[0].AsString())
+		return nil, NewPanicError(args[0])
 	}
-	return nil, fmt.Errorf("panic")
+	return nil, NewPanicError(o.GateKeeper().UndefinedValue())
 }
 
 // recover attempts to gracefully handle potential panics or errors within the function and ensures a safe fallback response.

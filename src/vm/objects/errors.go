@@ -99,3 +99,22 @@ func ComputeCallError(err error, fn string) error {
 	}
 	return err
 }
+
+// PanicError represents a panic triggered by the Symphony code.
+// It wraps the panic value and allows the VM to distinguish panics from system errors.
+type PanicError struct {
+	Value IObject
+}
+
+// Error returns the string representation of the panic value.
+func (e *PanicError) Error() string {
+	if e.Value == nil {
+		return "panic"
+	}
+	return e.Value.AsString()
+}
+
+// NewPanicError creates a new PanicError with the given value.
+func NewPanicError(value IObject) *PanicError {
+	return &PanicError{Value: value}
+}
