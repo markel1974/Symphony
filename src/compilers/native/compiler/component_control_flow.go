@@ -408,27 +408,138 @@ func (c *ControlFlow) findDefault(list *ast.BlockStmt) *ast.CaseClause {
 
 // SelectStmt compiles a select statement, handling send/receive cases with jump-target labels and back-patching.
 func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
-	// For now, just handle the simple case: select with default only
-	// This is a minimal implementation to avoid hanging
-	hasDefault := false
+	scope, err := c.scopes.Current()
+	if err != nil {
+		return tables.NewCompilerError(c.fileSet, node, err.Error())
+	}
+
+	// Parse all cases to determine structure
+	type selectCase struct {
+		isSend    bool
+		isDefault bool
+		chIdx     uint32 // constant pool index of channel
+		bodyIp    uint32 // instruction position (recorded during compilation)
+		stmt      *ast.CommClause
+	}
+
+	var cases []selectCase
 	for _, clauseStmt := range node.Body.List {
 		clause, ok := clauseStmt.(*ast.CommClause)
 		if !ok {
 			return tables.NewCompilerError(c.fileSet, clauseStmt, "unexpected node type in select body")
 		}
+
+		// Check for default case (no statement or Comm == nil)
 		if clause.Comm == nil {
-			hasDefault = true
-			// Compile the default body
-			for _, stmt := range clause.Body {
-				if err := c.compile(stmt); err != nil {
-					return tables.NewCompilerError(c.fileSet, clause, err.Error())
+			cases = append(cases, selectCase{
+				isDefault: true,
+				stmt:      clause,
+			})
+			continue
+		}
+
+		// Send case: ch <- value
+		if sendStmt, ok := clause.Comm.(*ast.SendStmt); ok {
+			_ = sendStmt // Will compile in body loop
+			cases = append(cases, selectCase{
+				isSend: true,
+				stmt:   clause,
+			})
+			continue
+		}
+
+		// Receive case: v := <-ch or <-ch
+		if assignStmt, ok := clause.Comm.(*ast.AssignStmt); ok {
+			if len(assignStmt.Rhs) > 0 {
+				if unaryExpr, ok := assignStmt.Rhs[0].(*ast.UnaryExpr); ok && unaryExpr.Op.String() == "<-" {
+					cases = append(cases, selectCase{
+						isSend: false,
+						stmt:   clause,
+					})
+					continue
 				}
 			}
 		}
+
+		return tables.NewCompilerError(c.fileSet, clause, "unsupported select case type")
 	}
 
-	if !hasDefault {
-		return tables.NewCompilerError(c.fileSet, node, "select without default not yet supported")
+	// Emit OpSelect with placeholder table index (will be back-patched)
+	selectPos, err := c.scopes.SymbolEmit(node.Pos(), native.OpSelectId, 9999)
+	if err != nil {
+		return tables.NewCompilerError(c.fileSet, node, err.Error())
+	}
+
+	// Compile each case body and record its instruction position
+	for i := range cases {
+		bodyStartPos := scope.InstructionsLen()
+		cases[i].bodyIp = uint32(bodyStartPos)
+
+		clause := cases[i].stmt
+		if clause.Comm != nil {
+			// Compile the communication statement (send or receive)
+			if err := c.compile(clause.Comm); err != nil {
+				return tables.NewCompilerError(c.fileSet, clause, err.Error())
+			}
+		}
+		// Compile the case body statements
+		for _, stmt := range clause.Body {
+			if err := c.compile(stmt); err != nil {
+				return tables.NewCompilerError(c.fileSet, clause, err.Error())
+			}
+		}
+
+		// Emit jump to end of select (Go has no fall-through in select cases)
+		if _, err := c.scopes.SymbolEmit(clause.Pos(), native.OpJumpId, 9999); err != nil {
+			return tables.NewCompilerError(c.fileSet, clause, err.Error())
+		}
+	}
+
+	// Build the select table bytes with correct bodyIp values
+	// Header: caseCount (uint32 LE)
+	// Per case: isSend (1B), isDefault (1B), chIdx (3B LE), bodyIp (4B LE)
+	tableSize := 4 + len(cases)*9
+	tableData := make([]byte, tableSize)
+
+	// Write case count
+	tableData[0] = byte(len(cases) & 0xFF)
+	tableData[1] = byte((len(cases) >> 8) & 0xFF)
+	tableData[2] = byte((len(cases) >> 16) & 0xFF)
+	tableData[3] = byte((len(cases) >> 24) & 0xFF)
+
+	// Write each case with its bodyIp
+	for i, cse := range cases {
+		offset := 4 + i*9
+		if cse.isSend {
+			tableData[offset] = 1
+		} else {
+			tableData[offset] = 0
+		}
+		if cse.isDefault {
+			tableData[offset+1] = 1
+		} else {
+			tableData[offset+1] = 0
+		}
+		// chIdx (3 bytes LE) - placeholder 0 for now
+		tableData[offset+2] = byte(cse.chIdx & 0xFF)
+		tableData[offset+3] = byte((cse.chIdx >> 8) & 0xFF)
+		tableData[offset+4] = byte((cse.chIdx >> 16) & 0xFF)
+		// bodyIp (4 bytes LE)
+		copy(tableData[offset+5:offset+9], []byte{
+			byte(cse.bodyIp & 0xFF),
+			byte((cse.bodyIp >> 8) & 0xFF),
+			byte((cse.bodyIp >> 16) & 0xFF),
+			byte((cse.bodyIp >> 24) & 0xFF),
+		})
+	}
+
+	// Create SelectTable object and add to constants
+	selectTable := c.gk.NewSelectTable(objects.FrameStatic, tableData)
+	tableIdx := c.constants.Add("", selectTable)
+
+	// Back-patch OpSelect with the real table index
+	if err = c.scopes.InstructionsChangeOperand(node.Pos(), selectPos, tableIdx); err != nil {
+		return tables.NewCompilerError(c.fileSet, node, err.Error())
 	}
 
 	return nil

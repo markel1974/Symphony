@@ -166,6 +166,15 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 	// For receive cases, we need to push the received value onto the stack.
 	// The compiler will emit the value push after OpSelect if needed.
 	if !readyIsSend {
+		// Check if this is the default case
+		offset = 4 + uint32(readyCase)*9
+		isDefault := data[offset+1] != 0
+		if isDefault {
+			// Default case: no channel operation, just jump to body
+			op.vm.SetIp(bodyIp)
+			return
+		}
+
 		// Find the channel for the ready case
 		chIdxOffset := 4 + uint32(readyCase)*9 + 2
 		if chIdxOffset+2 > uint32(len(data)) {
