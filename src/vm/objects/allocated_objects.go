@@ -131,7 +131,7 @@ func (f *AllocatedObjects) NewInterface() any {
 
 // NewChan allocates and returns a new chan object.
 func (f *AllocatedObjects) NewChan() any {
-	return f.add(newChan(NewAllocator(f.gk, FrameStatic), 0))
+	return f.add(newChan(NewAllocator(f.gk, FrameStatic), 0, ""))
 }
 
 // NewArrayIterator initializes and returns a new ArrayIterator for iterating over a given slice of IObject elements.

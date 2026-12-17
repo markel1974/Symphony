@@ -668,7 +668,7 @@ func (c *Declarations) ArrayType(node *ast.ArrayType) error {
 }
 
 func (c *Declarations) ChanType(node *ast.ChanType) error {
-	chanProtoType := c.gk.NewChan(objects.FrameStatic, 0)
+	chanProtoType := c.gk.NewChan(objects.FrameStatic, 0, "")
 	constIndex := c.constants.AddOrGet("", chanProtoType)
 
 	if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpConstantId, constIndex); err != nil {

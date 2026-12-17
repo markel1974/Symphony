@@ -70,6 +70,13 @@ func (op *OpChanRecv) Execute(decoder *handler.Decoder) {
 		op.vm.WakeCore(wakeId)
 	}
 
+	// Receiving from a closed channel with an empty buffer yields the zero
+	// value instead of blocking, matching Go's receive semantics.
+	if ch.IsClosed() {
+		op.vm.StackPush(ch.ZeroValue(op.vm.FrameId()))
+		return
+	}
+
 	// We must block until a value is available.
 	op.vm.StackPush(chObj)
 	op.vm.SetIp(op.vm.GetIpStart())

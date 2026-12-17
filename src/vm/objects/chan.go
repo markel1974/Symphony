@@ -16,6 +16,7 @@ type ChanData struct {
 	sendQueue []uint // core IDs waiting to send
 	recvQueue []uint // core IDs waiting to receive
 	closed    bool
+	elemType  string // element type name, used to produce the zero value when receiving from a closed, empty channel
 }
 
 // AddBuffer appends a value to the buffer if capacity allows, returning true on success and false if the buffer is full.
@@ -83,8 +84,8 @@ type Chan struct {
 	data *ChanData
 }
 
-// newChan creates and returns a new channel object with the specified allocator and capacity.
-func newChan(allocator IAllocator, capacity int) IObject {
+// newChan creates and returns a new channel object with the specified allocator, capacity and element type.
+func newChan(allocator IAllocator, capacity int, elemType string) IObject {
 	return &Chan{
 		IAllocator: allocator,
 		data: &ChanData{
@@ -92,6 +93,7 @@ func newChan(allocator IAllocator, capacity int) IObject {
 			capacity:  capacity,
 			sendQueue: make([]uint, 0),
 			recvQueue: make([]uint, 0),
+			elemType:  elemType,
 		},
 	}
 }
@@ -101,8 +103,8 @@ func (o *Chan) setAllocator(allocator IAllocator) {
 	o.IAllocator = allocator
 }
 
-// Setup initializes or resets the Chan object with the given frame and capacity, preparing it for use or reuse.
-func (o *Chan) Setup(frame int, capacity int) {
+// Setup initializes or resets the Chan object with the given frame, capacity and element type, preparing it for use or reuse.
+func (o *Chan) Setup(frame int, capacity int, elemType string) {
 	o.setFrame(frame)
 	if o.data == nil {
 		o.data = &ChanData{
@@ -110,6 +112,7 @@ func (o *Chan) Setup(frame int, capacity int) {
 			capacity:  capacity,
 			sendQueue: make([]uint, 0),
 			recvQueue: make([]uint, 0),
+			elemType:  elemType,
 		}
 	} else {
 		// Reset state if pooled
@@ -118,6 +121,7 @@ func (o *Chan) Setup(frame int, capacity int) {
 		o.data.sendQueue = o.data.sendQueue[:0]
 		o.data.recvQueue = o.data.recvQueue[:0]
 		o.data.closed = false
+		o.data.elemType = elemType
 	}
 }
 
@@ -262,4 +266,30 @@ func (o *Chan) Length() int {
 // Data returns the internal data structure (ChanData) associated with the channel instance.
 func (o *Chan) Data() *ChanData {
 	return o.data
+}
+
+// ElemType returns the element type name recorded when the channel was created.
+func (o *Chan) ElemType() string {
+	if o.data == nil {
+		return ""
+	}
+	return o.data.elemType
+}
+
+// ZeroValue allocates and returns the zero value for the channel's element type,
+// using the given frame. It is used when receiving from a closed, empty channel.
+// Supported types: int, float, string, bool; anything else yields the undefined value.
+func (o *Chan) ZeroValue(frame int) IObject {
+	switch o.ElemType() {
+	case "int":
+		return o.GateKeeper().NewInt(frame, 0)
+	case "float", "float64", "float32":
+		return o.GateKeeper().NewFloat(frame, 0)
+	case "string":
+		return o.GateKeeper().NewString(frame, "")
+	case "bool":
+		return o.GateKeeper().Boolean(false)
+	default:
+		return o.GateKeeper().UndefinedValue()
+	}
 }

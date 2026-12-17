@@ -221,10 +221,10 @@ func (f *GateAllocator) NewAny(frame int, value interface{}) IObject {
 	return obj
 }
 
-// NewChan creates and initializes a new Chan object from the pool using the given frame and capacity.
-func (f *GateAllocator) NewChan(frame int, capacity int) IObject {
+// NewChan creates and initializes a new Chan object from the pool using the given frame, capacity and element type.
+func (f *GateAllocator) NewChan(frame int, capacity int, elemType string) IObject {
 	obj := f.poolChan.Get().(*Chan)
-	obj.Setup(frame, capacity)
+	obj.Setup(frame, capacity, elemType)
 	return obj
 }
 

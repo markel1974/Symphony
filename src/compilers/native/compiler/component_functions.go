@@ -270,7 +270,17 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 		// Handle make(chan Type, cap)
 		if fun.Name == "make" {
 			if len(node.Args) > 0 {
-				if _, isChan := node.Args[0].(*ast.ChanType); isChan {
+				if chanType, isChan := node.Args[0].(*ast.ChanType); isChan {
+					// Push the element type name so OpCreateChan can produce the
+					// correct zero value when receiving from a closed, empty channel.
+					elemName := ""
+					if ident := tables.GetIdent(chanType.Value); ident != nil {
+						elemName = ident.Name
+					}
+					typeIdx := c.constants.AddOrGet(elemName, c.gk.NewString(objects.FrameStatic, elemName))
+					if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpConstantId, typeIdx); err != nil {
+						return err
+					}
 					if len(node.Args) > 1 {
 						if err := c.compile(node.Args[1]); err != nil {
 							return err
