@@ -48,6 +48,12 @@ const (
 //     suspended and resumed at any T-state boundary (external devices take
 //     over between Emulate() calls).
 //
+//  4. A micro-op must not alter the clock semantics arbitrarily: the timing
+//     contract (one micro-op == one T-state) is verified independently of the
+//     instruction's semantics. No micro-op may add or consume extra clock
+//     impulses, and none may mutate the timing state (e.g. the eiDelay flop)
+//     as a side effect of what an instruction means.
+//
 // The state transition is S(t+1) = F(S(t), E(t)): the next state depends on
 // the current register/memory state, the selected micro-op, and external
 // events (bus wait states, NMI/IRQ lines). Reading a single function tells

@@ -31,6 +31,13 @@ every change:
    one T-state of bus activity (or internal wait) and always leaves
    `cpu.next` set to a valid micro-op, so the machine can be suspended
    and resumed at any T-state boundary by external devices.
+4. **A micro-op must not alter the clock semantics arbitrarily.** The
+   timing contract (one micro-op == one T-state) is verified
+   independently of the instruction's semantics. No micro-op may add or
+   consume extra clock impulses, and none may mutate the timing state
+   (e.g. the `eiDelay` flop) as a side effect of what an instruction
+   means — timing mutations happen only at the designated clock-semantic
+   points (interrupt sampling in `compute()`, chain structure).
 
 The state transition is `S(t+1) = F(S(t), E(t))`: the next state depends
 on the current state, the selected micro-op, and external events (bus

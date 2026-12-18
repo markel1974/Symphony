@@ -64,6 +64,12 @@ func (cpu *Z80) compute() bool {
 	return false
 }
 
+// NOTE (invariant 4): clearing eiDelay is a clock-semantic operation that
+// must happen exactly once per instruction, at the interrupt-sampling point
+// (this function, called from the INI micro-op only). It is deliberately
+// NOT done inside InstOpEI — a micro-op must not mutate the timing contract
+// as a side effect of its instruction's semantics.
+
 // pushStack writes a 16-bit value to the stack, decrementing SP twice and
 // performing one bus write cycle per byte. This is the low-level primitive used
 // by CALL/RST/PUSH and the interrupt acknowledge sequences.
