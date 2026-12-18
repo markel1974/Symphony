@@ -990,9 +990,13 @@ func TestOpCreateError(t *testing.T) {
 
 func TestOpCreateChan(t *testing.T) {
 	tc := newTestCore(t)
-	// OpCreateChan has no operands: it pops a capacity object, then creates a chan.
-	cap := tc.pushConst(2)
-	body := append(cap, tc.compile(OpCreateChanId)...)
+	// OpCreateChan has no operands: it pops an element-type object first, then a
+	// capacity object, then creates a chan. Push the type name (empty string) then
+	// the capacity, matching what the compiler emits for make(chan T, cap).
+	typeIdx := tc.registerConst(tc.gk.NewString(objects.FrameStatic, ""))
+	body := tc.compile(OpConstantId, typeIdx)
+	body = append(body, tc.pushConst(2)...)
+	body = append(body, tc.compile(OpCreateChanId)...)
 	body = append(body, tc.compile(OpReturnId, 1)...)
 	out := tc.runOk(body, 0, 0)
 	if _, ok := out[0].(*objects.Chan); !ok {
@@ -1003,8 +1007,11 @@ func TestOpCreateChan(t *testing.T) {
 func TestOpChanSendRecvBuffered(t *testing.T) {
 	tc := newTestCore(t)
 	// Create buffered chan cap 1 and stash it in local 0 (send consumes the chan,
-	// so we keep a reference to recv from it afterwards).
-	body := tc.pushConst(1)
+	// so we keep a reference to recv from it afterwards). OpCreateChan pops an
+	// element-type object first, then the capacity.
+	typeIdx := tc.registerConst(tc.gk.NewString(objects.FrameStatic, ""))
+	body := tc.compile(OpConstantId, typeIdx)
+	body = append(body, tc.pushConst(1)...)
 	body = append(body, tc.compile(OpCreateChanId)...)
 	body = append(body, tc.compile(OpLocalDefineId, 0)...)
 
