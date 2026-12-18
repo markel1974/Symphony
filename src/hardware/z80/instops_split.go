@@ -115,14 +115,15 @@ func (er *ControlUnit) InstOpLDnnA(cpu *Z80) {
 // InstOpLDnnHL implements LD (nn),HL (16 T-states) or LD (nn),IX (20 T-states).
 func (er *ControlUnit) InstOpLDnnHL(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
-		// Indexed form: LD (nn),IX — 20 T-states total
-		// Prefix: 4 T, Op: 1 T (fetch nn), Work: 2 T (write), Chain: 15 T
+		// Indexed form: LD (nn),IX/IY — 20 T-states total
+		// Prefix flow: 6 T before work op, Chain: 14 T
+		idx := cpu.indexReg()
 		lo := cpu.fetchByte()
 		hi := cpu.fetchByte()
 		addr := uint16(lo) | uint16(hi)<<8
-		cpu.bus.Write(addr, uint8(cpu.ix))
-		cpu.bus.Write(addr+1, uint8(cpu.ix>>8))
-		cpu.next = er.GetT15Chain0()
+		cpu.bus.Write(addr, uint8(idx))
+		cpu.bus.Write(addr+1, uint8(idx>>8))
+		cpu.next = er.GetT14Chain0()
 	} else {
 		// Plain form: LD (nn),HL — 16 T-states total
 		// Op: 1 T (fetch lo, hi, write), Chain: 14 T
@@ -135,18 +136,23 @@ func (er *ControlUnit) InstOpLDnnHL(cpu *Z80) {
 	}
 }
 
-// InstOpLDHLnn implements LD HL,(nn) (16 T-states) or LD IX,(nn) (23 T-states).
+// InstOpLDHLnn implements LD HL,(nn) (16 T-states) or LD IX,(nn) (20 T-states).
 func (er *ControlUnit) InstOpLDHLnn(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
-		// Indexed form: LD IX,(nn) — 23 T-states total
-		// Prefix: 4 T, Op: 1 T (fetch nn), Work: 2 T (read), Chain: 16 T
+		// Indexed form: LD IX/IY,(nn) — 20 T-states total
+		// Prefix flow: 6 T before work op, Chain: 14 T
 		lo := cpu.fetchByte()
 		hi := cpu.fetchByte()
 		addr := uint16(lo) | uint16(hi)<<8
 		l := cpu.bus.Read(addr)
 		h := cpu.bus.Read(addr + 1)
-		cpu.ix = uint16(l) | uint16(h)<<8
-		cpu.next = er.GetT16Chain0()
+		idx := uint16(l) | uint16(h)<<8
+		if cpu.indexPrefix == 0xFD {
+			cpu.iy = idx
+		} else {
+			cpu.ix = idx
+		}
+		cpu.next = er.GetT14Chain0()
 	} else {
 		// Plain form: LD HL,(nn) — 16 T-states total
 		// Op: 1 T (fetch lo, hi, read), Chain: 14 T
@@ -160,39 +166,25 @@ func (er *ControlUnit) InstOpLDHLnn(cpu *Z80) {
 	}
 }
 
-// InstOpLDnnA2 implements LD (nn),A (13 T-states) or LD (IX+d),A (19 T-states).
+// InstOpLDnnA2 implements LD (nn),A (13 T-states, or 17 T after DD/FD).
+// The DD/FD prefix does NOT change this opcode's behavior: it references only
+// A and nn, so the prefix is a no-op costing one extra M1 (4 T). The indexed
+// 8-bit store form is 0x77 (LD (IX+d),A), not 0x32.
 func (er *ControlUnit) InstOpLDnnA2(cpu *Z80) {
-	if cpu.indexPrefix != 0 {
-		// Indexed form: LD (IX+d),A — 19 T-states total
-		// Prefix: 4 T, Op: 1 T (fetch disp, write), Chain: 14 T
-		disp := cpu.dispByte()
-		cpu.effAddr = cpu.indexReg() + uint16(int8(disp))
-		cpu.bus.Write(cpu.effAddr, cpu.GetA())
-		cpu.next = er.GetT14Chain0()
-	} else {
-		// Plain form: LD (nn),A — 13 T-states
-		er.InstOpLDnnA(cpu)
-	}
+	er.InstOpLDnnA(cpu)
 }
 
-// InstOpLDAIX2 implements LD A,(nn) (13 T-states) or LD A,(IX+d) (17 T-states).
+// InstOpLDAIX2 implements LD A,(nn) (13 T-states, or 17 T after DD/FD).
+// The DD/FD prefix does NOT change this opcode's behavior: it references only
+// A and nn, so the prefix is a no-op costing one extra M1 (4 T). The indexed
+// 8-bit load form is 0x7E (LD A,(IX+d)), not 0x3A.
 func (er *ControlUnit) InstOpLDAIX2(cpu *Z80) {
-	if cpu.indexPrefix != 0 {
-		// Indexed form: LD A,(IX+d) — 17 T-states total
-		// Prefix: 4 T, Op: 1 T (fetch disp, read), Chain: 12 T
-		disp := cpu.dispByte()
-		cpu.effAddr = cpu.indexReg() + uint16(int8(disp))
-		cpu.SetA(cpu.bus.Read(cpu.effAddr))
-		cpu.next = er.GetT12Chain0()
-	} else {
-		// Plain form: LD A,(nn) — 13 T-states
-		// Op: 1 T (fetch nn, read), Chain: 11 T
-		lo := cpu.fetchByte()
-		hi := cpu.fetchByte()
-		addr := uint16(lo) | uint16(hi)<<8
-		cpu.SetA(cpu.bus.Read(addr))
-		cpu.next = er.GetT11Chain0()
-	}
+	// Op: 1 T (fetch nn, read), Chain: 11 T
+	lo := cpu.fetchByte()
+	hi := cpu.fetchByte()
+	addr := uint16(lo) | uint16(hi)<<8
+	cpu.SetA(cpu.bus.Read(addr))
+	cpu.next = er.GetT11Chain0()
 }
 
 // InstOpINC8Reg implements INC r (4 T-states).

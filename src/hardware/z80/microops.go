@@ -294,56 +294,6 @@ func (cpu *Z80) dispByte() uint8 {
 	return b
 }
 
-// isDispOp reports whether a main-table opcode references (HL) and therefore
-// consumes a displacement byte when a DD/FD index prefix is active. These are
-// exactly the opcodes whose operand is the (HL)/(IX+d) memory location:
-// INC/DEC/LD (HL),n, the LD r,(HL) and LD (HL),r forms, ALU A,(HL), and the
-// 16-bit index-prefixed LD forms (LD (IX+d),HL / LD HL,(IX+d) / LD (IX+d),BC ...).
-func isDispOp(op uint8) bool {
-	// INC/DEC (HL), LD (HL),n
-	if op == 0x34 || op == 0x35 || op == 0x36 {
-		return true
-	}
-	// LD (IX+d),HL (0x22), LD HL,(IX+d) (0x2A), LD (IX+d),rr (0xE3/0xEC),
-	// LD rr,(IX+d) (0xEB/0xE4).
-	switch op {
-	case 0x22, 0x2A, 0xE3, 0xEC, 0xE4, 0xEB:
-		return true
-	}
-	// LD r,r' group (0x40-0x7F): register code 6 is (HL)/(IX+d).
-	// src code 6 -> LD r,(HL): 0x46,0x4E,0x56,0x5E,0x66,0x6E,0x7E (0x76 is HALT).
-	// dst code 6 -> LD (HL),r: 0x70,0x71,0x72,0x73,0x74,0x75,0x77.
-	if op >= 0x40 && op <= 0x7F && op != 0x76 {
-		if (op&0x07) == 6 || ((op>>3)&0x07) == 6 {
-			return true
-		}
-	}
-	// ALU A,(HL) group (0x80-0xBF): register code 6 is (HL)/(IX+d).
-	if op >= 0x80 && op <= 0xBF && (op&0x07) == 6 {
-		return true
-	}
-	return false
-}
-
-// prefixDelta returns the extra T-states a DD/FD index prefix contributes for a
-// given main-table opcode. Register-only and register-to-register ops add +4.
-// Ops that read or write the (IX+d) memory operand add +12 (the indexed memory
-// access costs more than the plain (HL) access). LD (HL),n (0x36) adds +9,
-// and the 16-bit index-prefixed LD forms add +13.
-// Callers must not invoke this for 0x34/0x35/0xE3/0x76, which charge themselves.
-func prefixDelta(op uint8) int {
-	switch op {
-	case 0x36: // LD (HL),n -> LD (IX+d),n
-		return 9
-	case 0x22, 0x2A, 0xE3, 0xEC, 0xE4, 0xEB: // 16-bit index-prefixed LD forms
-		return 13
-	}
-	if isDispOp(op) {
-		return 12
-	}
-	return 4
-}
-
 // readEffHL reads the effective (HL) operand. With an index prefix active the
 // address was computed by opByte into cpu.effAddr.
 func (cpu *Z80) readEffHL() uint8 {
