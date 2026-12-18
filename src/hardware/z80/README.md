@@ -13,6 +13,7 @@ The core is a **temporal machine** (a finite state machine over micro-ops), not 
 1. **`Emulate()` = one clock impulse (one T-state).** No cycle counting, no bulk accounting: there is no `cycleCost` in this package.
 2. **`cpu.next` = the next micro-op.** Reading a single function tells you *what* a micro-op does; the instruction's behavior and its total T-state count emerge from composing the chain and are observable only at runtime (`S(t+1) = F(S(t), E(t))`).
 3. **Every micro-op preserves temporal progression.** It models exactly one T-state of bus activity or internal wait, and always leaves `cpu.next` set to a valid micro-op, so the machine can be suspended and resumed at any T-state boundary.
+4. **A micro-op must not alter the clock semantics arbitrarily.** The timing contract (one micro-op == one T-state) is verified independently of the instruction's semantics: no micro-op may add or consume extra clock impulses, and none may mutate the timing state (e.g. the `eiDelay` flop) as a side effect of what an instruction means.
 
 When modifying this package, do not "simplify" `Emulate()` into an instruction loop or reintroduce per-instruction cycle costs: that would destroy the temporal model the whole architecture is built on.
 
