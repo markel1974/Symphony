@@ -80,16 +80,30 @@ func (er *ControlUnit) InstOpJR(cpu *Z80) {
 }
 
 // InstOpJRcc implements JR cc, nn (opcodes 0x20, 0x28, 0x30, 0x38).
-// Taken:  INI(1) + JRcc(1) + 10 padding = 12.
-// Not taken: INI(1) + JRcc(1) + 6 padding = 8.
+// JR encodes its condition in only 2 bits (opcode bits 4-3): 0=NZ, 1=Z,
+// 2=NC, 3=C — unlike JP/CALL/RET which use 3 bits. The displacement byte is
+// fetched even when the branch is not taken (the real Z80 reads it in M2/M3
+// regardless), and the final PC points past it.
+// Taken:     INI(1) + JRcc(1) + 10 padding = 12.
+// Not taken: INI(1) + JRcc(1) + 5 padding = 7.
 func (er *ControlUnit) InstOpJRcc(cpu *Z80) {
-	if er.condTest(cpu, er.condBits(cpu)) {
-		offset := int8(cpu.fetchByte())
+	offset := int8(cpu.fetchByte())
+	taken := false
+	switch (cpu.opReg >> 3) & 3 {
+	case 0: // NZ
+		taken = !cpu.FlagIsSet(FLAG_Z)
+	case 1: // Z
+		taken = cpu.FlagIsSet(FLAG_Z)
+	case 2: // NC
+		taken = !cpu.FlagIsSet(FLAG_C)
+	case 3: // C
+		taken = cpu.FlagIsSet(FLAG_C)
+	}
+	if taken {
 		cpu.pc = uint16(int32(cpu.pc) + int32(offset))
 		cpu.next = er.GetT10Chain0()
 	} else {
-		cpu.pc++
-		cpu.next = er.GetT6Chain0()
+		cpu.next = er.GetT5Chain0()
 	}
 }
 
