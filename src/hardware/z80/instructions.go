@@ -188,6 +188,8 @@ type InstructionTemplate struct {
 	tstates       uint8           //!< Base number of clock ticks the instruction takes.
 	operand_types uint8           //!< Operand layout in memory for the instruction.
 	format        []uint8         //!< Format specifier string for disassembly.
+	handler       func(*Instruction) //!< Handler function for this instruction.
+	immediateLen  int             //!< Number of immediate bytes to fetch.
 }
 
 // ! Completely describes an instruction.
