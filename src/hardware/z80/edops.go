@@ -6,6 +6,7 @@
 package z80
 
 // InstOpIN implements IN r,(C): fetch register, read port (C).
+// IN r,(C) is 12 T-states total: INI(1) + work(1) + 10 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIN(cpu *Z80) {
@@ -15,13 +16,11 @@ func (er *ControlUnit) InstOpIN(cpu *Z80) {
 	if reg == 6 {
 		cpu.bus.Read(port)
 		cpu.f = (cpu.f &^ (FLAG_C | FLAG_N | FLAG_H)) | 0x00
-		cpu.charge(8)
-		cpu.next = er.GetInstOpINI()
+		cpu.next = er.GetT10Chain0()
 		return
 	}
 	cpu.execInReg(reg, port)
-	cpu.charge(8)
-	cpu.next = er.GetInstOpINI()
+	cpu.next = er.GetT10Chain0()
 }
 
 // execInReg performs IN r,(C) for register r (0-7).
@@ -49,162 +48,123 @@ func (cpu *Z80) execInReg(reg uint8, port uint16) {
 	}
 }
 
-// InstOpOUT implements OUT (C),r.
+// InstOpOUT implements OUT (C),r: fetch register, write port (C).
+// OUT (C),r is 12 T-states total: INI(1) + work(1) + 10 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpOUT(cpu *Z80) {
 	reg := (cpu.opByte() >> 3) & 0x07
 	port := uint16(cpu.GetC())
+	// OUT (C) with reg 6: write (HL) — actually OUT (C),F is reg 6
+	if reg == 6 {
+		val := uint8(cpu.GetHL())
+		cpu.bus.Write(port, val)
+		cpu.next = er.GetT10Chain0()
+		return
+	}
+	cpu.execOutReg(reg, port)
+	cpu.next = er.GetT10Chain0()
+}
+
+// execOutReg performs OUT (C),r for register r (0-7).
+func (cpu *Z80) execOutReg(reg uint8, port uint16) {
 	var val uint8
 	switch reg {
 	case 0:
-		val = cpu.GetB()
+		val = cpu.GetByteReg(REG_B)
 	case 1:
-		val = cpu.GetC()
+		val = cpu.GetByteReg(REG_C)
 	case 2:
-		val = cpu.GetD()
+		val = cpu.GetByteReg(REG_D)
 	case 3:
-		val = cpu.GetE()
+		val = cpu.GetByteReg(REG_E)
 	case 4:
-		val = cpu.GetH()
+		val = cpu.GetByteReg(REG_H)
 	case 5:
-		val = cpu.GetL()
-	case 6:
-		// OUT (C),0 — value is always 0
-		val = 0
+		val = cpu.GetByteReg(REG_L)
 	case 7:
-		val = cpu.GetA()
+		val = cpu.a
 	}
 	cpu.bus.Write(port, val)
-	cpu.charge(8)
-	cpu.next = er.GetInstOpINI()
 }
 
-// InstOpNEG implements NEG (negate accumulator), delegating to execNEG.
-//
-//go:nosplit
-func (er *ControlUnit) InstOpNEG(cpu *Z80) {
-	cpu.charge(8)
-	cpu.execNEG()
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpRETI implements RETI (return from interrupt), delegating to execRETI.
-//
-//go:nosplit
-func (er *ControlUnit) InstOpRETI(cpu *Z80) {
-	cpu.charge(14)
-	cpu.execRETI()
-	cpu.next = er.GetInstOpINI()
-}
-
-
-// InstOpIM0 implements IM 0.
+// InstOpIM0 implements IM 0: interrupt mode 0.
+// IM 0 is 8 T-states total: INI(1) + work(1) + 6 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIM0(cpu *Z80) {
-	cpu.charge(8)
 	cpu.im = 0
-	cpu.next = er.GetInstOpINI()
+	cpu.next = er.GetT6Chain0()
 }
 
-// InstOpIM1 implements IM 1.
+// InstOpIM1 implements IM 1: interrupt mode 1.
+// IM 1 is 8 T-states total: INI(1) + work(1) + 6 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIM1(cpu *Z80) {
-	cpu.charge(8)
 	cpu.im = 1
-	cpu.next = er.GetInstOpINI()
+	cpu.next = er.GetT6Chain0()
 }
 
-// InstOpIM2 implements IM 2.
+// InstOpIM2 implements IM 2: interrupt mode 2.
+// IM 2 is 8 T-states total: INI(1) + work(1) + 6 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIM2(cpu *Z80) {
-	cpu.charge(8)
 	cpu.im = 2
-	cpu.next = er.GetInstOpINI()
+	cpu.next = er.GetT6Chain0()
 }
 
-// InstOpLDIA implements LD I,A (load interrupt vector register).
+// InstOpNEG implements NEG: A = -A, update flags.
+// NEG is 16 T-states total: INI(1) + work(1) + 14 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDIA(cpu *Z80) {
-	cpu.charge(9)
-	cpu.i = cpu.a
-	cpu.next = er.GetInstOpINI()
+func (er *ControlUnit) InstOpNEG(cpu *Z80) {
+	cpu.execNEG()
+	cpu.next = er.GetT14Chain0()
 }
 
-// InstOpLDRA implements LD R,A (load refresh register).
-//
-//go:nosplit
-func (er *ControlUnit) InstOpLDRA(cpu *Z80) {
-	cpu.charge(9)
-	cpu.r = cpu.a & 0x7f
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDACA implements LD A,I (load accumulator from interrupt vector).
-//
-//go:nosplit
-func (er *ControlUnit) InstOpLDACA(cpu *Z80) {
-	cpu.charge(9)
-	cpu.a = cpu.i
-	// Set flags: S from A, P/V = IFF2, H=0, N=0
-	cpu.f = (cpu.f &^ (FLAG_C | FLAG_N | FLAG_H | FLAG_P)) | FLAG_P
-	if cpu.a&0x80 != 0 {
-		cpu.f |= FLAG_S
-	}
-	if cpu.iff2 {
-		cpu.f |= FLAG_P
-	} else {
-		cpu.f &^= FLAG_P
-	}
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDARA implements LD A,R (load accumulator from refresh register).
-//
-//go:nosplit
-func (er *ControlUnit) InstOpLDARA(cpu *Z80) {
-	cpu.charge(9)
-	cpu.a = cpu.r & 0x7f
-	// Set flags: S from A, P/V = IFF2, H=0, N=0
-	cpu.f = (cpu.f &^ (FLAG_C | FLAG_N | FLAG_H | FLAG_P)) | FLAG_P
-	if cpu.a&0x80 != 0 {
-		cpu.f |= FLAG_S
-	}
-	if cpu.iff2 {
-		cpu.f |= FLAG_P
-	} else {
-		cpu.f &^= FLAG_P
-	}
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDAI implements LD A,I (load accumulator from interrupt vector).
-// This is an alias for InstOpLDACA.
+// InstOpLDAI implements LD A,I or LD A,R based on opReg bit 4.
+// LD A,I / LD A,R is 9 T-states total: INI(1) + work(1) + 7 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpLDAI(cpu *Z80) {
-	er.InstOpLDACA(cpu)
+	if cpu.opReg&0x10 != 0 {
+		cpu.a = cpu.i
+	} else {
+		cpu.a = cpu.r
+	}
+	cpu.logicFlags(cpu.a)
+	cpu.next = er.GetT7Chain0()
 }
 
-// InstOpRLDE implements RLDE (rotate left through E? - placeholder).
-// This appears to be a variant rotate operation.
+// InstOpLDIAR implements LD I,A (0x47) or LD R,A (0x4F) based on opReg bit 3.
+// LD I,A / LD R,A is 9 T-states total: INI(1) + work(1) + 7 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpRLDE(cpu *Z80) {
-	cpu.charge(8)
-	// Placeholder - this may need actual implementation
-	cpu.next = er.GetInstOpINI()
+func (er *ControlUnit) InstOpLDIAR(cpu *Z80) {
+	if cpu.opReg&0x08 != 0 {
+		cpu.r = cpu.a & 0x7f
+	} else {
+		cpu.i = cpu.a
+	}
+	cpu.next = er.GetT7Chain0()
 }
 
-// InstOpRRD implements RRD (right rotate digit).
+// InstOpRRD implements RRD: rotate right digits through A and (HL).
+// RRD is 18 T-states total: INI(1) + work(1) + 16 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRRD(cpu *Z80) {
-	cpu.charge(18)
 	cpu.execRRD()
-	cpu.next = er.GetInstOpINI()
+	cpu.next = er.GetT16Chain0()
+}
+
+// InstOpRLDE implements RLD (ED prefix variant).
+// RLD is 18 T-states total: INI(1) + work(1) + 16 padding.
+//
+//go:nosplit
+func (er *ControlUnit) InstOpRLDE(cpu *Z80) {
+	cpu.execRLD()
+	cpu.next = er.GetT16Chain0()
 }

@@ -3,459 +3,143 @@ package z80
 // Auto-generated stub implementations for missing InstOp* methods.
 // These should be replaced with proper implementations.
 
-
-// InstOpADCHL1 is a placeholder.
-func (er *ControlUnit) InstOpADCHL1(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpADDHL is a placeholder.
+// InstOpADDHL implements ADD HL,rr (11 T-states).
 func (er *ControlUnit) InstOpADDHL(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
+	var src uint16
+	switch (cpu.opReg >> 4) & 0x03 {
+	case 0:
+		src = cpu.bc
+	case 1:
+		src = cpu.de
+	case 2:
+		src = cpu.hl
+	case 3:
+		src = cpu.sp
+	}
+	cpu.addHL(src)
+	cpu.next = er.GetT9Chain0()
 }
 
-// InstOpBITAcc is a placeholder for BIT operations.
+// InstOpBITAcc implements BIT b,A: test bit b of A and set flags.
+// Flags: Z set if bit==0, N=0, H=1, P/parity set if bit==0, S=val, XY=val.
 func (er *ControlUnit) InstOpBITAcc(cpu *Z80) {
-	// TODO: Implement BIT operation
-	cpu.next = er.GetInstOpINI()
+	// Get bit position from opReg (bits 3-5 encode the bit number)
+	bit := (cpu.opReg >> 3) & 0x07
+
+	// Test the bit
+	result := cpu.a&(1<<bit) != 0
+
+	// Set flags based on result
+	cpu.SetFlagValue(FLAG_Z, !result)
+	cpu.SetFlagValue(FLAG_N, false)
+	cpu.SetFlagValue(FLAG_H, true)
+	cpu.SetFlagValue(FLAG_S, cpu.a&0x80 != 0)
+	cpu.SetFlagValue(FLAG_P, !result) // P set if bit==0 (treated as parity even)
+	cpu.setXY(cpu.a)
+
+	// BIT b,A takes 8 T-states: 1 work op + 7 padding
+	cpu.next = er.GetT7Chain0()
 }
 
-// InstOpBITReg is a placeholder for BIT operations.
+// InstOpBITReg implements BIT b,r: test bit b of register r and set flags.
+// Flags: Z set if bit==0, N=0, H=1, P set if bit==0, XY=val.
 func (er *ControlUnit) InstOpBITReg(cpu *Z80) {
-	// TODO: Implement BIT operation
-	cpu.next = er.GetInstOpINI()
+	// Get register selector (bits 0-2) and bit position (bits 3-5)
+	reg := cpu.opReg & 0x07
+	bit := (cpu.opReg >> 3) & 0x07
+
+	// Get the register value
+	var val uint8
+	switch reg {
+	case 0: // B
+		val = uint8(cpu.bc >> 8)
+	case 1: // C
+		val = uint8(cpu.bc)
+	case 2: // D
+		val = uint8(cpu.de >> 8)
+	case 3: // E
+		val = uint8(cpu.de)
+	case 4: // H
+		val = uint8(cpu.hl >> 8)
+	case 5: // L
+		val = uint8(cpu.hl)
+	default:
+		// Should not happen, but fall back to A
+		val = cpu.a
+	}
+
+	// Test the bit
+	result := val&(1<<bit) != 0
+
+	// Set flags
+	cpu.SetFlagValue(FLAG_Z, !result)
+	cpu.SetFlagValue(FLAG_N, false)
+	cpu.SetFlagValue(FLAG_H, true)
+	cpu.SetFlagValue(FLAG_P, !result)
+	cpu.setXY(val)
+
+	// BIT b,r takes 8 T-states: 1 work op + 7 padding
+	cpu.next = er.GetT7Chain0()
 }
 
-// InstOpBITRegMem is a placeholder for BIT operations.
+// InstOpBITRegMem implements BIT b,(IX+d) or BIT b,(IY+d): test bit b of memory
+// and set flags. This is the first part of a 2-micro-op chain.
+// Flags: Z set if bit==0, N=0, H=1, P set if bit==0.
 func (er *ControlUnit) InstOpBITRegMem(cpu *Z80) {
-	// TODO: Implement BIT operation
-	cpu.next = er.GetInstOpINI()
+	// Get bit position from opReg (bits 3-5)
+	bit := (cpu.opReg >> 3) & 0x07
+
+	// Fetch displacement byte and compute effective address
+	disp := cpu.dispByte()
+	addr := cpu.indexReg() + uint16(int8(disp))
+
+	// Read the value from memory
+	val := cpu.bus.Read(addr)
+
+	// Test the bit
+	result := val&(1<<bit) != 0
+
+	// Set flags
+	cpu.SetFlagValue(FLAG_Z, !result)
+	cpu.SetFlagValue(FLAG_N, false)
+	cpu.SetFlagValue(FLAG_H, true)
+	cpu.SetFlagValue(FLAG_P, !result)
+	cpu.setXY(val)
+
+	// BIT b,(IX+d) takes 20 T-states: 1 work op + 19 padding
+	cpu.next = er.GetT19Chain0()
 }
 
-// InstOpBITRegMem1 is a placeholder for BIT operations.
-func (er *ControlUnit) InstOpBITRegMem1(cpu *Z80) {
-	// TODO: Implement BIT operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpCPD1 is a placeholder.
-func (er *ControlUnit) InstOpCPD1(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpCPD2 is a placeholder.
-func (er *ControlUnit) InstOpCPD2(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpCPI1 is a placeholder.
-func (er *ControlUnit) InstOpCPI1(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpCPI2 is a placeholder.
-func (er *ControlUnit) InstOpCPI2(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpDEC8 is a placeholder.
-func (er *ControlUnit) InstOpDEC8(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpDI is a placeholder for interrupt control.
+// InstOpDI disables interrupts (IFF1 = IFF2 = 0) (4 T-states).
 func (er *ControlUnit) InstOpDI(cpu *Z80) {
-	// TODO: Implement DI
-	cpu.next = er.GetInstOpINI()
+	cpu.iff1 = false
+	cpu.iff2 = false
+	cpu.next = er.GetT2Chain0()
 }
 
-// InstOpEI is a placeholder for interrupt control.
+// InstOpEI enables interrupts (IFF1 = 1, IFF2 delayed) (4 T-states).
 func (er *ControlUnit) InstOpEI(cpu *Z80) {
-	// TODO: Implement EI
-	cpu.next = er.GetInstOpINI()
+	cpu.iff1 = true
+	cpu.eiDelay = true // Delayed EI: blocks IRQ for next instruction
+	cpu.next = er.GetT2Chain0()
 }
 
-// InstOpEXDEHL is a placeholder.
+// InstOpEXDEHL exchanges DE and HL registers (4 T-states).
 func (er *ControlUnit) InstOpEXDEHL(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
+	cpu.de, cpu.hl = cpu.hl, cpu.de
+	cpu.next = er.GetT2Chain0()
 }
 
-// InstOpEXSPHL is a placeholder.
+// InstOpEXSPHL exchanges SP and HL registers (4 T-states).
 func (er *ControlUnit) InstOpEXSPHL(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
+	cpu.sp, cpu.hl = cpu.hl, cpu.sp
+	cpu.next = er.GetT2Chain0()
 }
 
-// InstOpEXX is a placeholder.
+// InstOpEXX exchanges BC, DE, HL with their shadow counterparts (4 T-states).
 func (er *ControlUnit) InstOpEXX(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpINC8 is a placeholder.
-func (er *ControlUnit) InstOpINC8(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLD8 is a placeholder.
-func (er *ControlUnit) InstOpLD8(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDAB is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDAB(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDABHL is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDABHL(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDABHL1 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDABHL1(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDABIXD is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDABIXD(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDABIXD1 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDABIXD1(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDABxD is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDABxD(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDABxD1 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDABxD1(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDAC is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDAC(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDAIHL is a placeholder.
-func (er *ControlUnit) InstOpLDAIHL(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDAIHL1 is a placeholder.
-func (er *ControlUnit) InstOpLDAIHL1(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDAIXD is a placeholder.
-func (er *ControlUnit) InstOpLDAIXD(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDAIXD1 is a placeholder.
-func (er *ControlUnit) InstOpLDAIXD1(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDAIxD is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDAIxD(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDAIxD1 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDAIxD1(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDBC is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDBC(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDBCHL1 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDBCHL1(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDBCHL2 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDBCHL2(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDBCHL3 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDBCHL3(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDD1 is a placeholder.
-func (er *ControlUnit) InstOpLDD1(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDD2 is a placeholder.
-func (er *ControlUnit) InstOpLDD2(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDDC is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDDC(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDDEHL is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDDEHL(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDDEHL1 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDDEHL1(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDDEHL2 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDDEHL2(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDDEHL3 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDDEHL3(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDE is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDE(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLSP is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLSP(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLSP1 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLSP1(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLSP2 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLSP2(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLSP3 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLSP3(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLbc is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLbc(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLbc1 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLbc1(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLbc2 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLbc2(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLbc3 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLbc3(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLde is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLde(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLde1 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLde1(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLde2 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLde2(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDHLde3 is a placeholder for load operations.
-func (er *ControlUnit) InstOpLDHLde3(cpu *Z80) {
-	// TODO: Implement proper load operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDI1 is a placeholder.
-func (er *ControlUnit) InstOpLDI1(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDI2 is a placeholder.
-func (er *ControlUnit) InstOpLDI2(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDIR1 is a placeholder.
-func (er *ControlUnit) InstOpLDIR1(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDIR2 is a placeholder.
-func (er *ControlUnit) InstOpLDIR2(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDIR3 is a placeholder.
-func (er *ControlUnit) InstOpLDIR3(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDSPHL1 is a placeholder.
-func (er *ControlUnit) InstOpLDSPHL1(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDSPLD is a placeholder.
-func (er *ControlUnit) InstOpLDSPLD(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDSPLD1 is a placeholder.
-func (er *ControlUnit) InstOpLDSPLD1(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDSPLD2 is a placeholder.
-func (er *ControlUnit) InstOpLDSPLD2(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpLDSPLD3 is a placeholder.
-func (er *ControlUnit) InstOpLDSPLD3(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpPOP1 is a placeholder for stack operations.
-func (er *ControlUnit) InstOpPOP1(cpu *Z80) {
-	// TODO: Implement proper micro-op chain
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpPOP2 is a placeholder for stack operations.
-func (er *ControlUnit) InstOpPOP2(cpu *Z80) {
-	// TODO: Implement proper micro-op chain
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpPUSH1 is a placeholder for stack operations.
-func (er *ControlUnit) InstOpPUSH1(cpu *Z80) {
-	// TODO: Implement proper micro-op chain
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpPUSH2 is a placeholder for stack operations.
-func (er *ControlUnit) InstOpPUSH2(cpu *Z80) {
-	// TODO: Implement proper micro-op chain
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpSBC161 is a placeholder.
-func (er *ControlUnit) InstOpSBC161(cpu *Z80) {
-	// TODO: Implement
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpShiftAcc is a placeholder for shift operations.
-func (er *ControlUnit) InstOpShiftAcc(cpu *Z80) {
-	// TODO: Implement shift operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpShiftReg is a placeholder for shift operations.
-func (er *ControlUnit) InstOpShiftReg(cpu *Z80) {
-	// TODO: Implement shift operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpShiftRegMem is a placeholder for shift operations.
-func (er *ControlUnit) InstOpShiftRegMem(cpu *Z80) {
-	// TODO: Implement shift operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpShiftRegMem1 is a placeholder for shift operations.
-func (er *ControlUnit) InstOpShiftRegMem1(cpu *Z80) {
-	// TODO: Implement shift operation
-	cpu.next = er.GetInstOpINI()
-}
-
-// InstOpShiftRegMem2 is a placeholder for shift operations.
-func (er *ControlUnit) InstOpShiftRegMem2(cpu *Z80) {
-	// TODO: Implement shift operation
-	cpu.next = er.GetInstOpINI()
+	cpu.bc, cpu.bcP = cpu.bcP, cpu.bc
+	cpu.de, cpu.deP = cpu.deP, cpu.de
+	cpu.hl, cpu.hlP = cpu.hlP, cpu.hl
+	cpu.next = er.GetT2Chain0()
 }

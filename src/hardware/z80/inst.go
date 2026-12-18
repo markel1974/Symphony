@@ -19,14 +19,25 @@ package z80
 // InstOpHalt halts the CPU until an interrupt occurs.
 func (er *ControlUnit) InstOpHalt(cpu *Z80) {
 	cpu.pc-- // re-execute the HALT instruction
-	cpu.cycleCost += 4
 	cpu.halted = true
 }
 
-// InstOpNOP is a no-op instruction.
+// InstOpNOP implements the NOP instruction (4 T-states total).
+// INI does the fetch (1 T-state), so NOP needs 3 more idle cycles.
+// Each micro-op represents one T-state.
 func (er *ControlUnit) InstOpNOP(cpu *Z80) {
-	cpu.charge(4)
-	cpu.next = er.GetInstOpINI()
+	// First idle cycle
+	cpu.next = er.GetInstOpNOP1()
+}
+
+// InstOpNOP1 is the second T-state of NOP (idle).
+func (er *ControlUnit) InstOpNOP1(cpu *Z80) {
+	cpu.next = er.GetInstOpNOP2()
+}
+
+// InstOpNOP2 is the third T-state of NOP (idle), then return to dispatcher.
+func (er *ControlUnit) InstOpNOP2(cpu *Z80) {
+	er.ReturnToDispatcher(cpu)
 }
 
 // ---------------------------------------------------------------------------
@@ -41,21 +52,91 @@ func (er *ControlUnit) InstOpNOP(cpu *Z80) {
 // ---------------------------------------------------------------------------
 
 // InstOpCBPrefix handles the CB prefix.
-func (er *ControlUnit) InstOpCBPrefix(cpu *Z80) {
-	cpu.execCB()
-}
+// Implementation is in cb.go.
 
-// InstOpEDPrefix handles the ED prefix.
+// InstOpEDPrefix handles the ED prefix: fetch the ED opcode and dispatch
+// through the ED table. Opcodes with dedicated micro-op chains run with
+// correct T-state timing; the rest fall back to the bulk execEDDeprecated
+// helper (2 T-states total).
 func (er *ControlUnit) InstOpEDPrefix(cpu *Z80) {
-	cpu.execED()
+	op := cpu.fetchByte()
+	cpu.opReg = op
+	if fn := er.edTable[op]; fn != nil {
+		cpu.next = fn
+		return
+	}
+	cpu.execEDDeprecated()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpIXPrefix handles the DD prefix (IX index register).
+// Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
-	cpu.execIndexPrefix(0xDD)
+	cpu.indexPrefix = 0xDD
+
+	// Fetch the indexed opcode without incrementing R
+	op := cpu.fetchByteNoR()
+	cpu.opReg = op
+
+	if op == 0xCB {
+		// DD CB: indexed CB instruction — dedicated chain.
+		cpu.next = er.GetInstOpIndexedCBPrefix()
+		return
+	}
+	// The DD prefix itself occupies 4 T-states on real hardware: the opcode
+	// fetch above is one, and the Z80 stretches the M1 cycle with 3
+	// additional memory-read wait states. Model that stretch with the
+	// indexed wait chain, which ends by dispatching to the real instruction.
+	cpu.next = er.GetInstOpIndexWait1()
 }
 
 // InstOpFDPrefix handles the FD prefix (IY index register).
+// Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpFDPrefix(cpu *Z80) {
-	cpu.execIndexPrefix(0xFD)
+	cpu.indexPrefix = 0xFD
+
+	// Fetch the indexed opcode without incrementing R
+	op := cpu.fetchByteNoR()
+	cpu.opReg = op
+
+	if op == 0xCB {
+		// FD CB: indexed CB instruction — dedicated chain.
+		cpu.next = er.GetInstOpIndexedCBPrefix()
+		return
+	}
+	// The FD prefix itself occupies 4 T-states on real hardware: the opcode
+	// fetch above is one, and the Z80 stretches the M1 cycle with 3
+	// additional memory-read wait states. Model that stretch with the
+	// indexed wait chain, which ends by dispatching to the real instruction.
+	cpu.next = er.GetInstOpIndexWait1()
+}
+
+// ---------------------------------------------------------------------------
+// Indexed (DD/FD) prefix stretch — after fetching the index prefix the Z80
+// stretches the following M1 cycle with internal wait T-states while it
+// latches the opcode. The SST traces show these wait states assert no bus
+// pins at all, so they are modeled as pure wait micro-ops that end by
+// dispatching to the real instruction (cpu.opReg holds the prefix, the
+// opcode is fetched by the instruction itself).
+// ---------------------------------------------------------------------------
+
+// InstOpIndexWait1 is the first prefix-stretch micro-op.
+func (er *ControlUnit) InstOpIndexWait1(cpu *Z80) {
+	cpu.next = er.GetInstOpIndexWait2()
+}
+
+// InstOpIndexWait2 is the second prefix-stretch micro-op.
+func (er *ControlUnit) InstOpIndexWait2(cpu *Z80) {
+	cpu.next = er.GetInstOpIndexWait3()
+}
+
+// InstOpIndexWait3 is the third prefix-stretch micro-op; after it the real
+// instruction is dispatched based on cpu.opReg (which holds the prefix byte).
+func (er *ControlUnit) InstOpIndexWait3(cpu *Z80) {
+	if er.modeTable[cpu.opReg] != nil {
+		cpu.next = er.modeTable[cpu.opReg]
+	} else {
+		// Undefined opcode - treat as NOP
+		cpu.next = er.GetInstOpNOP()
+	}
 }

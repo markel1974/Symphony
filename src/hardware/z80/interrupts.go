@@ -126,11 +126,10 @@ func (cpu *Z80) serviceIRQ() {
 //
 //go:nosplit
 func (er *ControlUnit) InstOpNMI(cpu *Z80) {
-	cpu.charge(11) // push + fetch vector
 	cpu.pushStack(cpu.pc)
 	cpu.pc = 0x0066
 	cpu.r = (cpu.r + 1) & 0x7f
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpIRQ0 is the IM0 acknowledge micro-op: an interrupt acknowledge cycle
@@ -139,22 +138,20 @@ func (er *ControlUnit) InstOpNMI(cpu *Z80) {
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ0(cpu *Z80) {
-	cpu.charge(11) // push + ack
 	cpu.pushStack(cpu.pc)
 	cpu.pc = uint16(cpu.acknowledge()) // set PC to the opcode from bus
 	cpu.r = (cpu.r + 1) & 0x7f
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpIRQ1 is the IM1 acknowledge micro-op: a fixed jump to 0x0038.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ1(cpu *Z80) {
-	cpu.charge(11) // push + fetch vector
 	cpu.pushStack(cpu.pc)
 	cpu.pc = 0x0038
 	cpu.r = (cpu.r + 1) & 0x7f
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpIRQ2 is the IM2 acknowledge micro-op: the peripheral supplies the low
@@ -163,7 +160,6 @@ func (er *ControlUnit) InstOpIRQ1(cpu *Z80) {
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ2(cpu *Z80) {
-	cpu.charge(11) // push + ack
 	cpu.pushStack(cpu.pc)
 	low := cpu.acknowledge()
 	vec := uint16(cpu.i)<<8 | uint16(low)
@@ -171,7 +167,7 @@ func (er *ControlUnit) InstOpIRQ2(cpu *Z80) {
 	hi := cpu.bus.Read(vec + 1)
 	cpu.pc = uint16(hi)<<8 | uint16(lo)
 	cpu.r = (cpu.r + 1) & 0x7f
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // acknowledge performs a single interrupt-acknowledge read, returning the byte

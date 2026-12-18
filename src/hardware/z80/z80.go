@@ -31,7 +31,6 @@ type Z80 struct {
 	label       string
 	next        func(cpu *Z80) // micro-op chain: each micro-op sets cpu.next to the next
 	nextName    string         // debug name of the current micro-op (irq service chains)
-	cycleCost   int            // T-states charged for the micro-op about to run
 	cu          *ControlUnit   // micro-op registry / dispatcher
 	a           uint8
 	f           uint8
@@ -63,11 +62,22 @@ type Z80 struct {
 	bus         *Bus
 
 	// Micro-op chain temporary registers (mos6510-style)
-	opReg     uint8  // operand byte fetched during micro-op chain
-	wordReg   uint16 // 16-bit value (immediate, address, etc.)
-	addrReg   uint16 // memory address for read/write micro-ops
-	dataReg   uint8  // data register for ALU operations
-	tmpReg    uint8  // temporary register for intermediate results
+	opReg   uint8  // operand byte fetched during micro-op chain
+	wordReg uint16 // 16-bit value (immediate, address, etc.)
+	opVal   uint8  // operand value for multi-phase chains
+	opId    uint8  // opcode identifier for multi-phase chains
+
+	atInstructionBoundary bool   // true when cpu.next is the dispatcher (instruction complete)
+	addrReg               uint16 // memory address for read/write micro-ops
+	dataReg               uint8  // data register for ALU operations
+	tmpReg                uint8  // temporary register for intermediate results
+
+	// CB prefix micro-op state
+	cbPrefixOp    uint8
+	cbPrefixType  uint8
+	cbPrefixBit   uint8
+	cbPrefixReg   uint8
+	cbPrefixPhase uint8
 }
 
 // NewZ80 initializes and returns a new Z80 CPU instance with the provided id.
@@ -113,8 +123,7 @@ func (cpu *Z80) Internal() bool {
 
 // Reset initializes or restores the CPU to a default state.
 func (cpu *Z80) Reset() {
-	// Reset cycle budget and next micro-op pointer.
-	cpu.cycleCost = 0
+	// Reset next micro-op pointer.
 	if cpu.cu != nil {
 		cpu.next = cpu.cu.GetInstOpINI()
 	} else {
@@ -145,7 +154,6 @@ func (cpu *Z80) Reset() {
 	cpu.irqPending = false
 	cpu.eiDelay = false
 	cpu.next = cpu.cu.InstOpINI
-	cpu.cycleCost = 0
 	cpu.bus.Reset()
 }
 
