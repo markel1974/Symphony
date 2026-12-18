@@ -1,6 +1,7 @@
 package native
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	"github.com/markel1974/symphony/src/vm/handler"
@@ -8,12 +9,25 @@ import (
 	"github.com/markel1974/symphony/src/vm/opcodes"
 )
 
-// init initializes the package by registering the NewOpSelect operation using SequencerRegister.
+// init registers the OpSelect operation executor to the sequencer using SequencerRegister.
 func init() {
 	SequencerRegister(NewOpSelect)
 }
 
-// OpSelect represents an operation for selecting among multiple channel operations in a virtual machine context.
+// OpSelect is the runtime executor for a Go-style select statement. It is a pure
+// dispatcher: it never performs channel operations itself. Instead it scans the
+// readiness of every case's channel and jumps to the selected case's body, which
+// contains the full send/receive sequence emitted by the compiler.
+//
+// It carries a single operand: the index (into the constant pool) of a
+// *objects.SelectTable describing the cases. The table is encoded as:
+//
+//	offset 0..3   : caseCount (uint32, little endian)
+//	then per case (9 bytes each):
+//	  isSend    (1 byte)
+//	  isDefault (1 byte)
+//	  localIdx  (3 bytes, little endian)  - local slot holding the channel
+//	  bodyIp    (4 bytes, little endian)  - address of the case body
 type OpSelect struct {
 	opcode *opcodes.Opcode
 	vm     handler.IVMFullAccess
@@ -21,8 +35,9 @@ type OpSelect struct {
 
 // NewOpSelect creates a new instance of OpSelect and returns it as an IOpExecutor implementation.
 func NewOpSelect() handler.IOpExecutor {
+	operands := []opcodes.OperandFeature{opcodes.SzUint16}
 	return &OpSelect{
-		opcode: opcodes.NewOpcode(OpSelectId, []opcodes.OperandFeature{opcodes.SzUint16}, "OpSelect"),
+		opcode: opcodes.NewOpcode(OpSelectId, operands, "OpSelect"),
 		vm:     nil,
 	}
 }
@@ -32,180 +47,127 @@ func (op *OpSelect) Opcode() *opcodes.Opcode {
 	return op.opcode
 }
 
-// Bind associates the provided IVM instance with the OpSelect instance.
+// Bind associates the provided IVM instance with the OpSelect operation.
 func (op *OpSelect) Bind(vm handler.IVM) error {
-	fullAccess, ok := vm.(handler.IVMFullAccess)
+	access, ok := vm.(handler.IVMFullAccess)
 	if !ok {
-		return fmt.Errorf("OpSelect requires IVMFullAccess")
+		return fmt.Errorf("invalid VM type: expected IVMFullAccess, got %T", vm)
 	}
-	op.vm = fullAccess
+	op.vm = access
 	return nil
 }
 
-// Compile implements the IJitExecutor interface, returning an ErrUnimplemented as this operation is not yet JIT compiled.
-func (op *OpSelect) Compile() ([]byte, error) {
-	return nil, objects.ErrUnimplemented
-}
-
-// Execute processes the OpSelect operation within the virtual machine context.
+// Execute performs the select dispatch. It reads the constant-pool table index from the
+// instruction operand, decodes the case table, scans readiness (without consuming any
+// channel state), and jumps to the body of the first ready case. If no case is ready and a
+// default case exists, the default body is selected. Otherwise the core blocks on all case
+// channels and the instruction is retried after being woken.
 func (op *OpSelect) Execute(decoder *handler.Decoder) {
-	tableIdx := decoder.Operand(0)
-	tableObj, err := op.vm.ConstantsGet(uint(tableIdx))
+	tableIdx := uint(decoder.Operand(0))
+
+	tableObj, err := op.vm.ConstantsGet(tableIdx)
 	if err != nil {
-		op.vm.Shutdown(fmt.Errorf("select table constant error: %w", err))
+		op.vm.Shutdown(fmt.Errorf("select table constant lookup failed: %v", err))
 		return
 	}
 	table, ok := tableObj.(*objects.SelectTable)
 	if !ok {
-		op.vm.Shutdown(fmt.Errorf("select table: expected *objects.SelectTable, got %T", tableObj))
+		op.vm.Shutdown(fmt.Errorf("select table constant is not a SelectTable"))
 		return
 	}
 
 	data := table.AsBytes()
 	if len(data) < 4 {
-		op.vm.Shutdown(fmt.Errorf("select table: data too short (%d bytes)", len(data)))
+		op.vm.Shutdown(fmt.Errorf("malformed select table: too short"))
+		return
+	}
+	caseCount := int(binary.LittleEndian.Uint32(data[0:4]))
+	if len(data) < 4+caseCount*9 {
+		op.vm.Shutdown(fmt.Errorf("malformed select table: truncated"))
 		return
 	}
 
-	// Header: caseCount (uint32)
-	caseCount := uint32(data[0]) | uint32(data[1])<<8 | uint32(data[2])<<16 | uint32(data[3])<<24
-	offset := uint32(4)
-
-	var readyCase int = -1
-	var readyIsSend bool
-	var bodyIp uint
-
-	for i := uint32(0); i < caseCount; i++ {
-		if offset+9 > uint32(len(data)) {
-			op.vm.Shutdown(fmt.Errorf("select table: insufficient data for case %d", i))
-			return
-		}
-
-		isSend := data[offset] != 0
-		isDefault := data[offset+1] != 0
-		chIdx := uint32(data[offset+2]) | uint32(data[offset+3])<<8 | uint32(data[offset+4])<<16
-		bodyIp = uint(uint32(data[offset+5]) | uint32(data[offset+6])<<8 | uint32(data[offset+7])<<16 | uint32(data[offset+8])<<24)
-		offset += 9
-
+	// Parse the cases and find the first ready one.
+	chosen := -1
+	defaultIdx := -1
+	for i := 0; i < caseCount; i++ {
+		off := 4 + i*9
+		isSend := data[off] != 0
+		isDefault := data[off+1] != 0
 		if isDefault {
-			readyCase = int(i)
-			readyIsSend = isSend
-			break
+			defaultIdx = i
+			continue
 		}
 
-		chObj, err := op.vm.ConstantsGet(uint(chIdx))
-		if err != nil {
-			op.vm.Shutdown(fmt.Errorf("select case %d: constant error: %w", i, err))
-			return
-		}
+		localIdx := uint(data[off+2]) | uint(data[off+3])<<8 | uint(data[off+4])<<16
+
+		// Resolve the channel from the frame's local slot.
+		chObj := op.vm.StackPeekBP(localIdx)
 		ch, ok := chObj.(*objects.Chan)
-		if !ok {
-			op.vm.Shutdown(fmt.Errorf("select case %d: expected *objects.Chan, got %T", i, chObj))
-			return
+		if !ok || ch == nil {
+			// Not a valid channel; treat as not ready.
+			continue
 		}
+		chData := ch.Data()
 
+		if isSend {
+			// A send is ready if the buffer has room or a receiver is waiting.
+			if chData.BufferLen() < chData.Capacity() || chData.RecvQueueLen() > 0 {
+				chosen = i
+				break
+			}
+		} else {
+			// A receive is ready if the buffer has a value, a sender is waiting,
+			// or the channel is closed (which yields the zero value).
+			if chData.BufferLen() > 0 || chData.SendQueueLen() > 0 || ch.IsClosed() {
+				chosen = i
+				break
+			}
+		}
+	}
+
+	if chosen >= 0 {
+		// Jump to the chosen case body. The bodyIp was stored in the loop above.
+		off := 4 + chosen*9
+		bodyIp := binary.LittleEndian.Uint32(data[off+5 : off+9])
+		op.vm.SetIp(uint(bodyIp))
+		return
+	}
+
+	// No case is ready. If a default exists, select it.
+	if defaultIdx >= 0 {
+		off := 4 + defaultIdx*9
+		bodyIp := binary.LittleEndian.Uint32(data[off+5 : off+9])
+		op.vm.SetIp(uint(bodyIp))
+		return
+	}
+
+	// Block on all case channels until one becomes ready, then retry.
+	for i := 0; i < caseCount; i++ {
+		off := 4 + i*9
+		isSend := data[off] != 0
+		isDefault := data[off+1] != 0
+		if isDefault {
+			continue
+		}
+		localIdx := uint(data[off+2]) | uint(data[off+3])<<8 | uint(data[off+4])<<16
+		chObj := op.vm.StackPeekBP(localIdx)
+		ch, ok := chObj.(*objects.Chan)
+		if !ok || ch == nil {
+			continue
+		}
 		chData := ch.Data()
 		if isSend {
-			// Send is ready if there's a receiver waiting or buffer has space
-			if chData.SendQueueLen() > 0 || chData.BufferLen() < chData.Capacity() {
-				readyCase = int(i)
-				readyIsSend = true
-				break
-			}
+			chData.AddSend(op.vm.CoreId())
 		} else {
-			// Recv is ready if buffer has value or sender waiting
-			if chData.BufferLen() > 0 || chData.SendQueueLen() > 0 {
-				readyCase = int(i)
-				readyIsSend = false
-				break
-			}
+			chData.AddRecv(op.vm.CoreId())
 		}
 	}
+	op.vm.SetIp(op.vm.GetIpStart())
+	op.vm.BlockCurrentCore()
+}
 
-	if readyCase == -1 {
-		// No case ready; block the core and register on all channels
-		offset = 4 // reset
-		for i := uint32(0); i < caseCount; i++ {
-			if offset+9 > uint32(len(data)) {
-				op.vm.Shutdown(fmt.Errorf("select table: insufficient data for case %d", i))
-				return
-			}
-			isSend := data[offset] != 0
-			isDefault := data[offset+1] != 0
-			chIdx := uint32(data[offset+2]) | uint32(data[offset+3])<<8 | uint32(data[offset+4])<<16
-			offset += 9
-
-			if isDefault {
-				continue // default case doesn't register
-			}
-
-			chObj, err := op.vm.ConstantsGet(uint(chIdx))
-			if err != nil {
-				op.vm.Shutdown(fmt.Errorf("select case %d: constant error: %w", i, err))
-				return
-			}
-			ch, ok := chObj.(*objects.Chan)
-			if !ok {
-				op.vm.Shutdown(fmt.Errorf("select case %d: expected *objects.Chan, got %T", i, chObj))
-				return
-			}
-
-			if isSend {
-				ch.Data().AddSend(op.vm.CoreId())
-			} else {
-				ch.Data().AddRecv(op.vm.CoreId())
-			}
-		}
-
-		op.vm.SetIp(op.vm.GetIpStart())
-		op.vm.BlockCurrentCore()
-		return
-	}
-
-	// A case is ready: jump to its body IP.
-	// For receive cases, we need to push the received value onto the stack.
-	// The compiler will emit the value push after OpSelect if needed.
-	if !readyIsSend {
-		// Check if this is the default case
-		offset = 4 + uint32(readyCase)*9
-		isDefault := data[offset+1] != 0
-		if isDefault {
-			// Default case: no channel operation, just jump to body
-			op.vm.SetIp(bodyIp)
-			return
-		}
-
-		// Find the channel for the ready case
-		chIdxOffset := 4 + uint32(readyCase)*9 + 2
-		if chIdxOffset+2 > uint32(len(data)) {
-			op.vm.Shutdown(fmt.Errorf("select: malformed table at case %d", readyCase))
-			return
-		}
-		chIdx := uint32(data[chIdxOffset]) | uint32(data[chIdxOffset+1])<<8 | uint32(data[chIdxOffset+2])<<16
-		chObj, err := op.vm.ConstantsGet(uint(chIdx))
-		if err != nil {
-			op.vm.Shutdown(fmt.Errorf("select: constant error for channel: %w", err))
-			return
-		}
-		ch, ok := chObj.(*objects.Chan)
-		if !ok {
-			op.vm.Shutdown(fmt.Errorf("select: expected *objects.Chan, got %T", chObj))
-			return
-		}
-		// Receive the value
-		val := ch.Data().GetBuffer()
-		if val != nil {
-			op.vm.StackPush(val)
-		} else {
-			// If buffer is empty but sender was waiting, we should have woken them
-			// This case shouldn't happen in normal flow
-			op.vm.StackPush(ch.ZeroValue(op.vm.FrameId()))
-		}
-		// Wake any blocked sender
-		if wakeId, wakeOk := ch.Data().GetSend(); wakeOk {
-			op.vm.WakeCore(wakeId)
-		}
-	}
-
-	op.vm.SetIp(bodyIp)
+// Compile generates bytecode for the operation, returning an error if the functionality is unimplemented.
+func (op *OpSelect) Compile() ([]byte, error) {
+	return nil, objects.ErrUnimplemented
 }

@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 
@@ -406,20 +407,33 @@ func (c *ControlFlow) findDefault(list *ast.BlockStmt) *ast.CaseClause {
 	return nil
 }
 
-// SelectStmt compiles a select statement, handling send/receive cases with jump-target labels and back-patching.
+// SelectStmt compiles a select statement by emitting a pure-dispatch OpSelect opcode
+// followed by the full communication sequence for each case body. The opcode scans
+// channel readiness at runtime and jumps to the selected case's body.
+//
+// Each case body contains the complete send/receive sequence:
+//   - receive: push channel, OpChanRecv, bind result to case variable
+//   - send: push value, push channel, OpChanSend
+//
+// Channel readiness is checked via non-consuming peeks on ChanData; the opcode
+// performs no channel operations itself. If no case is ready and a default exists,
+// the default body is selected. Otherwise the core blocks on all case channels.
 func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 	scope, err := c.scopes.Current()
 	if err != nil {
 		return tables.NewCompilerError(c.fileSet, node, err.Error())
 	}
 
-	// Parse all cases to determine structure
+	// Parse all cases to determine structure and resolve channel local indices.
 	type selectCase struct {
-		isSend    bool
-		isDefault bool
-		chIdx     uint32 // constant pool index of channel
-		bodyIp    uint32 // instruction position (recorded during compilation)
-		stmt      *ast.CommClause
+		isSend     bool
+		isDefault  bool
+		localIndex uint32         // local variable slot index holding the channel
+		bodyIp     uint32         // instruction position of case body (patched later)
+		chName     string         // channel identifier name
+		caseVarName string        // variable to bind received value to (recv only)
+		valueNode  ast.Expr       // value expression for send (nil if none)
+		stmt       *ast.CommClause
 	}
 
 	var cases []selectCase
@@ -429,7 +443,7 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 			return tables.NewCompilerError(c.fileSet, clauseStmt, "unexpected node type in select body")
 		}
 
-		// Check for default case (no statement or Comm == nil)
+		// Check for default case (no communication statement)
 		if clause.Comm == nil {
 			cases = append(cases, selectCase{
 				isDefault: true,
@@ -438,108 +452,208 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 			continue
 		}
 
-		// Send case: ch <- value
+		// Try to parse as send: chan <- value
 		if sendStmt, ok := clause.Comm.(*ast.SendStmt); ok {
-			_ = sendStmt // Will compile in body loop
+			ident, ok := sendStmt.Chan.(*ast.Ident)
+			if !ok {
+				return tables.NewCompilerError(c.fileSet, sendStmt.Chan, "channel must be an identifier")
+			}
+			chSym, ok := c.scopes.SymbolResolve(ident.Name)
+			if !ok {
+				return tables.NewCompilerError(c.fileSet, ident, fmt.Sprintf("undefined: %s", ident.Name))
+			}
+			// Verify channel is in local scope
+			if chSym.Scope() != tables.LocalScope {
+				return tables.NewCompilerError(c.fileSet, ident, "select channels must be local variables")
+			}
+			localIndex := uint32(chSym.Index())
+
 			cases = append(cases, selectCase{
-				isSend: true,
-				stmt:   clause,
+				isSend:     true,
+				localIndex: localIndex,
+				chName:     ident.Name,
+				valueNode:  sendStmt.Value,
+				stmt:       clause,
 			})
 			continue
 		}
 
-		// Receive case: v := <-ch or <-ch
-		if assignStmt, ok := clause.Comm.(*ast.AssignStmt); ok {
-			if len(assignStmt.Rhs) > 0 {
-				if unaryExpr, ok := assignStmt.Rhs[0].(*ast.UnaryExpr); ok && unaryExpr.Op.String() == "<-" {
-					cases = append(cases, selectCase{
-						isSend: false,
-						stmt:   clause,
-					})
-					continue
-				}
-			}
+		// Try to parse as receive: x := <-chan or <-chan
+		assignStmt, ok := clause.Comm.(*ast.AssignStmt)
+		if !ok || len(assignStmt.Lhs) != 1 || len(assignStmt.Rhs) != 1 {
+			return tables.NewCompilerError(c.fileSet, clause.Comm, "invalid select case: expected send or receive")
+		}
+		unaryRhs, ok := assignStmt.Rhs[0].(*ast.UnaryExpr)
+		if !ok || unaryRhs.Op != token.ARROW {
+			return tables.NewCompilerError(c.fileSet, clause.Comm, "invalid select case: expected send or receive")
+		}
+		ident, ok := unaryRhs.X.(*ast.Ident)
+		if !ok {
+			return tables.NewCompilerError(c.fileSet, unaryRhs.X, "channel must be an identifier")
+		}
+		chSym, ok := c.scopes.SymbolResolve(ident.Name)
+		if !ok {
+			return tables.NewCompilerError(c.fileSet, ident, fmt.Sprintf("undefined: %s", ident.Name))
+		}
+		// Verify channel is in local scope
+		if chSym.Scope() != tables.LocalScope {
+			return tables.NewCompilerError(c.fileSet, ident, "select channels must be local variables")
+		}
+		localIndex := uint32(chSym.Index())
+
+		// Resolve the case variable to bind the received value to
+		caseVarIdent, ok := assignStmt.Lhs[0].(*ast.Ident)
+		if !ok {
+			return tables.NewCompilerError(c.fileSet, assignStmt.Lhs[0], "case variable must be an identifier")
 		}
 
-		return tables.NewCompilerError(c.fileSet, clause, "unsupported select case type")
+		cases = append(cases, selectCase{
+			isSend:      false,
+			localIndex:  localIndex,
+			chName:      ident.Name,
+			caseVarName: caseVarIdent.Name,
+			stmt:        clause,
+		})
 	}
 
-	// Emit OpSelect with placeholder table index (will be back-patched)
+	if len(cases) == 0 {
+		return tables.NewCompilerError(c.fileSet, node, "select with no cases")
+	}
+
+	// Emit OpSelect with placeholder table index (will be back-patched).
 	selectPos, err := c.scopes.SymbolEmit(node.Pos(), native.OpSelectId, 9999)
 	if err != nil {
 		return tables.NewCompilerError(c.fileSet, node, err.Error())
 	}
 
-	// Compile each case body and record its instruction position
+	// Track trailing jump positions for back-patching to end-of-select.
+	var endJumpPositions []int
+
+	// Compile each case body, emitting the full communication sequence.
 	for i := range cases {
-		bodyStartPos := scope.InstructionsLen()
-		cases[i].bodyIp = uint32(bodyStartPos)
+		bodyIp := uint32(scope.InstructionsLen())
+		cases[i].bodyIp = bodyIp
 
 		clause := cases[i].stmt
-		if clause.Comm != nil {
-			// Compile the communication statement (send or receive)
-			if err := c.compile(clause.Comm); err != nil {
+
+		if cases[i].isDefault {
+			// Default case: just compile the body statements (no communication)
+			for _, stmt := range clause.Body {
+				if err := c.compile(stmt); err != nil {
+					return tables.NewCompilerError(c.fileSet, clause, err.Error())
+				}
+			}
+		} else if cases[i].isSend {
+			// Send case: push channel, push value, OpChanSend.
+			// OpChanSend pops the value first (top of stack), then the channel,
+			// so the channel must be pushed before the value.
+			chSym, ok := c.scopes.SymbolResolve(cases[i].chName)
+			if !ok {
+				return tables.NewCompilerError(c.fileSet, clause, fmt.Sprintf("undefined: %s", cases[i].chName))
+			}
+			if err := c.scopes.SymbolEmitGet(clause.Comm.Pos(), chSym); err != nil {
 				return tables.NewCompilerError(c.fileSet, clause, err.Error())
 			}
-		}
-		// Compile the case body statements
-		for _, stmt := range clause.Body {
-			if err := c.compile(stmt); err != nil {
+			// Push the value to send
+			if err := c.compile(cases[i].valueNode); err != nil {
 				return tables.NewCompilerError(c.fileSet, clause, err.Error())
+			}
+			// Emit OpChanSend (pops value then channel)
+			if _, err := c.scopes.SymbolEmit(clause.Comm.Pos(), native.OpChanSendId); err != nil {
+				return tables.NewCompilerError(c.fileSet, clause, err.Error())
+			}
+			// Compile any additional body statements
+			for _, stmt := range clause.Body {
+				if err := c.compile(stmt); err != nil {
+					return tables.NewCompilerError(c.fileSet, clause, err.Error())
+				}
+			}
+		} else {
+			// Receive case: push channel, OpChanRecv, bind to case variable
+			// Push the channel
+			chSym, ok := c.scopes.SymbolResolve(cases[i].chName)
+			if !ok {
+				return tables.NewCompilerError(c.fileSet, clause, fmt.Sprintf("undefined: %s", cases[i].chName))
+			}
+			if err := c.scopes.SymbolEmitGet(clause.Comm.Pos(), chSym); err != nil {
+				return tables.NewCompilerError(c.fileSet, clause, err.Error())
+			}
+			// Emit OpChanRecv (pops channel, pushes received value)
+			if _, err := c.scopes.SymbolEmit(clause.Comm.Pos(), native.OpChanRecvId); err != nil {
+				return tables.NewCompilerError(c.fileSet, clause, err.Error())
+			}
+			// Bind the received value to the case variable (define if new)
+			caseVarSym, caseVarErr := c.scopes.SymbolResolveOrDefine(cases[i].caseVarName)
+			if caseVarErr != nil {
+				return tables.NewCompilerError(c.fileSet, clause, caseVarErr.Error())
+			}
+			if err := c.scopes.SymbolEmitSetAndPop(clause.Comm.Pos(), caseVarSym); err != nil {
+				return tables.NewCompilerError(c.fileSet, clause, err.Error())
+			}
+			// Compile any additional body statements
+			for _, stmt := range clause.Body {
+				if err := c.compile(stmt); err != nil {
+					return tables.NewCompilerError(c.fileSet, clause, err.Error())
+				}
 			}
 		}
 
-		// Emit jump to end of select (Go has no fall-through in select cases)
-		if _, err := c.scopes.SymbolEmit(clause.Pos(), native.OpJumpId, 9999); err != nil {
+		// Emit unconditional jump to end of select (placeholder, back-patched later).
+		// Go has no fall-through in select cases.
+		jumpPos, err := c.scopes.SymbolEmit(clause.Pos(), native.OpJumpId, 9999)
+		if err != nil {
 			return tables.NewCompilerError(c.fileSet, clause, err.Error())
 		}
+		endJumpPositions = append(endJumpPositions, jumpPos)
 	}
 
-	// Build the select table bytes with correct bodyIp values
+	// Build the select table bytes with correct bodyIp values.
 	// Header: caseCount (uint32 LE)
-	// Per case: isSend (1B), isDefault (1B), chIdx (3B LE), bodyIp (4B LE)
+	// Per case (9 bytes): isSend (1B), isDefault (1B), localIndex (3B LE), bodyIp (4B LE)
 	tableSize := 4 + len(cases)*9
 	tableData := make([]byte, tableSize)
 
-	// Write case count
+	// Write case count (little-endian uint32)
 	tableData[0] = byte(len(cases) & 0xFF)
 	tableData[1] = byte((len(cases) >> 8) & 0xFF)
 	tableData[2] = byte((len(cases) >> 16) & 0xFF)
 	tableData[3] = byte((len(cases) >> 24) & 0xFF)
 
-	// Write each case with its bodyIp
+	// Write each case entry
 	for i, cse := range cases {
 		offset := 4 + i*9
 		if cse.isSend {
 			tableData[offset] = 1
-		} else {
-			tableData[offset] = 0
 		}
 		if cse.isDefault {
 			tableData[offset+1] = 1
-		} else {
-			tableData[offset+1] = 0
 		}
-		// chIdx (3 bytes LE) - placeholder 0 for now
-		tableData[offset+2] = byte(cse.chIdx & 0xFF)
-		tableData[offset+3] = byte((cse.chIdx >> 8) & 0xFF)
-		tableData[offset+4] = byte((cse.chIdx >> 16) & 0xFF)
+		// localIndex (3 bytes LE)
+		tableData[offset+2] = byte(cse.localIndex & 0xFF)
+		tableData[offset+3] = byte((cse.localIndex >> 8) & 0xFF)
+		tableData[offset+4] = byte((cse.localIndex >> 16) & 0xFF)
 		// bodyIp (4 bytes LE)
-		copy(tableData[offset+5:offset+9], []byte{
-			byte(cse.bodyIp & 0xFF),
-			byte((cse.bodyIp >> 8) & 0xFF),
-			byte((cse.bodyIp >> 16) & 0xFF),
-			byte((cse.bodyIp >> 24) & 0xFF),
-		})
+		tableData[offset+5] = byte(cse.bodyIp & 0xFF)
+		tableData[offset+6] = byte((cse.bodyIp >> 8) & 0xFF)
+		tableData[offset+7] = byte((cse.bodyIp >> 16) & 0xFF)
+		tableData[offset+8] = byte((cse.bodyIp >> 24) & 0xFF)
 	}
 
-	// Create SelectTable object and add to constants
+	// Create SelectTable object and add to constants.
 	selectTable := c.gk.NewSelectTable(objects.FrameStatic, tableData)
 	tableIdx := c.constants.Add("", selectTable)
 
-	// Back-patch OpSelect with the real table index
+	// Back-patch OpSelect with the real table index.
 	if err = c.scopes.InstructionsChangeOperand(node.Pos(), selectPos, tableIdx); err != nil {
 		return tables.NewCompilerError(c.fileSet, node, err.Error())
+	}
+
+	// Back-patch all trailing jumps to point to the instruction after the select.
+	endIp := scope.InstructionsLen()
+	for _, jumpPos := range endJumpPositions {
+		if err := c.scopes.InstructionsChangeOperand(node.Pos(), jumpPos, endIp); err != nil {
+			return tables.NewCompilerError(c.fileSet, node, err.Error())
+		}
 	}
 
 	return nil
