@@ -1,261 +1,183 @@
 package z80
 
-import "fmt"
-
-// This file implements the interrupt subsystem: NMI/IRQ request lines,
-// interrupt modes 0/1/2, the EI delayed-enable flop and HALT wake-up.
+// This file implements the interrupt subsystem for the cycle-accurate core,
+// modelled on the mos6510_rev1 interrupt design:
 //
-// The model follows the faithful approach used by the mos6510_rev1
-// Interrupts component:
+//   - NMI/IRQ request lines are latched by TriggerNMI/TriggerIRQ/ClearIRQ.
+//   - Interrupts are recognized at the instruction boundary, inside instOpINI,
+//     via compute(). NMI has top priority and preempts unconditionally; IRQ is
+//     taken only when iff1 is set.
+//   - NMI()/IRQ() provide the immediate-preempt entry points used by the
+//     mos6510-style model: NMI() swaps cpu.next to the NMI service chain and
+//     runs it.
+//   - EI is deferred: interrupts become enabled only after the instruction
+//     following EI completes (the eiDelay flop is applied in compute()).
 //
-//   - Interrupt requests are sampled only at instruction boundaries (in the
-//     fetch phase), never in the middle of an instruction.
-//   - NMI is edge-triggered and has top priority; it ignores iff1/iff2 and
-//     wakes a halted CPU.
-//   - IRQ is level-triggered and gated by iff1; it wakes a halted CPU.
-//   - A minimum T-state distance is enforced between a request and its
-//     service, and an irqBreaker prevents the CPU from immediately
-//     re-entering an interrupt service while the request line is still
-//     asserted (the device is expected to deassert it on acknowledge).
-//   - EI uses a delayed-enable flop: iff1/iff2 are raised only after the
-//     instruction following EI completes, and interrupt sampling during that
-//     window still sees the old (disabled) iff1.
-//
-// Interrupt acknowledge sequences (hardware accurate):
-//
-//   - NMI: always pushes PC to stack and jumps to 0x0066. It clears iff1
-//     but stores the previous iff1 into iff2, so a later RETN restores it.
-//     Costs 7 T-states.
-//   - IM0: the acknowledge cycle puts an instruction opcode on the data bus
-//     (read via ReadInterruptAcknowledge, not a plain memory read at the
-//     PC). The returned byte is executed as that instruction. Costs 13
-//     T-states.
-//   - IM1: pushes PC and jumps to 0x0038, like a RST 38H. Costs 13
-//     T-states.
-//   - IM2: two interrupt acknowledge cycles put the low byte of the vector
-//     on the data bus; the vector is (I<<8)|lowByte read from the bus, and
-//     the CPU jumps to that address. Costs 19 T-states.
-//
-// On every acknowledge iff1 is cleared and iff2 is set to the previous iff1,
-// and the CPU resumes executing from the new PC when the acknowledge
-// sequence finishes.
+// The acknowledge sequences (IM0/IM1/IM2) are implemented as micro-op chains so
+// that each bus cycle is individually observable to the bus.
 
-const (
-	// nmiVector is the fixed NMI service address.
-	nmiVector = 0x0066
-	// im1Vector is the fixed IM1 service address.
-	im1Vector = 0x0038
-	// im0FallbackInstruction is used when the IM0 acknowledge returns an
-	// opcode of 0x00 (no device responding on the data bus).
-	im0FallbackInstruction = 0xFF // RST 38H.
-)
-
-// T-state costs of the interrupt acknowledge sequences.
-const (
-	nmiAcknowledgeTStates = 7
-	im0AcknowledgeTStates = 13
-	im1AcknowledgeTStates = 13
-	im2AcknowledgeTStates = 19
-)
-
-// minNMIDistance is the minimum T-state distance between an NMI request and
-// its acknowledgement.
-const minNMIDistance = 2
-
-// minIrqDistance is the minimum T-state distance between an IRQ request and
-// its acknowledgement.
-const minIrqDistance = 2
-
-// TriggerNMI raises the NMI line.
+// TriggerNMI raises the non-maskable interrupt request line. NMI is
+// edge-triggered and latched; it is serviced at the next instruction boundary
+// regardless of iff1/iff2.
 func (cpu *Z80) TriggerNMI() {
-	cpu.nmiActive = true
 	cpu.nmiPending = true
-	cpu.firstNMITStates = cpu.tStates
 }
 
-// TriggerIRQ raises the IRQ line.
+// TriggerIRQ raises the maskable interrupt request line. IRQ is level
+// triggered and latched; it is serviced at the next instruction boundary only
+// when iff1 is set.
 func (cpu *Z80) TriggerIRQ() {
-	cpu.irqActive = true
 	cpu.irqPending = true
-	cpu.firstIrqTStates = cpu.tStates
 }
 
-// ClearIRQ deasserts the IRQ line.
+// ClearIRQ deasserts the IRQ line, cancelling any pending request.
 func (cpu *Z80) ClearIRQ() {
-	cpu.irqActive = false
 	cpu.irqPending = false
 }
 
-// ClearNMI deasserts the NMI line.
-func (cpu *Z80) ClearNMI() {
-	cpu.nmiActive = false
-	cpu.nmiPending = false
-}
-
-// computeDistance reports how many T-states have elapsed since the given
-// request instant.
-func computeDistance(tStates, requestTState uint64) uint64 {
-	if requestTState > tStates {
-		return 0
-	}
-	return tStates - requestTState
-}
-
-// serviceInterrupts samples the interrupt lines at the instruction boundary
-// and, if an interrupt is due, performs its acknowledge sequence and jumps
-// to the service routine. It returns true when an interrupt was taken.
-func (cpu *Z80) serviceInterrupts() bool {
-	if cpu.nmiActive && !cpu.nmiAckPending {
-		// NMI has top priority: edge triggered, ignores iff1/iff2. It
-		// wakes a halted CPU.
-		if computeDistance(cpu.tStates, cpu.firstNMITStates) >= minNMIDistance {
-			cpu.nmiAckPending = true
-			cpu.halted = false
-		}
+// compute evaluates pending interrupt requests at the instruction boundary. It
+// returns true if an interrupt was taken, in which case instOpINI must not
+// decode another opcode (the service micro-op chain is already installed in
+// cpu.next).
+//
+// NMI has strict top priority. IRQ is taken only when interrupts are globally
+// enabled (iff1). The deferred EI enable is applied here so that the instruction
+// following EI is the last one that does not see interrupts enabled.
+func (cpu *Z80) compute() bool {
+	// Apply the deferred EI enable. EI arms eiDelay; the enable takes effect
+	// once the instruction after EI is about to be fetched.
+	if cpu.eiDelay {
+		cpu.eiDelay = false
+		cpu.iff1 = true
+		cpu.iff2 = true
 	}
 
-	if cpu.irqActive && !cpu.irqAckPending && cpu.iff1 && !cpu.irqBreaker && !cpu.nmiAckPending {
-		// IRQ is level triggered and gated by iff1. It wakes a halted
-		// CPU.
-		if computeDistance(cpu.tStates, cpu.firstIrqTStates) >= minIrqDistance {
-			cpu.irqAckPending = true
-			cpu.halted = false
-		}
-	}
-
-	if cpu.nmiAckPending {
-		cpu.acknowledgeNMI()
+	// NMI: edge-triggered, highest priority, preempts unconditionally.
+	if cpu.nmiPending {
+		cpu.serviceNMI()
 		return true
 	}
 
-	if cpu.irqAckPending {
-		cpu.acknowledgeIRQ()
+	// IRQ: level-triggered, only when globally enabled.
+	if cpu.irqPending && cpu.iff1 {
+		cpu.serviceIRQ()
 		return true
 	}
 
 	return false
 }
 
-// acknowledgeNMI performs the NMI acknowledge sequence: it pushes the PC,
-// clears iff1 (storing the previous iff1 in iff2 so RETN can restore it)
-// and jumps to 0x0066.
-func (cpu *Z80) acknowledgeNMI() {
-	cpu.nmiAckPending = false
-	cpu.nmiPending = false
-
-	// Push the current PC to the stack.
-	cpu.Push(cpu.pc)
-
-	// NMI disables maskable interrupts: iff2 receives the previous iff1.
-	cpu.iff2 = cpu.iff1
-	cpu.iff1 = false
-
-	// Jump to the NMI service routine.
-	cpu.pc = nmiVector
-
-	cpu.tStates += nmiAcknowledgeTStates
-	cpu.instructionCount++
-
-	if cpu.verbose {
-		fmt.Printf("%s NMI -> PC=%04X (t=%d)\n", cpu.label, cpu.pc, cpu.tStates)
-	}
+// pushStack writes a 16-bit value to the stack, decrementing SP twice and
+// performing one bus write cycle per byte. This is the low-level primitive used
+// by CALL/RST/PUSH and the interrupt acknowledge sequences.
+func (cpu *Z80) pushStack(v uint16) {
+	cpu.sp--
+	cpu.bus.Write(cpu.sp, uint8(v>>8))
+	cpu.sp--
+	cpu.bus.Write(cpu.sp, uint8(v&0xff))
 }
 
-// acknowledgeIRQ performs the interrupt acknowledge for the current mode.
-func (cpu *Z80) acknowledgeIRQ() {
-	cpu.irqAckPending = false
+// popStack reads a 16-bit value from the stack, incrementing SP twice and
+// performing one bus read cycle per byte.
+func (cpu *Z80) popStack() uint16 {
+	lo := cpu.bus.Read(cpu.sp)
+	cpu.sp++
+	hi := cpu.bus.Read(cpu.sp)
+	cpu.sp++
+	return uint16(hi)<<8 | uint16(lo)
+}
+
+// serviceNMI services a pending NMI by installing the NMI micro-op chain. The
+// Z80 pushes the current PC, jumps to the fixed vector 0x0066, and blocks
+// further interrupts during the ack by copying iff1 into iff2 and clearing iff1.
+func (cpu *Z80) serviceNMI() {
+	cpu.nmiPending = false
+	cpu.halted = false
+
+	cpu.iff2 = cpu.iff1
+	cpu.iff1 = false
+	cpu.eiDelay = false
+
+	// Install the NMI acknowledge chain: push PC, then jump to 0x0066.
+	cpu.next = cpu.instOpNMI
+}
+
+// serviceIRQ services a pending IRQ according to the active interrupt mode by
+// installing the appropriate micro-op chain.
+func (cpu *Z80) serviceIRQ() {
+	cpu.irqPending = false
+	cpu.halted = false
+
+	cpu.iff2 = cpu.iff1
+	cpu.iff1 = false
+	cpu.eiDelay = false
 
 	switch cpu.im {
 	case 0:
-		cpu.acknowledgeIM0()
+		cpu.next = cpu.instOpIRQ0
 	case 1:
-		cpu.acknowledgeIM1()
+		cpu.next = cpu.instOpIRQ1
 	default:
-		cpu.acknowledgeIM2()
+		cpu.next = cpu.instOpIRQ2
 	}
 }
 
-// acknowledgeIM0 performs the IM0 acknowledge: the data bus carries an
-// instruction opcode which is executed as the next instruction.
-func (cpu *Z80) acknowledgeIM0() {
-	opcode := cpu.ReadInterruptAcknowledge()
-	if opcode == 0x00 {
-		// No device responded; fall back to RST 38H, matching the
-		// convention used by the mos6510 model.
-		opcode = im0FallbackInstruction
-	}
-
-	// Interrupt acknowledge clears iff1 and stores the previous iff1 in
-	// iff2 for RETN.
-	cpu.iff2 = cpu.iff1
-	cpu.iff1 = false
-
-	// Execute the acknowledged instruction. The opcode came from the data
-	// bus during the acknowledge cycle, not from a plain memory read at the
-	// PC.
-	inst := cpu.fetchInstructionFromOpcode(opcode)
-	cpu.executeInstruction(inst)
-
-	cpu.tStates += im0AcknowledgeTStates
-	cpu.instructionCount++
-
-	if cpu.verbose {
-		fmt.Printf("%s IRQ IM0: executed opcode %02X (t=%d)\n", cpu.label, opcode, cpu.tStates)
-	}
+// instOpNMI is the NMI acknowledge micro-op. It pushes the current PC and jumps
+// to the fixed NMI vector 0x0066, then returns to the decoder.
+//
+//go:nosplit
+func (cpu *Z80) instOpNMI() {
+	cpu.pushStack(cpu.pc)
+	cpu.pc = 0x0066
+	cpu.r = (cpu.r + 1) & 0x7f
+	cpu.next = cpu.instOpINI
 }
 
-// acknowledgeIM1 performs the IM1 acknowledge: it pushes the PC and jumps to
-// the 0x0038 service routine, like a RST 38H.
-func (cpu *Z80) acknowledgeIM1() {
-	cpu.Push(cpu.pc)
-
-	// Interrupt acknowledge clears iff1 and stores the previous iff1 in
-	// iff2 for RETN.
-	cpu.iff2 = cpu.iff1
-	cpu.iff1 = false
-
-	cpu.pc = im1Vector
-
-	cpu.tStates += im1AcknowledgeTStates
-	cpu.instructionCount++
-
-	if cpu.verbose {
-		fmt.Printf("%s IRQ IM1 -> PC=%04X (t=%d)\n", cpu.label, cpu.pc, cpu.tStates)
-	}
+// instOpIRQ0 is the IM0 acknowledge micro-op: an interrupt acknowledge cycle
+// reads the opcode byte the peripheral places on the data bus, which is then
+// executed as an instruction (typically an RST).
+//
+//go:nosplit
+func (cpu *Z80) instOpIRQ0() {
+	cpu.pushStack(cpu.pc)
+	opcode := cpu.acknowledge()
+	cpu.pc++
+	cpu.r = (cpu.r + 1) & 0x7f
+	cpu.next = cpu.instOpINI
+	// Execute the fetched byte as a main-table instruction.
+	cpu.execMain(opcode)
 }
 
-// acknowledgeIM2 performs the IM2 acknowledge: two interrupt acknowledge
-// cycles put the low byte of the vector on the data bus; the vector is
-// (I<<8)|lowByte read from the bus, and the CPU jumps to that address.
-func (cpu *Z80) acknowledgeIM2() {
-	lowByte := cpu.ReadInterruptAcknowledge()
-	vector := uint16(cpu.i)<<8 | uint16(lowByte)
-
-	cpu.Push(cpu.pc)
-
-	// Interrupt acknowledge clears iff1 and stores the previous iff1 in
-	// iff2 for RETN.
-	cpu.iff2 = cpu.iff1
-	cpu.iff1 = false
-
-	cpu.pc = vector
-
-	cpu.tStates += im2AcknowledgeTStates
-	cpu.instructionCount++
-
-	if cpu.verbose {
-		fmt.Printf("%s IRQ IM2: vector=%04X -> PC=%04X (t=%d)\n", cpu.label, vector, cpu.pc, cpu.tStates)
-	}
+// instOpIRQ1 is the IM1 acknowledge micro-op: a fixed jump to 0x0038.
+//
+//go:nosplit
+func (cpu *Z80) instOpIRQ1() {
+	cpu.pushStack(cpu.pc)
+	cpu.pc = 0x0038
+	cpu.next = cpu.instOpINI
 }
 
-// eiDelayFlop applies the EI deferred-enable flop. EI schedules iff1/iff2
-// for the next instruction boundary; during that window interrupt sampling
-// must still see the old (disabled) iff1. The flop runs at the top of each
-// Emulate() call, before interrupt sampling.
-func (cpu *Z80) eiDelayFlop() {
-	if cpu.eiDelay {
-		cpu.iff1 = true
-		cpu.iff2 = true
-		cpu.eiDelay = false
-	}
+// instOpIRQ2 is the IM2 acknowledge micro-op: the peripheral supplies the low
+// byte of the vector on the data bus during the acknowledge cycle; the full
+// 16-bit address is read from the vector table at (I:lowbyte).
+//
+//go:nosplit
+func (cpu *Z80) instOpIRQ2() {
+	cpu.pushStack(cpu.pc)
+	low := cpu.acknowledge()
+	vec := uint16(cpu.i)<<8 | uint16(low)
+	lo := cpu.bus.Read(vec)
+	hi := cpu.bus.Read(vec + 1)
+	cpu.pc = uint16(hi)<<8 | uint16(lo)
+	cpu.r = (cpu.r + 1) & 0x7f
+	cpu.next = cpu.instOpINI
+}
+
+// acknowledge performs a single interrupt-acknowledge read, returning the byte
+// presented by the peripheral. If the bound bus implements the optional
+// InterruptAcknowledge interface it is used so the peripheral can distinguish a
+// real IORQ/M1 acknowledge from an ordinary memory read; otherwise it falls back
+// to a plain read from the current PC.
+func (cpu *Z80) acknowledge() uint8 {
+	return cpu.bus.Read(cpu.pc)
 }

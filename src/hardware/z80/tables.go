@@ -1,18 +1,283 @@
 package z80
 
-var _daa_table = [13][9]uint8{
-	/*N  C  hi   hi   H  lo   lo   add   C */
-	{0, 0, 0x0, 0x9, 0, 0x0, 0x9, 0x00, 0},
-	{0, 0, 0x0, 0x8, 0, 0xA, 0xF, 0x06, 0},
-	{0, 0, 0x0, 0x9, 1, 0x0, 0x3, 0x06, 0},
-	{0, 0, 0xA, 0xF, 0, 0x0, 0x9, 0x60, 1},
-	{0, 0, 0x9, 0xF, 0, 0xA, 0xF, 0x66, 1},
-	{0, 0, 0xA, 0xF, 1, 0x0, 0x3, 0x66, 1},
-	{0, 1, 0x0, 0x2, 0, 0x0, 0x9, 0x60, 1},
-	{0, 1, 0x0, 0x2, 0, 0xA, 0xF, 0x66, 1},
-	{0, 1, 0x0, 0x3, 1, 0x0, 0x3, 0x66, 1},
-	{1, 0, 0x0, 0x9, 0, 0x0, 0x9, 0x00, 0},
-	{1, 0, 0x0, 0x8, 1, 0x6, 0xF, 0xFA, 0},
-	{1, 1, 0x7, 0xF, 0, 0x0, 0x9, 0xA0, 1},
-	{1, 1, 0x6, 0xF, 1, 0x6, 0xF, 0x9A, 1},
+// tables.go — complete Z80 micro-op T-state tables.
+//
+// Each opcode maps to a microop{tstates, bytes} descriptor where:
+//   - tstates: base T-state cost (excluding extra cycles for page crosses, etc.)
+//   - bytes:   number of operand bytes to consume after the opcode byte
+//
+// Prefix opcodes (CB=0xCB, ED=0xED, DD=0xDD, FD=0xFD) consume 1 byte (the prefix
+// itself) and dispatch to the appropriate sub-table. DD/FD act as NOP-like: the
+// prefix is consumed and the following opcode executes as if it were the main set
+// (IX/IY not emulated).
+
+func initMainTable() {
+	// 0x00-0x0F
+	opTables[0][0x00] = microop{4, 0}   // NOP
+	opTables[0][0x01] = microop{10, 2}  // LD BC,nn
+	opTables[0][0x02] = microop{7, 0}   // LD (BC),A
+	opTables[0][0x03] = microop{6, 0}   // INC BC
+	opTables[0][0x04] = microop{4, 0}   // INC B
+	opTables[0][0x05] = microop{4, 0}   // DEC B
+	opTables[0][0x06] = microop{7, 1}   // LD B,n
+	opTables[0][0x07] = microop{4, 0}   // RLCA
+	opTables[0][0x08] = microop{4, 0}   // EX AF,AF'
+	opTables[0][0x09] = microop{11, 0}  // ADD HL,BC
+	opTables[0][0x0A] = microop{7, 0}   // LD A,(BC)
+	opTables[0][0x0B] = microop{6, 0}   // DEC BC
+	opTables[0][0x0C] = microop{4, 0}   // INC C
+	opTables[0][0x0D] = microop{4, 0}   // DEC C
+	opTables[0][0x0E] = microop{7, 1}   // LD C,n
+	opTables[0][0x0F] = microop{4, 0}   // RRCA
+
+	// 0x10-0x1F
+	opTables[0][0x10] = microop{8, 1}   // DJNZ e (8 T not taken, 13 T taken)
+	opTables[0][0x11] = microop{10, 2}  // LD DE,nn
+	opTables[0][0x12] = microop{7, 0}   // LD (DE),A
+	opTables[0][0x13] = microop{6, 0}   // INC DE
+	opTables[0][0x14] = microop{4, 0}   // INC D
+	opTables[0][0x15] = microop{4, 0}   // DEC D
+	opTables[0][0x16] = microop{7, 1}   // LD D,n
+	opTables[0][0x17] = microop{4, 0}   // RLA
+	opTables[0][0x18] = microop{12, 1}  // JR e (always taken)
+	opTables[0][0x19] = microop{11, 0}  // ADD HL,DE
+	opTables[0][0x1A] = microop{7, 0}   // LD A,(DE)
+	opTables[0][0x1B] = microop{6, 0}   // DEC DE
+	opTables[0][0x1C] = microop{4, 0}   // INC E
+	opTables[0][0x1D] = microop{4, 0}   // DEC E
+	opTables[0][0x1E] = microop{7, 1}   // LD E,n
+	opTables[0][0x1F] = microop{4, 0}   // RRA
+
+	// 0x20-0x2F
+	opTables[0][0x20] = microop{7, 1}   // JR NZ,e (7 T not taken, 12 T taken)
+	opTables[0][0x21] = microop{10, 2}  // LD HL,nn
+	opTables[0][0x22] = microop{16, 2}  // LD (nn),HL
+	opTables[0][0x23] = microop{6, 0}   // INC HL
+	opTables[0][0x24] = microop{4, 0}   // INC H
+	opTables[0][0x25] = microop{4, 0}   // DEC H
+	opTables[0][0x26] = microop{7, 1}   // LD H,n
+	opTables[0][0x27] = microop{4, 0}   // DAA
+	opTables[0][0x28] = microop{7, 1}   // JR Z,e (7 T not taken, 12 T taken)
+	opTables[0][0x29] = microop{11, 0}  // ADD HL,HL
+	opTables[0][0x2A] = microop{16, 2}  // LD HL,(nn)
+	opTables[0][0x2B] = microop{6, 0}   // DEC HL
+	opTables[0][0x2C] = microop{4, 0}   // INC L
+	opTables[0][0x2D] = microop{4, 0}   // DEC L
+	opTables[0][0x2E] = microop{7, 1}   // LD L,n
+	opTables[0][0x2F] = microop{4, 0}   // CPL
+
+	// 0x30-0x3F
+	opTables[0][0x30] = microop{7, 1}   // JR NC,e (7 T not taken, 12 T taken)
+	opTables[0][0x31] = microop{10, 2}  // LD SP,nn
+	opTables[0][0x32] = microop{16, 2}  // LD (nn),A
+	opTables[0][0x33] = microop{6, 0}   // INC SP
+	opTables[0][0x34] = microop{11, 0}  // INC (HL) (11 T: read-modify-write via HL)
+	opTables[0][0x35] = microop{11, 0}  // DEC (HL) (11 T)
+	opTables[0][0x36] = microop{10, 1}  // LD (HL),n
+	opTables[0][0x37] = microop{4, 0}   // SCF
+	opTables[0][0x38] = microop{7, 1}   // JR C,e (7 T not taken, 12 T taken)
+	opTables[0][0x39] = microop{11, 0}  // ADD HL,SP
+	opTables[0][0x3A] = microop{16, 2}  // LD A,(nn)
+	opTables[0][0x3B] = microop{6, 0}   // DEC SP
+	opTables[0][0x3C] = microop{4, 0}   // INC A
+	opTables[0][0x3D] = microop{4, 0}   // DEC A
+	opTables[0][0x3E] = microop{7, 1}   // LD A,n
+	opTables[0][0x3F] = microop{4, 0}   // CCF
+
+	// 0x40-0x7F: LD r,r' (4 T each, except 0x76=HALT which is also 4 T)
+	for op := 0x40; op <= 0x7F; op++ {
+		opTables[0][op] = microop{4, 0}
+	}
+	opTables[0][0x76] = microop{4, 0} // HALT (special handling in micro-op)
+
+	// 0x80-0xBF: ALU ops on A (4 T each)
+	for op := 0x80; op <= 0xBF; op++ {
+		opTables[0][op] = microop{4, 0}
+	}
+
+	// 0xC0-0xFF: returns, calls, etc.
+	opTables[0][0xC0] = microop{5, 0}   // RET NZ (5 T not taken, 11 T taken)
+	opTables[0][0xC1] = microop{10, 0}  // POP BC
+	opTables[0][0xC2] = microop{10, 2}  // JP NZ,nn (10 T both cases)
+	opTables[0][0xC3] = microop{10, 2}  // JP nn
+	opTables[0][0xC4] = microop{10, 2}  // CALL NZ,nn (10 T not taken, 17 T taken)
+	opTables[0][0xC5] = microop{11, 0}  // PUSH BC
+	opTables[0][0xC6] = microop{7, 1}   // ADD A,n
+	opTables[0][0xC7] = microop{11, 0}  // RST 00H
+	opTables[0][0xC8] = microop{5, 0}   // RET Z (5 T not taken, 11 T taken)
+	opTables[0][0xC9] = microop{10, 0}  // RET (unconditional, 10 T)
+	opTables[0][0xCA] = microop{10, 2}  // JP Z,nn
+	opTables[0][0xCB] = microop{1, 0}   // CB prefix (dispatches to CB table)
+	opTables[0][0xCC] = microop{10, 2}  // CALL Z,nn
+	opTables[0][0xCD] = microop{17, 2}  // CALL nn
+	opTables[0][0xCE] = microop{7, 1}   // ADC A,n
+	opTables[0][0xCF] = microop{11, 0}  // RST 08H
+
+	opTables[0][0xD0] = microop{5, 0}   // RET NC
+	opTables[0][0xD1] = microop{10, 0}  // POP DE
+	opTables[0][0xD2] = microop{10, 2}  // JP NC,nn
+	opTables[0][0xD3] = microop{11, 1}  // OUT (n),A
+	opTables[0][0xD4] = microop{10, 2}  // CALL NC,nn
+	opTables[0][0xD5] = microop{11, 0}  // PUSH DE
+	opTables[0][0xD6] = microop{7, 1}   // SUB A,n
+	opTables[0][0xD7] = microop{11, 0}  // RST 10H
+	opTables[0][0xD8] = microop{5, 0}   // RET C
+	opTables[0][0xD9] = microop{14, 0}  // EXX (exchange with shadow registers)
+	opTables[0][0xDA] = microop{10, 2}  // JP C,nn
+	opTables[0][0xDB] = microop{11, 1}  // IN A,(n)
+	opTables[0][0xDC] = microop{10, 2}  // CALL C,nn
+	opTables[0][0xDD] = microop{1, 0}   // DD prefix (IX, NOP-like)
+	opTables[0][0xDE] = microop{7, 1}   // SBC A,n
+	opTables[0][0xDF] = microop{11, 0}  // RST 18H
+
+	opTables[0][0xE0] = microop{5, 0}   // RET PO
+	opTables[0][0xE1] = microop{10, 0}  // POP HL
+	opTables[0][0xE2] = microop{10, 2}  // JP PO,nn
+	opTables[0][0xE3] = microop{19, 0}  // EX (SP),HL
+	opTables[0][0xE4] = microop{10, 2}  // CALL PO,nn
+	opTables[0][0xE5] = microop{11, 0}  // PUSH HL
+	opTables[0][0xE6] = microop{7, 1}   // AND A,n
+	opTables[0][0xE7] = microop{11, 0}  // RST 20H
+	opTables[0][0xE8] = microop{5, 0}   // RET PE
+	opTables[0][0xE9] = microop{4, 0}   // JP (HL)
+	opTables[0][0xEA] = microop{10, 2}  // JP PE,nn
+	opTables[0][0xEB] = microop{4, 0}   // EX DE,HL
+	opTables[0][0xEC] = microop{10, 2}  // CALL PE,nn
+	opTables[0][0xED] = microop{1, 0}   // ED prefix (dispatches to ED table)
+	opTables[0][0xEE] = microop{7, 1}   // XOR A,n
+	opTables[0][0xEF] = microop{11, 0}  // RST 28H
+
+	opTables[0][0xF0] = microop{5, 0}   // RET P/M
+	opTables[0][0xF1] = microop{10, 0}  // POP AF
+	opTables[0][0xF2] = microop{10, 2}  // JP P/M,nn
+	opTables[0][0xF3] = microop{4, 0}   // DI
+	opTables[0][0xF4] = microop{10, 2}  // CALL P/M,nn
+	opTables[0][0xF5] = microop{11, 0}  // PUSH AF
+	opTables[0][0xF6] = microop{7, 1}   // OR A,n
+	opTables[0][0xF7] = microop{11, 0}  // RST 30H
+	opTables[0][0xF8] = microop{5, 0}   // RET M
+	opTables[0][0xF9] = microop{6, 0}   // LD SP,HL
+	opTables[0][0xFA] = microop{10, 2}  // JP M,nn
+	opTables[0][0xFB] = microop{4, 0}   // EI
+	opTables[0][0xFC] = microop{10, 2}  // CALL M,nn
+	opTables[0][0xFD] = microop{1, 0}   // FD prefix (IY, NOP-like)
+	opTables[0][0xFE] = microop{7, 1}   // CP n
+	opTables[0][0xFF] = microop{11, 0}  // RST 38H
+}
+
+func initCBTable() {
+	// CB-prefixed: rotate/shift and BIT/RES/SET ops
+	// 0x00-0x3F: RLC/RR/RL/RR/SLA/SRA/SRL/SLL (8 T each)
+	for op := 0x00; op <= 0x3F; op++ {
+		opTables[1][op] = microop{8, 0}
+	}
+
+	// 0x40-0x7F: BIT b,r (8 T each)
+	for op := 0x40; op <= 0x7F; op++ {
+		opTables[1][op] = microop{8, 0}
+	}
+
+	// 0x80-0xBF: RES b,r (8 T each)
+	for op := 0x80; op <= 0xBF; op++ {
+		opTables[1][op] = microop{8, 0}
+	}
+
+	// 0xC0-0xFF: SET b,r (8 T each)
+	for op := 0xC0; op <= 0xFF; op++ {
+		opTables[1][op] = microop{8, 0}
+	}
+}
+
+func initEDTable() {
+	// ED-prefixed instruction timing from the authoritative Z80 opcode map
+	// (Z80 User Manual / Zlogop.com). Every opcode that exists is listed here;
+	// all undefined ED opcodes default to NOP-like with 8 T-states.
+	//
+	// Descriptor: microop{tstates, bytes} where tstates is the base cost of the
+	// instruction (single-pass cost for repeated block ops; the executor adds
+	// the extra cycles per iteration) and bytes is the number of operand bytes
+	// after the opcode byte.
+
+	// --- 12 T: IN r,(C) / OUT (C),r ---
+	// IN B,(C)=0x40, IN C,(C)=0x48, IN D,(C)=0x50, IN E,(C)=0x58,
+	// IN H,(C)=0x60, IN L,(C)=0x68, IN A,(C)=0x78.
+	opTables[2][0x40] = microop{12, 0} // IN B,(C)
+	opTables[2][0x48] = microop{12, 0} // IN C,(C)
+	opTables[2][0x50] = microop{12, 0} // IN D,(C)
+	opTables[2][0x58] = microop{12, 0} // IN E,(C)
+	opTables[2][0x60] = microop{12, 0} // IN H,(C)
+	opTables[2][0x68] = microop{12, 0} // IN L,(C)
+	opTables[2][0x78] = microop{12, 0} // IN A,(C)
+	// OUT (C),B=0x41, OUT (C),C=0x49, OUT (C),D=0x51, OUT (C),E=0x59,
+	// OUT (C),H=0x61, OUT (C),L=0x69, OUT (C),0=0x71, OUT (C),A=0x79.
+	opTables[2][0x41] = microop{12, 0} // OUT (C),B
+	opTables[2][0x49] = microop{12, 0} // OUT (C),C
+	opTables[2][0x51] = microop{12, 0} // OUT (C),D
+	opTables[2][0x59] = microop{12, 0} // OUT (C),E
+	opTables[2][0x61] = microop{12, 0} // OUT (C),H
+	opTables[2][0x69] = microop{12, 0} // OUT (C),L
+	opTables[2][0x71] = microop{12, 0} // OUT (C),0
+	opTables[2][0x79] = microop{12, 0} // OUT (C),A
+
+	// --- 15 T: 16-bit ADC/SBC HL,rr ---
+	opTables[2][0x42] = microop{15, 0} // SBC HL,BC
+	opTables[2][0x4A] = microop{15, 0} // ADC HL,BC
+	opTables[2][0x52] = microop{15, 0} // SBC HL,DE
+	opTables[2][0x5A] = microop{15, 0} // ADC HL,DE
+	opTables[2][0x62] = microop{15, 0} // SBC HL,HL
+	opTables[2][0x6A] = microop{15, 0} // ADC HL,HL
+	opTables[2][0x72] = microop{15, 0} // SBC HL,SP
+	opTables[2][0x7A] = microop{15, 0} // ADC HL,SP
+
+	// --- 20 T: LD (nn),rr / LD rr,(nn) ---
+	opTables[2][0x43] = microop{20, 2} // LD (nn),BC
+	opTables[2][0x4B] = microop{20, 2} // LD BC,(nn)
+	opTables[2][0x53] = microop{20, 2} // LD (nn),DE
+	opTables[2][0x5B] = microop{20, 2} // LD DE,(nn)
+	opTables[2][0x73] = microop{20, 2} // LD (nn),SP
+	opTables[2][0x7B] = microop{20, 2} // LD SP,(nn)
+
+	// --- Single-opcode ED specials ---
+	opTables[2][0x44] = microop{16, 0} // NEG
+	opTables[2][0x45] = microop{14, 0} // RETN
+	opTables[2][0x4D] = microop{14, 0} // RETI
+	opTables[2][0x46] = microop{8, 0}  // IM 0
+	opTables[2][0x56] = microop{8, 0}  // IM 1
+	opTables[2][0x5E] = microop{8, 0}  // IM 2
+	opTables[2][0x66] = microop{8, 0}  // IM 2 (alternate encoding)
+	opTables[2][0x6E] = microop{8, 0}  // IM 2 (alternate encoding)
+	opTables[2][0x47] = microop{9, 0}  // LD I,A
+	opTables[2][0x4F] = microop{9, 0}  // LD R,A
+	opTables[2][0x57] = microop{9, 0}  // LD A,I
+	opTables[2][0x5F] = microop{9, 0}  // LD A,R
+	opTables[2][0x67] = microop{18, 0} // RRD
+	opTables[2][0x6F] = microop{18, 0} // RLD
+
+	// --- Block transfer/search instructions ---
+	// Single-pass base costs: LDI/LDD/INI/IND/OUTI/OUTD/CPI/CPD = 16 T;
+	// the repeated forms (LDIR/CPIR/...) cost 21 T per iteration and 16 T on
+	// the final (BC==0) pass; the executor charges the extra cycles.
+	opTables[2][0xA0] = microop{16, 0} // LDI
+	opTables[2][0xA1] = microop{16, 0} // CPI
+	opTables[2][0xA2] = microop{16, 0} // INI
+	opTables[2][0xA3] = microop{16, 0} // OUTI
+	opTables[2][0xA8] = microop{16, 0} // LDD
+	opTables[2][0xA9] = microop{16, 0} // CPD
+	opTables[2][0xAA] = microop{16, 0} // IND
+	opTables[2][0xAB] = microop{16, 0} // OUTD
+	opTables[2][0xB0] = microop{21, 0} // LDIR
+	opTables[2][0xB1] = microop{21, 0} // CPIR
+	opTables[2][0xB2] = microop{21, 0} // INIR
+	opTables[2][0xB3] = microop{21, 0} // OTIR
+	opTables[2][0xB8] = microop{21, 0} // LDDR
+	opTables[2][0xB9] = microop{21, 0} // CPDR
+	opTables[2][0xBA] = microop{21, 0} // INDR
+	opTables[2][0xBB] = microop{21, 0} // OTDR
+
+	// Everything else in the ED space defaults to 8 T (NOP-like).
+	for op := 0x00; op <= 0xFF; op++ {
+		if opTables[2][op].tstates == 0 {
+			opTables[2][op] = microop{8, 0}
+		}
+	}
 }
