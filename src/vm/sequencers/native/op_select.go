@@ -24,8 +24,14 @@ func init() {
 // per-case length, and field offsets) is read at runtime from the bytecode
 // metadata section, so it never relies on compile-time constants.
 type OpSelect struct {
-	opcode *opcodes.Opcode
-	vm     handler.IVMFullAccess
+	opcode      *opcodes.Opcode
+	vm          handler.IVMFullAccess
+	headerLen   int
+	caseLen     int
+	isSendOff   int
+	isDefOff    int
+	localIdxOff int
+	bodyIpOff   int
 }
 
 // NewOpSelect creates a new instance of OpSelect and returns it as an IOpExecutor implementation.
@@ -49,6 +55,16 @@ func (op *OpSelect) Bind(vm handler.IVM) error {
 		return fmt.Errorf("invalid VM type: expected IVMFullAccess, got %T", vm)
 	}
 	op.vm = access
+	meta := op.vm.SelectMeta()
+	if meta == nil {
+		return fmt.Errorf("select: bytecode metadata missing")
+	}
+	op.headerLen = int(meta.SelectHeaderLen)
+	op.caseLen = int(meta.SelectCaseLen)
+	op.isSendOff = int(meta.SelectIsSendOff)
+	op.isDefOff = int(meta.SelectIsDefOff)
+	op.localIdxOff = int(meta.SelectLocalIdxOff)
+	op.bodyIpOff = int(meta.SelectBodyIpOff)
 	return nil
 }
 
@@ -59,18 +75,6 @@ func (op *OpSelect) Bind(vm handler.IVM) error {
 // body is selected. Otherwise the core blocks on all case channels and the instruction
 // is retried after being woken.
 func (op *OpSelect) Execute(decoder *handler.Decoder) {
-	meta := op.vm.SelectMeta()
-	if meta == nil {
-		op.vm.Shutdown(fmt.Errorf("select: bytecode metadata missing"))
-		return
-	}
-	headerLen := int(meta.SelectHeaderLen)
-	caseLen := int(meta.SelectCaseLen)
-	isSendOff := int(meta.SelectIsSendOff)
-	isDefOff := int(meta.SelectIsDefOff)
-	localIdxOff := int(meta.SelectLocalIdxOff)
-	bodyIpOff := int(meta.SelectBodyIpOff)
-
 	tableIdx := uint(decoder.Operand(0))
 
 	tableObj, err := op.vm.ConstantsGet(tableIdx)
@@ -85,29 +89,29 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 	}
 
 	data := table.AsBytes()
-	if len(data) < headerLen {
+	if len(data) < op.headerLen {
 		op.vm.Shutdown(fmt.Errorf("malformed select table: too short"))
 		return
 	}
-	caseCount := int(binary.LittleEndian.Uint32(data[0:headerLen]))
-	if caseCount < 0 || len(data) < headerLen+caseCount*caseLen {
+	caseCount := int(binary.LittleEndian.Uint32(data[0:op.headerLen]))
+	if caseCount < 0 || len(data) < op.headerLen+caseCount*op.caseLen {
 		op.vm.Shutdown(fmt.Errorf("malformed select table: truncated"))
 		return
 	}
-	if headerLen+caseLen < isSendOff+1 || headerLen+caseLen < isDefOff+1 ||
-		headerLen+caseLen < localIdxOff+3 || headerLen+caseLen < bodyIpOff+4 {
+	if op.headerLen+op.caseLen < op.isSendOff+1 || op.headerLen+op.caseLen < op.isDefOff+1 ||
+		op.headerLen+op.caseLen < op.localIdxOff+3 || op.headerLen+op.caseLen < op.bodyIpOff+4 {
 		op.vm.Shutdown(fmt.Errorf("malformed select metadata: case layout out of range"))
 		return
 	}
 
-	caseOffset := func(i int) int { return headerLen + i*caseLen }
+	caseOffset := func(i int) int { return op.headerLen + i*op.caseLen }
 	caseBodyIp := func(off int) uint {
-		return uint(binary.LittleEndian.Uint32(data[off+bodyIpOff : off+bodyIpOff+4]))
+		return uint(binary.LittleEndian.Uint32(data[off+op.bodyIpOff : off+op.bodyIpOff+4]))
 	}
 	caseLocalIdx := func(off int) uint {
-		return uint(data[off+localIdxOff]) |
-			uint(data[off+localIdxOff+1])<<8 |
-			uint(data[off+localIdxOff+2])<<16
+		return uint(data[off+op.localIdxOff]) |
+			uint(data[off+op.localIdxOff+1])<<8 |
+			uint(data[off+op.localIdxOff+2])<<16
 	}
 
 	// Parse the cases and find the first ready one.
@@ -115,8 +119,8 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 	defaultIdx := -1
 	for i := 0; i < caseCount; i++ {
 		off := caseOffset(i)
-		isSend := data[off+isSendOff] != 0
-		isDefault := data[off+isDefOff] != 0
+		isSend := data[off+op.isSendOff] != 0
+		isDefault := data[off+op.isDefOff] != 0
 		if isDefault {
 			defaultIdx = i
 			continue
@@ -132,13 +136,13 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 		chData := ch.Data()
 
 		if isSend {
-			// A send is ready if the buffer has room or a receiver is waiting.
+			// send is ready if the buffer has room or a receiver is waiting.
 			if chData.BufferLen() < chData.Capacity() || chData.RecvQueueLen() > 0 {
 				chosen = i
 				break
 			}
 		} else {
-			// A receive is ready if the buffer has a value, a sender is waiting,
+			// receive is ready if the buffer has a value, a sender is waiting,
 			// or the channel is closed (which yields the zero value).
 			if chData.BufferLen() > 0 || chData.SendQueueLen() > 0 || ch.IsClosed() {
 				chosen = i
@@ -162,8 +166,8 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 	// Block on all case channels until one becomes ready, then retry.
 	for i := 0; i < caseCount; i++ {
 		off := caseOffset(i)
-		isSend := data[off+isSendOff] != 0
-		isDefault := data[off+isDefOff] != 0
+		isSend := data[off+op.isSendOff] != 0
+		isDefault := data[off+op.isDefOff] != 0
 		if isDefault {
 			continue
 		}

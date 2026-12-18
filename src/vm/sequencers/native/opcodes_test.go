@@ -3,6 +3,7 @@ package native
 import (
 	"testing"
 
+	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/bytecode"
 	"github.com/markel1974/symphony/src/vm/handler"
 	"github.com/markel1974/symphony/src/vm/objects"
@@ -33,14 +34,15 @@ func (stubLoader) Resolve(refs []objects.IObject) ([]objects.IObject, error) {
 // testCore bundles a fully wired Core together with the helpers needed to build
 // instruction streams and inspect results.
 type testCore struct {
-	t         *testing.T
-	gk        objects.IGateKeeper
-	core      *handler.Core
-	seq       *Sequencer
+	t            *testing.T
+	gk           objects.IGateKeeper
+	core         *handler.Core
+	seq          *Sequencer
 	imports      *handler.Imports
 	constants    *handler.Constants
 	globals      *handler.Globals
 	allConstants []objects.IObject
+	meta         *objects.BytecodeMeta
 	shutdown     bool
 	lastErr      error
 }
@@ -71,6 +73,15 @@ func newTestCore(t *testing.T) *testCore {
 		t.Fatalf("globals.Setup: %v", err)
 	}
 
+	// Per-opcode tests do not go through VM.Setup, so they provide a minimal
+	// synthetic metadata object carrying the select-table layout. This lets
+	// OpSelect bind successfully; tests that exercise select behavior use the
+	// full VM pipeline (e2e tests) where metadata comes from compiled bytecode.
+	meta, ok := gk.NewBytecodeMeta(objects.FrameStatic, contracts.FormatVersion, contracts.DefaultSequencerId).(*objects.BytecodeMeta)
+	if !ok {
+		t.Fatalf("NewBytecodeMeta did not return *objects.BytecodeMeta")
+	}
+
 	tc := &testCore{
 		t:         t,
 		gk:        gk,
@@ -78,6 +89,7 @@ func newTestCore(t *testing.T) *testCore {
 		imports:   imports,
 		constants: constants,
 		globals:   globals,
+		meta:      meta,
 	}
 
 	core := handler.NewCore(
@@ -93,7 +105,7 @@ func newTestCore(t *testing.T) *testCore {
 		func(id uint) {},
 		func(id uint) {},
 	)
-	if err := core.Setup(imports, constants, globals, nil, seq); err != nil {
+	if err := core.Setup(imports, constants, globals, meta, seq); err != nil {
 		t.Fatalf("core.Setup: %v", err)
 	}
 	tc.core = core
@@ -184,7 +196,7 @@ func (tc *testCore) registerConst(obj objects.IObject) int {
 	if _, err := tc.constants.Setup(tc.allConstants, "", ""); err != nil {
 		tc.t.Fatalf("constants.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.meta, tc.seq)
 	return len(tc.allConstants) - 1
 }
 
@@ -209,7 +221,7 @@ func TestOpConstant(t *testing.T) {
 	if _, err := tc.constants.Setup(tc.allConstants, "", ""); err != nil {
 		t.Fatalf("constants.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.meta, tc.seq)
 
 	body := tc.compile(OpConstantId, 0)
 	body = append(body, tc.compile(OpReturnId, 1)...)
@@ -332,7 +344,7 @@ func TestOpArithmeticInt(t *testing.T) {
 	if _, err := tc.constants.Setup(tc.allConstants, "", ""); err != nil {
 		t.Fatalf("constants.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.meta, tc.seq)
 
 	body := tc.compile(OpConstantId, 0) // lhs
 	body = append(body, tc.compile(OpConstantId, 1)...) // rhs
@@ -492,7 +504,7 @@ func TestOpGlobalDefineAndGet(t *testing.T) {
 	if err := tc.globals.Setup([]objects.IObject{g}); err != nil {
 		t.Fatalf("globals.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.meta, tc.seq)
 
 	body := tc.pushConst(7)
 	body = append(body, tc.compile(OpGlobalDefineId, 0)...)
@@ -511,7 +523,7 @@ func TestOpGlobalSet(t *testing.T) {
 	if err := tc.globals.Setup([]objects.IObject{g}); err != nil {
 		t.Fatalf("globals.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.meta, tc.seq)
 
 	// Define global 0 = 1, set global 0 = 50, get it.
 	body := tc.pushConst(1)
@@ -533,7 +545,7 @@ func TestOpGlobalPtrGet(t *testing.T) {
 	if err := tc.globals.Setup([]objects.IObject{g}); err != nil {
 		t.Fatalf("globals.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.meta, tc.seq)
 
 	body := tc.pushConst(11)
 	body = append(body, tc.compile(OpGlobalDefineId, 0)...)
@@ -1024,7 +1036,7 @@ func TestOpImport(t *testing.T) {
 	if err := tc.imports.Setup(stubLoader{}, []objects.IObject{imp}); err != nil {
 		t.Fatalf("imports.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.meta, tc.seq)
 
 	body := tc.compile(OpImportId, 0)
 	body = append(body, tc.compile(OpReturnId, 1)...)

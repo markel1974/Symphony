@@ -8,7 +8,7 @@ import (
 	"github.com/markel1974/symphony/src/vm/bytecode"
 	"github.com/markel1974/symphony/src/vm/handler"
 	"github.com/markel1974/symphony/src/vm/objects"
-	"github.com/markel1974/symphony/src/vm/sequencers/native"
+	"github.com/markel1974/symphony/src/vm/sequencers"
 )
 
 // Script represents a virtual machine capable of managing and executing bytecode, with components for compilation and execution.
@@ -40,7 +40,12 @@ func (v *Script) Setup(p *Process) error {
 		return nil
 	}
 	var err error
-	v.seq = native.NewSequencer()
+	// Create the default sequencer through the same factory the VM uses to
+	// resolve the sequencer id recorded in the bytecode metadata.
+	v.seq, err = sequencers.NewSequencers(contracts.DefaultSequencerId)
+	if err != nil {
+		return err
+	}
 	if err = v.seq.Setup(); err != nil {
 		return err
 	}
@@ -54,7 +59,10 @@ func (v *Script) Setup(p *Process) error {
 	if err = v.loader.AddPackage(pkg); err != nil {
 		return err
 	}
-	v.vm = handler.NewVM(v.gk, v.seq, v.seq)
+	factory := func(id string) (handler.ISequencer, error) {
+		return sequencers.NewSequencers(id)
+	}
+	v.vm = handler.NewVM(v.gk, v.seq, v.seq, factory)
 	//if err = v.seq.Bind(v.vm); err != nil {
 	//	return err
 	//}

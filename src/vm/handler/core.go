@@ -75,6 +75,11 @@ func (v *Core) Setup(imports *Imports, constants *Constants, globals *Globals, s
 	executors, mask := seq.Executors()
 	v.sequencerMask = mask
 	v.sequencer = make([]*Decoder, len(executors))
+	v.imports = imports
+	v.constants = constants
+	v.globals = globals
+	v.selectMeta = selectMeta
+
 	for i, s := range executors {
 		err := s.Bind(v)
 		if err != nil {
@@ -84,10 +89,6 @@ func (v *Core) Setup(imports *Imports, constants *Constants, globals *Globals, s
 			return err
 		}
 	}
-	v.imports = imports
-	v.constants = constants
-	v.globals = globals
-	v.selectMeta = selectMeta
 	return nil
 }
 
@@ -400,7 +401,7 @@ func (v *Core) Panic(value objects.IObject) {
 func (v *Core) handlePanic(value objects.IObject) {
 	// Set panic value on current frame
 	v.currFrame.SetPanicValue(value)
-	
+
 	// Start unwinding by calling Return with the panic value
 	// This will trigger the defer chain and unwind frames until recovery or shutdown
 	v.unwindPanic(value)
@@ -468,21 +469,21 @@ func (v *Core) unwindPanic(value objects.IObject) {
 			return
 		}
 	}
-	
+
 	// No more deferred calls in this frame, move to parent
 	if v.frames.CanMovePrevious() {
 		// Move to previous frame
 		prevFrame := v.frames.Previous()
 		v.frames.MovePrevious()
 		v.currFrame = prevFrame
-		
+
 		// Check if parent frame has a panic value (meaning it's also unwinding)
 		// or continue unwinding
 		if prevFrame.GetPanicValue() != nil {
 			// Parent is also unwinding, continue
 			return
 		}
-		
+
 		// Continue unwinding in parent frame
 		v.unwindPanic(value)
 	} else {

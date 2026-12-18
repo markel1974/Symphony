@@ -8,6 +8,7 @@ import (
 	"io"
 
 	"github.com/markel1974/symphony/src/compilers/native/tables"
+	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/bytecode"
 	"github.com/markel1974/symphony/src/vm/objects"
 	"github.com/markel1974/symphony/src/vm/opcodes"
@@ -139,12 +140,14 @@ func (c *Compiler) Globals() []objects.IObject {
 	return ret
 }
 
-// Metadata returns the bytecode metadata section object: the format version
-// and the layout configuration (select table) the VM validates at load time.
-// The version is stamped later by the relocator with contracts.FormatVersion.
+// Metadata returns the bytecode metadata section object: the target
+// sequencer id, the format version and the layout configuration (select
+// table) the VM validates at load time. The version and sequencer id are
+// stamped later by the relocator (multi-source path) or directly by the
+// caller (single-source path) with contracts defaults.
 func (c *Compiler) Metadata() objects.IObject {
 	if c.meta == nil {
-		c.meta = c.gk.NewBytecodeMeta(objects.FrameStatic, 0)
+		c.meta = c.gk.NewBytecodeMeta(objects.FrameStatic, 0, contracts.DefaultSequencerId)
 	}
 	return c.meta
 }

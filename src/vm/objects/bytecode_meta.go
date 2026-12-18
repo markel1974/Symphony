@@ -19,10 +19,11 @@ const (
 )
 
 // BytecodeMeta carries the metadata section of a compiled bytecode: the
-// bytecode format version and the layout configuration of the tables the
-// runtime must interpret (currently the select table). The VM reads this
-// object at Setup time and rejects bytecodes whose format version it does
-// not support, so it never falls back to compile-time constants.
+// bytecode format version, the target sequencer id and the layout
+// configuration of the tables the runtime must interpret (currently the
+// select table). The VM reads this object at Setup time and rejects
+// bytecodes whose format version or sequencer it does not support, so it
+// never falls back to compile-time constants.
 //
 // Instances are created statically by the compiler through the gate keeper
 // and travel inside the bytecode metadata container.
@@ -31,6 +32,10 @@ type BytecodeMeta struct {
 
 	// Version is the bytecode format version this bytecode was emitted with.
 	Version uint32
+
+	// SequencerId is the id of the sequencer this bytecode targets
+	// (see the SequencerId constants in contracts).
+	SequencerId string
 
 	// Select table layout configuration (canonical definitions live in
 	// contracts/select_table.go).
@@ -46,10 +51,11 @@ var _ IObject = (*BytecodeMeta)(nil)
 
 // newBytecodeMeta creates and returns a BytecodeMeta with the layout
 // configuration described by the contracts package.
-func newBytecodeMeta(allocator IAllocator, version uint32) *BytecodeMeta {
+func newBytecodeMeta(allocator IAllocator, version uint32, sequencerId string) *BytecodeMeta {
 	return &BytecodeMeta{
 		IAllocator:       allocator,
 		Version:          version,
+		SequencerId:      sequencerId,
 		SelectHeaderLen:  uint32(contracts.SelectTableHeaderLen),
 		SelectCaseLen:    uint32(contracts.SelectTableCaseLen),
 		SelectIsSendOff:  uint32(contracts.SelectCaseIsSendOffset),
@@ -65,9 +71,10 @@ func (o *BytecodeMeta) setAllocator(allocator IAllocator) {
 }
 
 // Setup initializes the BytecodeMeta with a specific frame.
-func (o *BytecodeMeta) Setup(frame int, version uint32) {
+func (o *BytecodeMeta) Setup(frame int, version uint32, sequencerId string) {
 	o.setFrame(frame)
 	o.Version = version
+	o.SequencerId = sequencerId
 }
 
 // TypeName returns the name of the type as a string, which is "bytecode_meta".
@@ -167,7 +174,7 @@ func (o *BytecodeMeta) UnaryOp(_ int, _ UnaryOperator) (IObject, error) {
 
 // Copy creates and returns a new `BytecodeMeta` object with the same field values.
 func (o *BytecodeMeta) Copy(frame int, _ int) IObject {
-	cp := newBytecodeMeta(NewAllocator(o.GateKeeper(), frame), o.Version)
+	cp := newBytecodeMeta(NewAllocator(o.GateKeeper(), frame), o.Version, o.SequencerId)
 	cp.SelectHeaderLen = o.SelectHeaderLen
 	cp.SelectCaseLen = o.SelectCaseLen
 	cp.SelectIsSendOff = o.SelectIsSendOff
@@ -248,6 +255,9 @@ func (o *BytecodeMeta) GobEncode() ([]byte, error) {
 	if err := encoder.Encode(o.Version); err != nil {
 		return nil, err
 	}
+	if err := encoder.Encode(o.SequencerId); err != nil {
+		return nil, err
+	}
 	if err := encoder.Encode(o.SelectHeaderLen); err != nil {
 		return nil, err
 	}
@@ -274,6 +284,9 @@ func (o *BytecodeMeta) GobDecode(data []byte) error {
 	buf := bytes.NewBuffer(data)
 	decoder := gob.NewDecoder(buf)
 	if err := decoder.Decode(&o.Version); err != nil {
+		return err
+	}
+	if err := decoder.Decode(&o.SequencerId); err != nil {
 		return err
 	}
 	if err := decoder.Decode(&o.SelectHeaderLen); err != nil {

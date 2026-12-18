@@ -54,9 +54,13 @@ type VM struct {
 	maxCores          int
 	maxFrames         int
 	stackSize         int
+	// sequencerFactory resolves the sequencer implementation for a sequencer
+	// id recorded in the bytecode metadata. It is optional: when nil, the VM
+	// only verifies that the bytecode targets a known sequencer id.
+	sequencerFactory func(id string) (ISequencer, error)
 }
 
-func NewVM(gk objects.IGateKeeper, seq ISequencer, op opcodes.IOpcodes) *VM {
+func NewVM(gk objects.IGateKeeper, seq ISequencer, op opcodes.IOpcodes, sequencerFactory ...func(id string) (ISequencer, error)) *VM {
 	v := &VM{
 		seq:       seq,
 		gk:        gk,
@@ -66,6 +70,9 @@ func NewVM(gk objects.IGateKeeper, seq ISequencer, op opcodes.IOpcodes) *VM {
 		maxCores:  maxCores,
 		maxFrames: maxFrames,
 		stackSize: stackSize,
+	}
+	if len(sequencerFactory) > 0 {
+		v.sequencerFactory = sequencerFactory[0]
 	}
 	v.imports = NewImports(gk)
 	v.constants = NewConstants(gk)
@@ -126,6 +133,24 @@ func (v *VM) Setup(loader bytecode.ILoader, codes ...*bytecode.Bytecode) (map[st
 	}
 	if bm.Version != contracts.FormatVersion {
 		return nil, fmt.Errorf("unsupported bytecode format version: bytecode is v%d, VM supports v%d", bm.Version, contracts.FormatVersion)
+	}
+	// Validate the sequencer the bytecode targets: the VM must run the
+	// bytecode on the sequencer it was compiled for. When no factory is
+	// injected, only known ids are accepted (the VM keeps its own sequencer).
+	switch bm.SequencerId {
+	case contracts.SequencerNative:
+	default:
+		return nil, fmt.Errorf("unsupported sequencer id: bytecode targets '%s'", bm.SequencerId)
+	}
+	if v.sequencerFactory != nil {
+		seq, err := v.sequencerFactory(bm.SequencerId)
+		if err != nil {
+			return nil, err
+		}
+		if err = seq.Setup(); err != nil {
+			return nil, err
+		}
+		v.seq = seq
 	}
 	if err = v.imports.Setup(loader, v.bc.Imports()); err != nil {
 		return nil, err

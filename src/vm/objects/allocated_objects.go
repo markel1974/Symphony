@@ -109,9 +109,9 @@ func (f *AllocatedObjects) NewSelectTable() any {
 	return f.add(newSelectTable(NewAllocator(f.gk, FrameStatic), []byte{}))
 }
 
-// NewBytecodeMeta allocates and returns a new BytecodeMeta object, initializing it with version 0.
+// NewBytecodeMeta allocates and returns a new BytecodeMeta object, initializing it with version 0 and no sequencer id.
 func (f *AllocatedObjects) NewBytecodeMeta() any {
-	return f.add(newBytecodeMeta(NewAllocator(f.gk, FrameStatic), 0))
+	return f.add(newBytecodeMeta(NewAllocator(f.gk, FrameStatic), 0, ""))
 }
 
 // NewArray allocates and returns a new array object, using the internal GateKeeper and predefined configuration.

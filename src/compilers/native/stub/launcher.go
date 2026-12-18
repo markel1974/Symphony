@@ -21,6 +21,11 @@ type Launcher struct {
 	vm        *handler.VM
 	debug     bool
 	entries   map[string]uint
+	// sequencerFactory resolves the sequencer implementation for a
+	// sequencer id recorded in the bytecode metadata. It is injected at
+	// compile time and invoked by the VM at load time so the executed
+	// bytecode always runs on the sequencer it was compiled for.
+	sequencerFactory func(id string) (handler.ISequencer, error)
 }
 
 // NewLauncher creates and returns a new instance of Launcher with a pre-initialized GateKeeper.
@@ -29,6 +34,9 @@ func NewLauncher(debug bool) *Launcher {
 		gk:    objects.NewGateKeeper(),
 		debug: debug,
 	}
+	// Inject the factory used by the VM to resolve the sequencer id recorded
+	// in the bytecode metadata at load time.
+	l.sequencerFactory = sequencers.NewSequencers
 	return l
 }
 
@@ -74,7 +82,7 @@ func (l *Launcher) Setup(seqId string, sources []*FileInfo) error {
 		d := bytecode.NewDisassembler(bc, seq)
 		_ = d.Disassemble(log.Writer())
 	}
-	l.vm = handler.NewVM(l.gk, seq, seq)
+	l.vm = handler.NewVM(l.gk, seq, seq, l.sequencerFactory)
 	l.entries, err = l.vm.Setup(loader, bc)
 	return err
 }
