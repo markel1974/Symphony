@@ -93,7 +93,7 @@ func newTestCore(t *testing.T) *testCore {
 		func(id uint) {},
 		func(id uint) {},
 	)
-	if err := core.Setup(imports, constants, globals, seq); err != nil {
+	if err := core.Setup(imports, constants, globals, nil, seq); err != nil {
 		t.Fatalf("core.Setup: %v", err)
 	}
 	tc.core = core
@@ -184,7 +184,7 @@ func (tc *testCore) registerConst(obj objects.IObject) int {
 	if _, err := tc.constants.Setup(tc.allConstants, "", ""); err != nil {
 		tc.t.Fatalf("constants.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
 	return len(tc.allConstants) - 1
 }
 
@@ -209,7 +209,7 @@ func TestOpConstant(t *testing.T) {
 	if _, err := tc.constants.Setup(tc.allConstants, "", ""); err != nil {
 		t.Fatalf("constants.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
 
 	body := tc.compile(OpConstantId, 0)
 	body = append(body, tc.compile(OpReturnId, 1)...)
@@ -332,7 +332,7 @@ func TestOpArithmeticInt(t *testing.T) {
 	if _, err := tc.constants.Setup(tc.allConstants, "", ""); err != nil {
 		t.Fatalf("constants.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
 
 	body := tc.compile(OpConstantId, 0) // lhs
 	body = append(body, tc.compile(OpConstantId, 1)...) // rhs
@@ -492,7 +492,7 @@ func TestOpGlobalDefineAndGet(t *testing.T) {
 	if err := tc.globals.Setup([]objects.IObject{g}); err != nil {
 		t.Fatalf("globals.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
 
 	body := tc.pushConst(7)
 	body = append(body, tc.compile(OpGlobalDefineId, 0)...)
@@ -511,7 +511,7 @@ func TestOpGlobalSet(t *testing.T) {
 	if err := tc.globals.Setup([]objects.IObject{g}); err != nil {
 		t.Fatalf("globals.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
 
 	// Define global 0 = 1, set global 0 = 50, get it.
 	body := tc.pushConst(1)
@@ -533,7 +533,7 @@ func TestOpGlobalPtrGet(t *testing.T) {
 	if err := tc.globals.Setup([]objects.IObject{g}); err != nil {
 		t.Fatalf("globals.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
 
 	body := tc.pushConst(11)
 	body = append(body, tc.compile(OpGlobalDefineId, 0)...)
@@ -1024,7 +1024,7 @@ func TestOpImport(t *testing.T) {
 	if err := tc.imports.Setup(stubLoader{}, []objects.IObject{imp}); err != nil {
 		t.Fatalf("imports.Setup: %v", err)
 	}
-	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.seq)
+	tc.core.Setup(tc.imports, tc.constants, tc.globals, nil, tc.seq)
 
 	body := tc.compile(OpImportId, 0)
 	body = append(body, tc.compile(OpReturnId, 1)...)

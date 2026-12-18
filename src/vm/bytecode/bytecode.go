@@ -2,6 +2,7 @@ package bytecode
 
 import (
 	"encoding/gob"
+	"fmt"
 	"go/token"
 	"io"
 
@@ -35,14 +36,22 @@ func NewBytecodeEmpty(gk objects.IGateKeeper) *Bytecode {
 	return bc
 }
 
-// NewBytecode initializes a new Bytecode instance with provided constants, imports, and globals data.
-func NewBytecode(gk objects.IGateKeeper, constants []objects.IObject, imports []objects.IObject, globals []objects.IObject, file *FileSet) *Bytecode {
+// NewBytecode initializes a new Bytecode instance with provided metadata,
+// constants, imports, and globals data.
+func NewBytecode(gk objects.IGateKeeper, metadata objects.IObject, constants []objects.IObject, imports []objects.IObject, globals []objects.IObject, file *FileSet) *Bytecode {
 	bc := NewBytecodeEmpty(gk)
+	bc.Assign(MetadataType, []objects.IObject{metadata})
 	bc.Assign(ConstantsType, constants)
 	bc.Assign(ImportsType, imports)
 	bc.Assign(GlobalsType, globals)
 	bc.AddFile(file)
 	return bc
+}
+
+// AddMeta appends a metadata object (a *objects.BytecodeMeta describing the
+// bytecode format version and table layouts) to the metadata container.
+func (b *Bytecode) AddMeta(obj objects.IObject) {
+	b.Append(MetadataType, []objects.IObject{obj})
 }
 
 // AddFile adds a new IFile instance to the collection of files in the Bytecode.
@@ -81,6 +90,30 @@ func (b *Bytecode) Append(idx ContainerType, data []objects.IObject) {
 // Containers return the slice of Container instances associated with the Bytecode.
 func (b *Bytecode) Containers() []*Container {
 	return b.containers
+}
+
+// Metadata retrieves the list of metadata objects stored in the Bytecode instance.
+// The first entry is expected to be a *objects.BytecodeMeta describing the
+// bytecode format version and table layouts.
+func (b *Bytecode) Metadata() []objects.IObject {
+	return b.containers[MetadataType].data
+}
+
+// SetFormatVersion sets the bytecode format version on the single metadata
+// entry (a *objects.BytecodeMeta). It errors if the metadata section does not
+// contain exactly one BytecodeMeta, since the version travels with the
+// layout configuration it describes.
+func (b *Bytecode) SetFormatVersion(version uint32) error {
+	meta := b.containers[MetadataType].data
+	if len(meta) != 1 {
+		return fmt.Errorf("bytecode metadata: expected exactly 1 metadata object, got %d", len(meta))
+	}
+	bm, ok := meta[0].(*objects.BytecodeMeta)
+	if !ok {
+		return fmt.Errorf("bytecode metadata: expected *objects.BytecodeMeta, got %T", meta[0])
+	}
+	bm.Version = version
+	return nil
 }
 
 // Constants retrieves the list of constants stored in the Bytecode instance.

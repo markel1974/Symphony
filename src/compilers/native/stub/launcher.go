@@ -6,6 +6,7 @@ import (
 	"log"
 
 	"github.com/markel1974/symphony/src/compilers"
+	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/bytecode"
 	"github.com/markel1974/symphony/src/vm/handler"
 	"github.com/markel1974/symphony/src/vm/objects"
@@ -50,14 +51,17 @@ func (l *Launcher) Setup(seqId string, sources []*FileInfo) error {
 		if err = compiler.Compile(sources[0].Name, sources[0].Data); err != nil {
 			return err
 		}
-		bc = bytecode.NewBytecode(l.gk, compiler.Constants(), compiler.Imports(), compiler.Globals(), compiler.FileSet())
+		bc = bytecode.NewBytecode(l.gk, compiler.Metadata(), compiler.Constants(), compiler.Imports(), compiler.Globals(), compiler.FileSet())
+		if err = bc.SetFormatVersion(contracts.FormatVersion); err != nil {
+			return err
+		}
 	} else {
 		rel := bytecode.NewRelocator(l.gk, loader, seq, bytecode.PreInitFunction, bytecode.InitFunction)
 		for _, data := range sources {
 			if err = compiler.Compile(data.Name, data.Data); err != nil {
 				return err
 			}
-			bCode := bytecode.NewBytecode(l.gk, compiler.Constants(), compiler.Imports(), compiler.Globals(), compiler.FileSet())
+			bCode := bytecode.NewBytecode(l.gk, compiler.Metadata(), compiler.Constants(), compiler.Imports(), compiler.Globals(), compiler.FileSet())
 			rel.Add(bCode)
 		}
 		if bc, err = rel.Relocate(); err != nil {

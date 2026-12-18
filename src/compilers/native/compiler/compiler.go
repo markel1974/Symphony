@@ -26,6 +26,7 @@ type Compiler struct {
 	imports           *Imports
 	functions         *Functions
 	types             *Types
+	meta              objects.IObject
 	others            *Others
 	expressions       *Expression
 	declarations      *Declarations
@@ -136,6 +137,16 @@ func (c *Compiler) Imports() []objects.IObject {
 func (c *Compiler) Globals() []objects.IObject {
 	ret := c.scopes.SymbolGlobalsCreate()
 	return ret
+}
+
+// Metadata returns the bytecode metadata section object: the format version
+// and the layout configuration (select table) the VM validates at load time.
+// The version is stamped later by the relocator with contracts.FormatVersion.
+func (c *Compiler) Metadata() objects.IObject {
+	if c.meta == nil {
+		c.meta = c.gk.NewBytecodeMeta(objects.FrameStatic, 0)
+	}
+	return c.meta
 }
 
 // Print writes the content of the internal scopes to the provided writer, typically for debugging or inspection.

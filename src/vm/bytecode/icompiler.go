@@ -10,6 +10,8 @@ type ICompiler interface {
 
 	FileSet() *FileSet
 
+	Metadata() objects.IObject
+
 	Constants() []objects.IObject
 
 	Imports() []objects.IObject

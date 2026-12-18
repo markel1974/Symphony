@@ -5,6 +5,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/bytecode"
 	"github.com/markel1974/symphony/src/vm/objects"
 	"github.com/markel1974/symphony/src/vm/opcodes"
@@ -112,6 +113,20 @@ func (v *VM) Setup(loader bytecode.ILoader, codes ...*bytecode.Bytecode) (map[st
 	if v.bc == nil {
 		return nil, fmt.Errorf("no bytecode provided")
 	}
+	// Validate the metadata section: it must contain exactly one BytecodeMeta
+	// whose format version matches this VM. No fallback to compile-time
+	// constants is performed.
+	meta := v.bc.Metadata()
+	if len(meta) != 1 {
+		return nil, fmt.Errorf("bytecode metadata: expected exactly 1 metadata object, got %d", len(meta))
+	}
+	bm, ok := meta[0].(*objects.BytecodeMeta)
+	if !ok {
+		return nil, fmt.Errorf("bytecode metadata: expected *objects.BytecodeMeta, got %T", meta[0])
+	}
+	if bm.Version != contracts.FormatVersion {
+		return nil, fmt.Errorf("unsupported bytecode format version: bytecode is v%d, VM supports v%d", bm.Version, contracts.FormatVersion)
+	}
 	if err = v.imports.Setup(loader, v.bc.Imports()); err != nil {
 		return nil, err
 	}
@@ -125,7 +140,7 @@ func (v *VM) Setup(loader bytecode.ILoader, codes ...*bytecode.Bytecode) (map[st
 	v.cores = make([]*Core, v.maxCores)
 	for idx := range v.cores {
 		core := NewCore(v.gk, v.maxFrames, v.stackSize, uint(idx), v.coreShutdown, v.coreCreate, v.coreBlock, v.coreWake)
-		if err = core.Setup(v.imports, v.constants, v.globals, v.seq); err != nil {
+		if err = core.Setup(v.imports, v.constants, v.globals, bm, v.seq); err != nil {
 			return nil, err
 		}
 		v.cores[idx] = core

@@ -3,6 +3,8 @@ package objects
 import (
 	"sync"
 	"time"
+
+	"github.com/markel1974/symphony/src/contracts"
 )
 
 // GateAllocator manages the allocation and lifecycle of IObject instances, leveraging object pools for efficiency.
@@ -32,6 +34,7 @@ type GateAllocator struct {
 	poolStruct      sync.Pool
 	poolChan        sync.Pool
 	poolSelectTable sync.Pool
+	poolBytecodeMeta sync.Pool
 
 	// Pools for iterators
 	poolArrayIterator  sync.Pool
@@ -74,6 +77,7 @@ func NewGateAllocator(gk *GateKeeper) *GateAllocator {
 	ga.poolStruct.New = ga.allocatedObjects.NewStruct
 	ga.poolChan.New = ga.allocatedObjects.NewChan
 	ga.poolSelectTable.New = ga.allocatedObjects.NewSelectTable
+	ga.poolBytecodeMeta.New = ga.allocatedObjects.NewBytecodeMeta
 	ga.poolAny.New = ga.allocatedObjects.NewAny
 
 	// Iterators
@@ -199,6 +203,21 @@ func (f *GateAllocator) NewBytes(frame int, v []byte) IObject {
 func (f *GateAllocator) NewSelectTable(frame int, table []byte) IObject {
 	obj := f.poolSelectTable.Get().(*SelectTable)
 	obj.Setup(frame, table)
+	return obj
+}
+
+// NewBytecodeMeta creates and returns a new BytecodeMeta object from the pool
+// using the given frame and bytecode format version. The select table layout
+// fields are populated from the contracts package defaults.
+func (f *GateAllocator) NewBytecodeMeta(frame int, version uint32) IObject {
+	obj := f.poolBytecodeMeta.Get().(*BytecodeMeta)
+	obj.Setup(frame, version)
+	obj.SelectHeaderLen = uint32(contracts.SelectTableHeaderLen)
+	obj.SelectCaseLen = uint32(contracts.SelectTableCaseLen)
+	obj.SelectIsSendOff = uint32(contracts.SelectCaseIsSendOffset)
+	obj.SelectIsDefOff = uint32(contracts.SelectCaseIsDefaultOffset)
+	obj.SelectLocalIdxOff = uint32(contracts.SelectCaseLocalIdxOffset)
+	obj.SelectBodyIpOff = uint32(contracts.SelectCaseBodyIpOffset)
 	return obj
 }
 

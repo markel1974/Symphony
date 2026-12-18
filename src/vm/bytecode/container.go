@@ -9,12 +9,17 @@ import (
 // ContainerType represents an index type used to access and manipulate containers within a Bytecode structure.
 type ContainerType int
 
+// MetadataType represents the index for the metadata container, which holds
+// the bytecode format layout object (BytecodeMeta) that the VM validates at
+// load time. It must be the first container so that its presence is checked
+// before any other section.
 // ConstantsType represents the index for constant containers.
 // ImportsType represents the index for import containers.
 // GlobalsType represents the index for global containers.
 // LastType indicates the last valid container type and must appear last.
 const (
-	ConstantsType ContainerType = iota
+	MetadataType ContainerType = iota
+	ConstantsType
 	ImportsType
 	GlobalsType
 	LastType //must be the last one
@@ -23,6 +28,8 @@ const (
 // String returns the string representation of a ContainerType value.
 func (ct ContainerType) String() string {
 	switch ct {
+	case MetadataType:
+		return "Metadata"
 	case ConstantsType:
 		return "Constants"
 	case ImportsType:

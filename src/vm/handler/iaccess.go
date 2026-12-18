@@ -93,4 +93,9 @@ type IVMFullAccess interface {
 	// operations (such as sending on a closed channel) to trigger a panic that a
 	// deferred recover() can handle, rather than shutting the whole VM down.
 	Panic(value objects.IObject)
+
+	// SelectMeta returns the validated bytecode metadata object carrying the
+	// select table layout configuration (header/case lengths and field
+	// offsets). It is non-nil after a successful Setup.
+	SelectMeta() *objects.BytecodeMeta
 }

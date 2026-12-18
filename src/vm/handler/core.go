@@ -31,6 +31,7 @@ type Core struct {
 	imports          *Imports
 	constants        *Constants
 	globals          *Globals
+	selectMeta       *objects.BytecodeMeta
 	runningIndex     int
 }
 
@@ -68,7 +69,9 @@ func (v *Core) CoreId() uint {
 }
 
 // Setup initializes the virtual machine with the provided bytecode and loader components.
-func (v *Core) Setup(imports *Imports, constants *Constants, globals *Globals, seq ISequencer) error {
+// The selectMeta argument carries the validated bytecode metadata (select table
+// layout); it may be nil only for cores that will never execute a select.
+func (v *Core) Setup(imports *Imports, constants *Constants, globals *Globals, selectMeta *objects.BytecodeMeta, seq ISequencer) error {
 	executors, mask := seq.Executors()
 	v.sequencerMask = mask
 	v.sequencer = make([]*Decoder, len(executors))
@@ -84,7 +87,15 @@ func (v *Core) Setup(imports *Imports, constants *Constants, globals *Globals, s
 	v.imports = imports
 	v.constants = constants
 	v.globals = globals
+	v.selectMeta = selectMeta
 	return nil
+}
+
+// SelectMeta returns the validated bytecode metadata carried by this core.
+// It is used by sequencer operations (e.g. OpSelect) to read the select table
+// layout configuration at runtime instead of compile-time constants.
+func (v *Core) SelectMeta() *objects.BytecodeMeta {
+	return v.selectMeta
 }
 
 // Shutdown gracefully terminates the execution of the Core, signaling an error if provided.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/objects"
 	"github.com/markel1974/symphony/src/vm/opcodes"
 )
@@ -35,6 +36,7 @@ func NewRelocator(gk objects.IGateKeeper, loader ILoader, op opcodes.IOpcodes, p
 }
 
 func (c *Relocator) Add(bc *Bytecode) {
+	c.relocator.Append(MetadataType, bc.Metadata())
 	c.relocator.Append(ConstantsType, bc.Constants())
 	c.relocator.Append(ImportsType, bc.Imports())
 	c.relocator.Append(GlobalsType, bc.Globals())
@@ -43,6 +45,17 @@ func (c *Relocator) Add(bc *Bytecode) {
 
 func (c *Relocator) Relocate() (*Bytecode, error) {
 	for _, r := range c.relocator.Containers() {
+		if r.kind == MetadataType {
+			// The metadata container holds format-layout objects that must
+			// be kept intact (no dedup, no relocation): they are validated
+			// as-is by the VM at Setup time. The bytecode format version is
+			// stamped here because this is the single point where the final
+			// bytecode is assembled from one or more sources.
+			if err := c.relocator.SetFormatVersion(contracts.FormatVersion); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		data, err := c.relocateObjects(r.Objects())
 		if err != nil {
 			return nil, err

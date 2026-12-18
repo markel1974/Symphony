@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/markel1974/symphony/src/compilers"
+	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/bytecode"
 	"github.com/markel1974/symphony/src/vm/handler"
 	"github.com/markel1974/symphony/src/vm/objects"
@@ -69,7 +70,10 @@ func (v *Script) Compile(name string, code string) error {
 	if err := v.compiler.Compile(name, []byte(code)); err != nil {
 		return err
 	}
-	bc := bytecode.NewBytecode(v.gk, v.compiler.Constants(), v.compiler.Imports(), v.compiler.Globals(), v.compiler.FileSet())
+	bc := bytecode.NewBytecode(v.gk, v.compiler.Metadata(), v.compiler.Constants(), v.compiler.Imports(), v.compiler.Globals(), v.compiler.FileSet())
+	if err := bc.SetFormatVersion(contracts.FormatVersion); err != nil {
+		return err
+	}
 	entryPoints, err := v.vm.Setup(v.loader, bc)
 	if err != nil {
 		return err
