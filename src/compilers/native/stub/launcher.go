@@ -15,12 +15,12 @@ import (
 
 // Launcher represents a system that facilitates compilation, setup, and execution of bytecode through a virtual machine.
 type Launcher struct {
-	gk        objects.IGateKeeper
-	seq       handler.ISequencer
-	bc        *bytecode.Bytecode
-	vm        *handler.VM
-	debug     bool
-	entries   map[string]uint
+	gk      objects.IGateKeeper
+	seq     handler.ISequencer
+	bc      *bytecode.Bytecode
+	vm      *handler.VM
+	debug   bool
+	entries map[string]uint
 	// sequencerFactory resolves the sequencer implementation for a
 	// sequencer id recorded in the bytecode metadata. It is injected at
 	// compile time and invoked by the VM at load time so the executed
@@ -90,6 +90,11 @@ func (l *Launcher) Setup(seqId string, sources []*FileInfo) error {
 // Bytecode returns the compiled bytecode produced by the most recent Setup call.
 func (l *Launcher) Bytecode() *bytecode.Bytecode {
 	return l.bc
+}
+
+// VM returns the underlying virtual machine instance configured by Setup.
+func (l *Launcher) VM() *handler.VM {
+	return l.vm
 }
 
 // Disassembler returns a Disassembler bound to the launcher's bytecode and opcodes,

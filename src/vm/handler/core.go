@@ -319,6 +319,7 @@ func (v *Core) Call(value objects.IObject, async bool, spread bool, numArgs int)
 			if varArgs := numArgs - np; varArgs > 0 {
 				elements := v.stack.PopArray(uint(varArgs))
 				v.stack.Push(v.gk.NewArray(v.currFrame.Id(), elements))
+				numArgs = np + 1
 			}
 		} else {
 			if np := ce.NumParameters(); numArgs != np {
@@ -328,6 +329,7 @@ func (v *Core) Call(value objects.IObject, async bool, spread bool, numArgs int)
 		}
 		if async {
 			args := v.stack.PeekArray(uint(numArgs))
+			v.stack.DecrementCount(uint(numArgs) + 1)
 			v.createCoreSignal(v.id, ce, args)
 		} else {
 			v.prepareForCall(ce, numArgs)
