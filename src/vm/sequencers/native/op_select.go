@@ -20,14 +20,8 @@ func init() {
 // contains the full send/receive sequence emitted by the compiler.
 //
 // It carries a single operand: the index (into the constant pool) of a
-// *objects.SelectTable describing the cases. The table is encoded as:
-//
-//	offset 0..3   : caseCount (uint32, little endian)
-//	then per case (9 bytes each):
-//	  isSend    (1 byte)
-//	  isDefault (1 byte)
-//	  localIdx  (3 bytes, little endian)  - local slot holding the channel
-//	  bodyIp    (4 bytes, little endian)  - address of the case body
+// *objects.SelectTable describing the cases. The table layout is defined by
+// the objects.SelectTable* constants (header + one fixed-size entry per case).
 type OpSelect struct {
 	opcode *opcodes.Opcode
 	vm     handler.IVMFullAccess
@@ -77,12 +71,12 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 	}
 
 	data := table.AsBytes()
-	if len(data) < 4 {
+	if len(data) < objects.SelectTableHeaderLen {
 		op.vm.Shutdown(fmt.Errorf("malformed select table: too short"))
 		return
 	}
-	caseCount := int(binary.LittleEndian.Uint32(data[0:4]))
-	if len(data) < 4+caseCount*9 {
+	caseCount := int(binary.LittleEndian.Uint32(data[0:objects.SelectTableHeaderLen]))
+	if len(data) < objects.SelectTableLen(caseCount) {
 		op.vm.Shutdown(fmt.Errorf("malformed select table: truncated"))
 		return
 	}
@@ -91,15 +85,17 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 	chosen := -1
 	defaultIdx := -1
 	for i := 0; i < caseCount; i++ {
-		off := 4 + i*9
-		isSend := data[off] != 0
-		isDefault := data[off+1] != 0
+		off := objects.SelectTableHeaderLen + i*objects.SelectTableCaseLen
+		isSend := data[off+objects.SelectCaseIsSendOffset] != 0
+		isDefault := data[off+objects.SelectCaseIsDefaultOffset] != 0
 		if isDefault {
 			defaultIdx = i
 			continue
 		}
 
-		localIdx := uint(data[off+2]) | uint(data[off+3])<<8 | uint(data[off+4])<<16
+		localIdx := uint(data[off+objects.SelectCaseLocalIdxOffset]) |
+			uint(data[off+objects.SelectCaseLocalIdxOffset+1])<<8 |
+			uint(data[off+objects.SelectCaseLocalIdxOffset+2])<<16
 
 		// Resolve the channel from the frame's local slot.
 		chObj := op.vm.StackPeekBP(localIdx)
@@ -128,29 +124,31 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 
 	if chosen >= 0 {
 		// Jump to the chosen case body. The bodyIp was stored in the loop above.
-		off := 4 + chosen*9
-		bodyIp := binary.LittleEndian.Uint32(data[off+5 : off+9])
+		off := objects.SelectTableHeaderLen + chosen*objects.SelectTableCaseLen
+		bodyIp := binary.LittleEndian.Uint32(data[off+objects.SelectCaseBodyIpOffset : off+objects.SelectCaseBodyIpOffset+4])
 		op.vm.SetIp(uint(bodyIp))
 		return
 	}
 
 	// No case is ready. If a default exists, select it.
 	if defaultIdx >= 0 {
-		off := 4 + defaultIdx*9
-		bodyIp := binary.LittleEndian.Uint32(data[off+5 : off+9])
+		off := objects.SelectTableHeaderLen + defaultIdx*objects.SelectTableCaseLen
+		bodyIp := binary.LittleEndian.Uint32(data[off+objects.SelectCaseBodyIpOffset : off+objects.SelectCaseBodyIpOffset+4])
 		op.vm.SetIp(uint(bodyIp))
 		return
 	}
 
 	// Block on all case channels until one becomes ready, then retry.
 	for i := 0; i < caseCount; i++ {
-		off := 4 + i*9
-		isSend := data[off] != 0
-		isDefault := data[off+1] != 0
+		off := objects.SelectTableHeaderLen + i*objects.SelectTableCaseLen
+		isSend := data[off+objects.SelectCaseIsSendOffset] != 0
+		isDefault := data[off+objects.SelectCaseIsDefaultOffset] != 0
 		if isDefault {
 			continue
 		}
-		localIdx := uint(data[off+2]) | uint(data[off+3])<<8 | uint(data[off+4])<<16
+		localIdx := uint(data[off+objects.SelectCaseLocalIdxOffset]) |
+			uint(data[off+objects.SelectCaseLocalIdxOffset+1])<<8 |
+			uint(data[off+objects.SelectCaseLocalIdxOffset+2])<<16
 		chObj := op.vm.StackPeekBP(localIdx)
 		ch, ok := chObj.(*objects.Chan)
 		if !ok || ch == nil {

@@ -608,35 +608,34 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 	}
 
 	// Build the select table bytes with correct bodyIp values.
-	// Header: caseCount (uint32 LE)
-	// Per case (9 bytes): isSend (1B), isDefault (1B), localIndex (3B LE), bodyIp (4B LE)
-	tableSize := 4 + len(cases)*9
-	tableData := make([]byte, tableSize)
+	// The layout is defined by the objects.SelectTable* constants shared
+	// with the OpSelect executor.
+	tableData := make([]byte, objects.SelectTableLen(len(cases)))
 
-	// Write case count (little-endian uint32)
+	// Write case count (little-endian uint32) into the header.
 	tableData[0] = byte(len(cases) & 0xFF)
 	tableData[1] = byte((len(cases) >> 8) & 0xFF)
 	tableData[2] = byte((len(cases) >> 16) & 0xFF)
 	tableData[3] = byte((len(cases) >> 24) & 0xFF)
 
-	// Write each case entry
+	// Write each case entry.
 	for i, cse := range cases {
-		offset := 4 + i*9
+		offset := objects.SelectTableHeaderLen + i*objects.SelectTableCaseLen
 		if cse.isSend {
-			tableData[offset] = 1
+			tableData[offset+objects.SelectCaseIsSendOffset] = 1
 		}
 		if cse.isDefault {
-			tableData[offset+1] = 1
+			tableData[offset+objects.SelectCaseIsDefaultOffset] = 1
 		}
 		// localIndex (3 bytes LE)
-		tableData[offset+2] = byte(cse.localIndex & 0xFF)
-		tableData[offset+3] = byte((cse.localIndex >> 8) & 0xFF)
-		tableData[offset+4] = byte((cse.localIndex >> 16) & 0xFF)
+		tableData[offset+objects.SelectCaseLocalIdxOffset] = byte(cse.localIndex & 0xFF)
+		tableData[offset+objects.SelectCaseLocalIdxOffset+1] = byte((cse.localIndex >> 8) & 0xFF)
+		tableData[offset+objects.SelectCaseLocalIdxOffset+2] = byte((cse.localIndex >> 16) & 0xFF)
 		// bodyIp (4 bytes LE)
-		tableData[offset+5] = byte(cse.bodyIp & 0xFF)
-		tableData[offset+6] = byte((cse.bodyIp >> 8) & 0xFF)
-		tableData[offset+7] = byte((cse.bodyIp >> 16) & 0xFF)
-		tableData[offset+8] = byte((cse.bodyIp >> 24) & 0xFF)
+		tableData[offset+objects.SelectCaseBodyIpOffset] = byte(cse.bodyIp & 0xFF)
+		tableData[offset+objects.SelectCaseBodyIpOffset+1] = byte((cse.bodyIp >> 8) & 0xFF)
+		tableData[offset+objects.SelectCaseBodyIpOffset+2] = byte((cse.bodyIp >> 16) & 0xFF)
+		tableData[offset+objects.SelectCaseBodyIpOffset+3] = byte((cse.bodyIp >> 24) & 0xFF)
 	}
 
 	// Create SelectTable object and add to constants.
