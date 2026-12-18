@@ -77,7 +77,7 @@ func newTestCore(t *testing.T) *testCore {
 	// synthetic metadata object carrying the select-table layout. This lets
 	// OpSelect bind successfully; tests that exercise select behavior use the
 	// full VM pipeline (e2e tests) where metadata comes from compiled bytecode.
-	meta, ok := gk.NewBytecodeMeta(objects.FrameStatic, contracts.FormatVersion, contracts.DefaultSequencerId).(*objects.BytecodeMeta)
+	meta, ok := gk.NewBytecodeMeta(objects.FrameStatic, objects.FormatVersion, contracts.DefaultSequencerId).(*objects.BytecodeMeta)
 	if !ok {
 		t.Fatalf("NewBytecodeMeta did not return *objects.BytecodeMeta")
 	}

@@ -7,7 +7,6 @@ import (
 	"github.com/markel1974/symphony/src/vm/bytecode"
 	"github.com/markel1974/symphony/src/vm/handler"
 	"github.com/markel1974/symphony/src/vm/objects"
-	"github.com/markel1974/symphony/src/vm/objects/contracts"
 	"github.com/markel1974/symphony/src/vm/sequencers"
 )
 
@@ -81,7 +80,7 @@ func (v *Script) Compile(name string, code string) error {
 		return err
 	}
 	bc := bytecode.NewBytecode(v.gk, v.compiler.Metadata(), v.compiler.Constants(), v.compiler.Imports(), v.compiler.Globals(), v.compiler.FileSet())
-	if err := bc.SetFormatVersion(contracts.FormatVersion); err != nil {
+	if err := bc.SetFormatVersion(objects.FormatVersion); err != nil {
 		return err
 	}
 	entryPoints, err := v.vm.Setup(v.loader, bc)

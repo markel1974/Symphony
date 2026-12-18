@@ -5,18 +5,38 @@ import (
 	"encoding/gob"
 	"fmt"
 	"reflect"
-
-	"github.com/markel1974/symphony/src/vm/objects/contracts"
 )
 
-func init() {
-	gob.Register(&BytecodeMeta{})
-}
+const (
+	FormatVersion uint32 = 3
+)
+
+// Select table encoding layout. The table is a flat byte slice built by the
+// compiler and parsed by the OpSelect executor. All offsets are relative to
+// the start of the table.
+const (
+	SelectTableHeaderLen      = 4 // is the size in bytes of the table header: caseCount (uint32, little endian).
+	SelectTableCaseLen        = 9 // is the size in bytes of a single case entry.
+	SelectCaseIsSendOffset    = 0 // Field offsets within a case entry (relative to the case start).
+	SelectCaseIsDefaultOffset = 1
+	SelectCaseLocalIdxOffset  = 2
+	SelectCaseBodyIpOffset    = 5
+)
 
 // BytecodeMetaType represents the constant type name for bytecode metadata objects.
 const (
 	BytecodeMetaType = "bytecode_meta"
 )
+
+// SelectTableLen returns the total byte length of a select table with the
+// given number of cases.
+func SelectTableLen(caseCount int) int {
+	return SelectTableHeaderLen + caseCount*SelectTableCaseLen
+}
+
+func init() {
+	gob.Register(&BytecodeMeta{})
+}
 
 // BytecodeMeta carries the metadata section of a compiled bytecode: the
 // bytecode format version, the target sequencer id and the layout
@@ -38,7 +58,7 @@ type BytecodeMeta struct {
 	SequencerId string
 
 	// Select table layout configuration (canonical definitions live in
-	// contracts/select_table.go).
+	// contracts/contracts.go).
 	SelectHeaderLen   uint32
 	SelectCaseLen     uint32
 	SelectIsSendOff   uint32
@@ -56,12 +76,12 @@ func newBytecodeMeta(allocator IAllocator, version uint32, sequencerId string) *
 		IAllocator:        allocator,
 		Version:           version,
 		SequencerId:       sequencerId,
-		SelectHeaderLen:   uint32(contracts.SelectTableHeaderLen),
-		SelectCaseLen:     uint32(contracts.SelectTableCaseLen),
-		SelectIsSendOff:   uint32(contracts.SelectCaseIsSendOffset),
-		SelectIsDefOff:    uint32(contracts.SelectCaseIsDefaultOffset),
-		SelectLocalIdxOff: uint32(contracts.SelectCaseLocalIdxOffset),
-		SelectBodyIpOff:   uint32(contracts.SelectCaseBodyIpOffset),
+		SelectHeaderLen:   uint32(SelectTableHeaderLen),
+		SelectCaseLen:     uint32(SelectTableCaseLen),
+		SelectIsSendOff:   uint32(SelectCaseIsSendOffset),
+		SelectIsDefOff:    uint32(SelectCaseIsDefaultOffset),
+		SelectLocalIdxOff: uint32(SelectCaseLocalIdxOffset),
+		SelectBodyIpOff:   uint32(SelectCaseBodyIpOffset),
 	}
 }
 

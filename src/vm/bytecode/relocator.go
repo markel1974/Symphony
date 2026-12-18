@@ -5,7 +5,6 @@ import (
 	"reflect"
 
 	"github.com/markel1974/symphony/src/vm/objects"
-	"github.com/markel1974/symphony/src/vm/objects/contracts"
 	"github.com/markel1974/symphony/src/vm/opcodes"
 )
 
@@ -51,7 +50,7 @@ func (c *Relocator) Relocate() (*Bytecode, error) {
 			// as-is by the VM at Setup time. The bytecode format version is
 			// stamped here because this is the single point where the final
 			// bytecode is assembled from one or more sources.
-			if err := c.relocator.SetFormatVersion(contracts.FormatVersion); err != nil {
+			if err := c.relocator.SetFormatVersion(objects.FormatVersion); err != nil {
 				return nil, err
 			}
 			continue

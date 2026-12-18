@@ -3,8 +3,6 @@ package objects
 import (
 	"sync"
 	"time"
-
-	"github.com/markel1974/symphony/src/vm/objects/contracts"
 )
 
 // GateAllocator manages the allocation and lifecycle of IObject instances, leveraging object pools for efficiency.
@@ -212,12 +210,12 @@ func (f *GateAllocator) NewSelectTable(frame int, table []byte) IObject {
 func (f *GateAllocator) NewBytecodeMeta(frame int, version uint32, sequencerId string) IObject {
 	obj := f.poolBytecodeMeta.Get().(*BytecodeMeta)
 	obj.Setup(frame, version, sequencerId)
-	obj.SelectHeaderLen = uint32(contracts.SelectTableHeaderLen)
-	obj.SelectCaseLen = uint32(contracts.SelectTableCaseLen)
-	obj.SelectIsSendOff = uint32(contracts.SelectCaseIsSendOffset)
-	obj.SelectIsDefOff = uint32(contracts.SelectCaseIsDefaultOffset)
-	obj.SelectLocalIdxOff = uint32(contracts.SelectCaseLocalIdxOffset)
-	obj.SelectBodyIpOff = uint32(contracts.SelectCaseBodyIpOffset)
+	obj.SelectHeaderLen = uint32(SelectTableHeaderLen)
+	obj.SelectCaseLen = uint32(SelectTableCaseLen)
+	obj.SelectIsSendOff = uint32(SelectCaseIsSendOffset)
+	obj.SelectIsDefOff = uint32(SelectCaseIsDefaultOffset)
+	obj.SelectLocalIdxOff = uint32(SelectCaseLocalIdxOffset)
+	obj.SelectBodyIpOff = uint32(SelectCaseBodyIpOffset)
 	return obj
 }
 

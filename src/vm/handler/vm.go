@@ -7,7 +7,6 @@ import (
 
 	"github.com/markel1974/symphony/src/vm/bytecode"
 	"github.com/markel1974/symphony/src/vm/objects"
-	"github.com/markel1974/symphony/src/vm/objects/contracts"
 	"github.com/markel1974/symphony/src/vm/opcodes"
 )
 
@@ -156,8 +155,8 @@ func (v *VM) Setup(loader bytecode.ILoader, codes ...*bytecode.Bytecode) (map[st
 	if !ok {
 		return nil, fmt.Errorf("bytecode metadata: expected *objects.BytecodeMeta, got %T", meta[0])
 	}
-	if bm.Version != contracts.FormatVersion {
-		return nil, fmt.Errorf("unsupported bytecode format version: bytecode is v%d, VM supports v%d", bm.Version, contracts.FormatVersion)
+	if bm.Version != objects.FormatVersion {
+		return nil, fmt.Errorf("unsupported bytecode format version: bytecode is v%d, VM supports v%d", bm.Version, objects.FormatVersion)
 	}
 	// Validate the sequencer the bytecode targets: the VM must run the
 	// bytecode on the sequencer it was compiled for. When no factory is
