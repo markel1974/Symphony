@@ -20,7 +20,7 @@ type Core struct {
 	shutdownSignal   func(id uint, err error)
 	createCoreSignal func(id uint, callee *objects.Func, args []objects.IObject)
 	blockSignal      func(id uint)
-	wakeSignal       func(id uint)
+	wakeSignal       func(id uint) bool
 	stack            *Stack
 	frames           *Frames
 	currFrame        *Frame
@@ -33,10 +33,11 @@ type Core struct {
 	globals          *Globals
 	selectMeta       *objects.BytecodeMeta
 	runningIndex     int
+	waitChans        []*objects.ChanData
 }
 
 // NewCore initializes and returns a new virtual machine instance configured with the provided components and settings.
-func NewCore(gk objects.IGateKeeper, maxFrames int, stackSize int, id uint, shutdownSignal func(id uint, err error), createCoreSignal func(id uint, callee *objects.Func, args []objects.IObject), blockSignal func(id uint), wakeSignal func(id uint)) *Core {
+func NewCore(gk objects.IGateKeeper, maxFrames int, stackSize int, id uint, shutdownSignal func(id uint, err error), createCoreSignal func(id uint, callee *objects.Func, args []objects.IObject), blockSignal func(id uint), wakeSignal func(id uint) bool) *Core {
 	v := &Core{
 		gk:               gk,
 		id:               id,
@@ -347,6 +348,10 @@ func (v *Core) CallObject(value objects.IObject, numArgs int, args ...objects.IO
 		v.handleRecover()
 		return
 	}
+	var closingChan *objects.Chan
+	if fi, ok := value.(*objects.FuncInternal); ok && fi.CallId() == objects.CallIdClose && len(args) == 1 {
+		closingChan, _ = args[0].(*objects.Chan)
+	}
 	retCount, ret, err := value.Call(v.currFrame.Id(), args...)
 	v.stack.DecrementCount(uint(numArgs) + 1)
 	if err != nil {
@@ -360,6 +365,11 @@ func (v *Core) CallObject(value objects.IObject, numArgs int, args ...objects.IO
 		// This is a system error - shutdown
 		v.Shutdown(objects.ComputeCallError(err, value.TypeName()))
 		return
+	}
+	if closingChan != nil && closingChan.Data() != nil {
+		for _, wakeId := range closingChan.Data().DrainWaiters() {
+			v.WakeCore(wakeId)
+		}
 	}
 	switch retCount {
 	case 0:
@@ -399,11 +409,6 @@ func (v *Core) Panic(value objects.IObject) {
 // handlePanic initiates panic unwinding by setting the panic value on the current frame
 // and starting the unwinding process through deferred calls.
 func (v *Core) handlePanic(value objects.IObject) {
-	// Set panic value on current frame
-	v.currFrame.SetPanicValue(value)
-
-	// Start unwinding by calling Return with the panic value
-	// This will trigger the defer chain and unwind frames until recovery or shutdown
 	v.unwindPanic(value)
 }
 
@@ -441,7 +446,7 @@ func (v *Core) handleRecover() {
 			break
 		}
 		v.frames.MovePrevious()
-		v.currFrame = v.frames.Current()
+		v.currFrame = v.frames.Previous()
 	}
 
 	// Restore the original frame position regardless of the search outcome.
@@ -459,30 +464,26 @@ func (v *Core) handleRecover() {
 // unwindPanic unwinds the stack looking for frames that can recover from the panic.
 // It processes deferred calls and moves up the frame stack until recovery or root frame.
 func (v *Core) unwindPanic(value objects.IObject) {
+	v.currFrame.SetPanicValue(value)
+
 	// If current frame has deferred calls, execute them
 	if v.currFrame.HasDeferredCalls() {
 		if deferredCall := v.currFrame.DeferredPop(); deferredCall != nil {
 			// Prepare frame for deferred call
 			deferredFrame := v.prepareForCall(deferredCall, 0)
-			// Save the panic value so deferred call can potentially recover
-			deferredFrame.SaveParentReturnValues([]objects.IObject{value})
+			// Mark as returning to an unwinding parent frame (empty return values on recovery)
+			deferredFrame.SaveParentReturnValues([]objects.IObject{})
 			return
 		}
 	}
 
 	// No more deferred calls in this frame, move to parent
+	v.currFrame.ClearPanicValue()
 	if v.frames.CanMovePrevious() {
 		// Move to previous frame
-		prevFrame := v.frames.Previous()
 		v.frames.MovePrevious()
+		prevFrame := v.frames.Previous()
 		v.currFrame = prevFrame
-
-		// Check if parent frame has a panic value (meaning it's also unwinding)
-		// or continue unwinding
-		if prevFrame.GetPanicValue() != nil {
-			// Parent is also unwinding, continue
-			return
-		}
 
 		// Continue unwinding in parent frame
 		v.unwindPanic(value)
@@ -514,8 +515,14 @@ func (v *Core) Return(returnValues []objects.IObject) {
 		savedReturnValues := v.currFrame.PopParentReturnValues()
 		// A. Finalize the return of the current frame ('defer' frame).
 		v.returnApply(returnValues)
-		// B. Now that we're back in the parent frame, continue its return process.
-		//	This creates recursion: calling 'Return' with parent values.
+		// B. Now that we're back in the parent frame: if the parent was panicking and
+		//    the deferred call did NOT recover, continue unwinding the panic; if it DID
+		//    recover, complete the parent's return cleanly without leaking the panic value.
+		if panicVal := v.currFrame.GetPanicValue(); panicVal != nil {
+			v.currFrame.ClearPanicValue()
+			v.unwindPanic(panicVal)
+			return
+		}
 		v.Return(savedReturnValues)
 	} else {
 		// CASE 3: Standard return. No, pending 'defer' calls, and we're not inside a 'defer' chain.
@@ -611,6 +618,7 @@ func (v *Core) Rewrite(id uint, jit *objects.FuncJit) error {
 // Reset reinitializes the Core's state, including the instruction pointer, stack, and frame data.
 func (v *Core) Reset() {
 	v.ip = resetIp
+	v.ClearWaitChans()
 	v.stack.Reset()
 	v.frames.Reset()
 }
@@ -708,8 +716,30 @@ func (v *Core) BlockCurrentCore() {
 }
 
 // WakeCore resumes a previously blocked core, adding it back to the running queue.
-func (v *Core) WakeCore(id uint) {
+// Returns true if the core was blocked and resumed, or false if it was not blocked.
+func (v *Core) WakeCore(id uint) bool {
 	if v.wakeSignal != nil {
-		v.wakeSignal(id)
+		return v.wakeSignal(id)
 	}
+	return false
+}
+
+// TrackWaitChan records a channel's data structure on which this core is waiting
+// (e.g. during a multi-channel select), so all sibling wait-queue registrations
+// can be scrubbed synchronously as soon as the core is woken.
+func (v *Core) TrackWaitChan(chData *objects.ChanData) {
+	if chData == nil {
+		return
+	}
+	v.waitChans = append(v.waitChans, chData)
+}
+
+// ClearWaitChans removes this core's ID from all tracked channel wait queues and resets the list.
+func (v *Core) ClearWaitChans() {
+	for i, chData := range v.waitChans {
+		chData.RemoveSend(v.id)
+		chData.RemoveRecv(v.id)
+		v.waitChans[i] = nil
+	}
+	v.waitChans = v.waitChans[:0]
 }

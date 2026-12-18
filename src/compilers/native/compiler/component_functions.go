@@ -304,7 +304,7 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 		if !ok {
 			//all unknown func are internal by default
 			if err := c.imports.EmitInternal(node.Pos(), fun.Name); err != nil {
-				return tables.NewCompilerError(c.fileSet, node, "can't emit internal %s: ", fun.Name, err.Error())
+				return tables.NewCompilerError(c.fileSet, node, "can't emit internal %s: %s", fun.Name, err.Error())
 			}
 			if err := emitArgs(node.Args, tmpSymbolMap); err != nil {
 				return err
@@ -326,6 +326,18 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 			return err
 		}
 		return nil
+	case *ast.FuncLit:
+		if _, err := c.handleClosure(fun); err != nil {
+			return err
+		}
+		if err := emitArgs(node.Args, tmpSymbolMap); err != nil {
+			return err
+		}
+		spread := 0
+		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args), spread); err != nil {
+			return err
+		}
+		return nil
 	case *ast.IndexExpr, *ast.IndexListExpr:
 		// Explicit generic instantiation: Max[int](3, 7), Min[T](a, b).
 		// The runtime representation is type-erased, so the base name resolved
@@ -333,7 +345,7 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 		funcSymbol, ok := c.scopes.SymbolResolve(funcName)
 		if !ok {
 			if err := c.imports.EmitInternal(node.Pos(), funcName); err != nil {
-				return tables.NewCompilerError(c.fileSet, node, "can't emit internal %s: ", funcName, err.Error())
+				return tables.NewCompilerError(c.fileSet, node, "can't emit internal %s: %s", funcName, err.Error())
 			}
 			if err := emitArgs(node.Args, tmpSymbolMap); err != nil {
 				return err
@@ -529,7 +541,7 @@ func (c *Functions) GoStmt(node *ast.GoStmt) error {
 		funcSymbol, ok := c.scopes.SymbolResolve(t.Name)
 		if !ok {
 			if err := c.imports.EmitInternal(node.Pos(), t.Name); err != nil {
-				return tables.NewCompilerError(c.fileSet, node, "can't emit internal %s: ", t.Name, err.Error())
+				return tables.NewCompilerError(c.fileSet, node, "can't emit internal %s: %s", t.Name, err.Error())
 			}
 		} else {
 			if err := c.scopes.SymbolEmitGet(node.Pos(), funcSymbol); err != nil {
@@ -554,6 +566,15 @@ func (c *Functions) GoStmt(node *ast.GoStmt) error {
 
 // DeferStmt processes a defer statement by wrapping the deferred call in an anonymous function and emitting a defer opcode.
 func (c *Functions) DeferStmt(node *ast.DeferStmt) error {
+	if lit, ok := node.Call.Fun.(*ast.FuncLit); ok && len(node.Call.Args) == 0 {
+		if _, err := c.handleClosure(lit); err != nil {
+			return err
+		}
+		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpDeferId); err != nil {
+			return err
+		}
+		return nil
+	}
 	fieldList := &ast.FieldList{
 		List: make([]*ast.Field, len(node.Call.Args)),
 	}

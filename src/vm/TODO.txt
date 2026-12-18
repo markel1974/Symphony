@@ -1,0 +1,9 @@
+
+In op_select.go:
+la scansione dei case è deterministica (0..caseCount-1, mentre Go mescola pseudo-randomicamente i case pronti per evitare starvation)
+e quando un select si blocca su più canali (ch1 e ch2) e viene svegliato da ch1,
+il suo CoreId resta appeso nella wait-queue di ch2 (una wakeup spuria futura potrebbe svegliare il core mentre sta facendo altro).
+
+In chan.go: Close() marca closed = true, ma se ci sono già receiver o sender bloccati in recvQueue/sendQueue al momento della close(ch),
+vanno risvegliati tutti (broadcast wake) dalla builtin close, altrimenti restano in coresBlocked.
+(Magari lo fai già nella builtin CallIdClose — se sì, chapeau!)

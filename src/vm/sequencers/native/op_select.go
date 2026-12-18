@@ -3,6 +3,7 @@ package native
 import (
 	"encoding/binary"
 	"fmt"
+	"math/rand/v2"
 
 	"github.com/markel1974/symphony/src/vm/handler"
 	"github.com/markel1974/symphony/src/vm/objects"
@@ -114,8 +115,12 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 			uint(data[off+op.localIdxOff+2])<<16
 	}
 
-	// Parse the cases and find the first ready one.
-	chosen := -1
+	// Parse the cases and collect all ready ones. When multiple cases are
+	// simultaneously ready, choose uniformly at random (mirroring Go's select
+	// fairness to prevent starvation), unless an unbuffered sender has already
+	// committed a rendezvous handoff specifically for this woken core.
+	var ready []int
+	rendezvousIdx := -1
 	defaultIdx := -1
 	for i := 0; i < caseCount; i++ {
 		off := caseOffset(i)
@@ -136,19 +141,30 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 		chData := ch.Data()
 
 		if isSend {
-			// send is ready if the buffer has room or a receiver is waiting.
-			if chData.BufferLen() < chData.Capacity() || chData.RecvQueueLen() > 0 {
-				chosen = i
-				break
+			// send is ready if the buffer has room, a receiver is waiting, or the
+			// channel is closed (so OpChanSend executes and panics per Go semantics).
+			if chData.BufferLen() < chData.Capacity() || chData.RecvQueueLen() > 0 || ch.IsClosed() {
+				ready = append(ready, i)
 			}
 		} else {
+			if chData.BufferLen() > chData.Capacity() && rendezvousIdx < 0 {
+				rendezvousIdx = i
+			}
 			// receive is ready if the buffer has a value, a sender is waiting,
 			// or the channel is closed (which yields the zero value).
 			if chData.BufferLen() > 0 || chData.SendQueueLen() > 0 || ch.IsClosed() {
-				chosen = i
-				break
+				ready = append(ready, i)
 			}
 		}
+	}
+
+	chosen := -1
+	if rendezvousIdx >= 0 {
+		chosen = rendezvousIdx
+	} else if len(ready) == 1 {
+		chosen = ready[0]
+	} else if len(ready) > 1 {
+		chosen = ready[rand.IntN(len(ready))]
 	}
 
 	if chosen >= 0 {
@@ -164,6 +180,9 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 	}
 
 	// Block on all case channels until one becomes ready, then retry.
+	// Track each channel on the core so all sibling wait-queue registrations
+	// are removed synchronously the moment this core is woken.
+	coreId := op.vm.CoreId()
 	for i := 0; i < caseCount; i++ {
 		off := caseOffset(i)
 		isSend := data[off+op.isSendOff] != 0
@@ -178,10 +197,11 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 		}
 		chData := ch.Data()
 		if isSend {
-			chData.AddSend(op.vm.CoreId())
+			chData.AddSend(coreId)
 		} else {
-			chData.AddRecv(op.vm.CoreId())
+			chData.AddRecv(coreId)
 		}
+		op.vm.TrackWaitChan(chData)
 	}
 	op.vm.SetIp(op.vm.GetIpStart())
 	op.vm.BlockCurrentCore()

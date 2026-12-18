@@ -250,6 +250,11 @@ func (v *VM) exec(mainFn *objects.Func, ret bool, args ...interface{}) ([]interf
 	v.coreCreate(0, mainFn, v.gk.FromArrayInterfaces(objects.FrameStatic, args))
 
 	for v.shutdown == false {
+		if len(v.coresRunning) == 0 {
+			v.shutdown = true
+			v.error = NewError(fmt.Errorf("all goroutines are asleep - deadlock"), 0)
+			break
+		}
 		for _, core := range v.coresRunning {
 			v.counterIterations++
 			core.Execute()
@@ -347,7 +352,8 @@ func (v *VM) coreBlock(id uint) {
 }
 
 // coreWake moves a core from the blocked queue to the running queue.
-func (v *VM) coreWake(id uint) {
+// It returns true if the core was blocked and transitioned to running, or false if it was not blocked.
+func (v *VM) coreWake(id uint) bool {
 	core := v.cores[id]
 	blockedIdx := -1
 	for i, c := range v.coresBlocked {
@@ -357,7 +363,7 @@ func (v *VM) coreWake(id uint) {
 		}
 	}
 	if blockedIdx < 0 {
-		return // not in blocked queue
+		return false // not in blocked queue
 	}
 
 	lastIndex := len(v.coresBlocked) - 1
@@ -365,7 +371,10 @@ func (v *VM) coreWake(id uint) {
 	v.coresBlocked[blockedIdx] = lastCore
 	v.coresBlocked = v.coresBlocked[:lastIndex]
 
+	core.ClearWaitChans()
+
 	runningIndex := len(v.coresRunning)
 	v.coresRunning = append(v.coresRunning, core)
 	core.Update(runningIndex)
+	return true
 }

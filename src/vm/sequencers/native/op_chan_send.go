@@ -67,10 +67,15 @@ func (op *OpChanSend) Execute(decoder *handler.Decoder) {
 	// If a receiver is already waiting, hand the value directly to it. This is a rendezvous and
 	// must bypass the capacity check, otherwise an unbuffered channel (capacity 0) would drop the
 	// value and the woken receiver would find an empty buffer and block forever (livelock).
-	if wakeId, wakeOk := data.GetRecv(); wakeOk {
-		data.AddBufferForRecv(val)
-		op.vm.WakeCore(wakeId)
-		return
+	for {
+		wakeId, wakeOk := data.GetRecv()
+		if !wakeOk {
+			break
+		}
+		if op.vm.WakeCore(wakeId) {
+			data.AddBufferForRecv(val)
+			return
+		}
 	}
 
 	// If there's room in the buffer, just append and proceed.

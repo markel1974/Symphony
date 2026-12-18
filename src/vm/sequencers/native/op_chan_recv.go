@@ -58,16 +58,28 @@ func (op *OpChanRecv) Execute(decoder *handler.Decoder) {
 
 	if val != nil {
 		// If a sender was blocked because the buffer was full (or unbuffered), wake them up.
-		if wakeId, wakeOk := data.GetSend(); wakeOk {
-			op.vm.WakeCore(wakeId)
+		for {
+			wakeId, wakeOk := data.GetSend()
+			if !wakeOk {
+				break
+			}
+			if op.vm.WakeCore(wakeId) {
+				break
+			}
 		}
 		op.vm.StackPush(val)
 		return
 	}
 
 	// Buffer is empty.
-	if wakeId, wakeOk := data.GetSend(); wakeOk {
-		op.vm.WakeCore(wakeId)
+	for {
+		wakeId, wakeOk := data.GetSend()
+		if !wakeOk {
+			break
+		}
+		if op.vm.WakeCore(wakeId) {
+			break
+		}
 	}
 
 	// Receiving from a closed channel with an empty buffer yields the zero

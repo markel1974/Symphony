@@ -266,14 +266,14 @@ func (c *ControlFlow) TypeSwitchStmt(node *ast.TypeSwitchStmt) error {
 
 	assignStmt, assignStmtOk := node.Assign.(*ast.AssignStmt)
 	if !assignStmtOk {
-		return tables.NewCompilerError(c.fileSet, node, "unexpected assign statement for type switch %w", node.Assign)
+		return tables.NewCompilerError(c.fileSet, node, "unexpected assign statement for type switch %v", node.Assign)
 	}
 	if len(assignStmt.Rhs) == 0 {
 		return tables.NewCompilerError(c.fileSet, node, "empty right hand side for type switch")
 	}
 	typeAssertExpr, typeAssertExprOk := assignStmt.Rhs[0].(*ast.TypeAssertExpr)
 	if !typeAssertExprOk {
-		return tables.NewCompilerError(c.fileSet, node, "unexpected assign statement for type switch %w", assignStmt.Rhs[0])
+		return tables.NewCompilerError(c.fileSet, node, "unexpected assign statement for type switch %v", assignStmt.Rhs[0])
 	}
 	interfaceExpr := typeAssertExpr.X
 
@@ -427,14 +427,14 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 
 	// Parse all cases to determine structure and resolve channel local indices.
 	type selectCase struct {
-		isSend     bool
-		isDefault  bool
-		localIndex uint32         // local variable slot index holding the channel
-		bodyIp     uint32         // instruction position of case body (patched later)
-		chName     string         // channel identifier name
-		caseVarName string        // variable to bind received value to (recv only)
-		valueNode  ast.Expr       // value expression for send (nil if none)
-		stmt       *ast.CommClause
+		isSend      bool
+		isDefault   bool
+		localIndex  uint32   // local variable slot index holding the channel
+		bodyIp      uint32   // instruction position of case body (patched later)
+		chName      string   // channel identifier name
+		caseVarName string   // variable to bind received value to (recv only)
+		valueNode   ast.Expr // value expression for send (nil if none)
+		stmt        *ast.CommClause
 	}
 
 	var cases []selectCase
@@ -480,12 +480,26 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 		}
 
 		// Try to parse as receive: x := <-chan or <-chan
-		assignStmt, ok := clause.Comm.(*ast.AssignStmt)
-		if !ok || len(assignStmt.Lhs) != 1 || len(assignStmt.Rhs) != 1 {
-			return tables.NewCompilerError(c.fileSet, clause.Comm, "invalid select case: expected send or receive")
-		}
-		unaryRhs, ok := assignStmt.Rhs[0].(*ast.UnaryExpr)
-		if !ok || unaryRhs.Op != token.ARROW {
+		var unaryRhs *ast.UnaryExpr
+		var caseVarName string
+		if exprStmt, isExpr := clause.Comm.(*ast.ExprStmt); isExpr {
+			u, uOk := exprStmt.X.(*ast.UnaryExpr)
+			if !uOk || u.Op != token.ARROW {
+				return tables.NewCompilerError(c.fileSet, clause.Comm, "invalid select case: expected send or receive")
+			}
+			unaryRhs = u
+		} else if assignStmt, isAssign := clause.Comm.(*ast.AssignStmt); isAssign && len(assignStmt.Lhs) == 1 && len(assignStmt.Rhs) == 1 {
+			u, uOk := assignStmt.Rhs[0].(*ast.UnaryExpr)
+			if !uOk || u.Op != token.ARROW {
+				return tables.NewCompilerError(c.fileSet, clause.Comm, "invalid select case: expected send or receive")
+			}
+			caseVarIdent, idOk := assignStmt.Lhs[0].(*ast.Ident)
+			if !idOk {
+				return tables.NewCompilerError(c.fileSet, assignStmt.Lhs[0], "case variable must be an identifier")
+			}
+			unaryRhs = u
+			caseVarName = caseVarIdent.Name
+		} else {
 			return tables.NewCompilerError(c.fileSet, clause.Comm, "invalid select case: expected send or receive")
 		}
 		ident, ok := unaryRhs.X.(*ast.Ident)
@@ -502,17 +516,11 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 		}
 		localIndex := uint32(chSym.Index())
 
-		// Resolve the case variable to bind the received value to
-		caseVarIdent, ok := assignStmt.Lhs[0].(*ast.Ident)
-		if !ok {
-			return tables.NewCompilerError(c.fileSet, assignStmt.Lhs[0], "case variable must be an identifier")
-		}
-
 		cases = append(cases, selectCase{
 			isSend:      false,
 			localIndex:  localIndex,
 			chName:      ident.Name,
-			caseVarName: caseVarIdent.Name,
+			caseVarName: caseVarName,
 			stmt:        clause,
 		})
 	}
@@ -583,13 +591,19 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 			if _, err := c.scopes.SymbolEmit(clause.Comm.Pos(), native.OpChanRecvId); err != nil {
 				return tables.NewCompilerError(c.fileSet, clause, err.Error())
 			}
-			// Bind the received value to the case variable (define if new)
-			caseVarSym, caseVarErr := c.scopes.SymbolResolveOrDefine(cases[i].caseVarName)
-			if caseVarErr != nil {
-				return tables.NewCompilerError(c.fileSet, clause, caseVarErr.Error())
-			}
-			if err := c.scopes.SymbolEmitSetAndPop(clause.Comm.Pos(), caseVarSym); err != nil {
-				return tables.NewCompilerError(c.fileSet, clause, err.Error())
+			// Bind the received value to the case variable, or discard it for bare <-ch / _ = <-ch
+			if cases[i].caseVarName == "" || cases[i].caseVarName == "_" {
+				if _, err := c.scopes.SymbolEmit(clause.Comm.Pos(), native.OpPopId); err != nil {
+					return tables.NewCompilerError(c.fileSet, clause, err.Error())
+				}
+			} else {
+				caseVarSym, caseVarErr := c.scopes.SymbolResolveOrDefine(cases[i].caseVarName)
+				if caseVarErr != nil {
+					return tables.NewCompilerError(c.fileSet, clause, caseVarErr.Error())
+				}
+				if err := c.scopes.SymbolEmitSetAndPop(clause.Comm.Pos(), caseVarSym); err != nil {
+					return tables.NewCompilerError(c.fileSet, clause, err.Error())
+				}
 			}
 			// Compile any additional body statements
 			for _, stmt := range clause.Body {

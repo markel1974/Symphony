@@ -70,12 +70,67 @@ func (data *ChanData) GetRecv() (uint, bool) {
 
 // AddRecv appends the given core ID to the recvQueue, indicating it is waiting to receive from the channel.
 func (data *ChanData) AddRecv(id uint) {
+	for _, existing := range data.recvQueue {
+		if existing == id {
+			return
+		}
+	}
 	data.recvQueue = append(data.recvQueue, id)
 }
 
 // AddSend appends the given core ID to the sendQueue, indicating it is waiting to send to the channel.
 func (data *ChanData) AddSend(id uint) {
+	for _, existing := range data.sendQueue {
+		if existing == id {
+			return
+		}
+	}
 	data.sendQueue = append(data.sendQueue, id)
+}
+
+// AddRecvUnique is handled directly in AddRecv below; RemoveSend removes all occurrences of id from sendQueue.
+func (data *ChanData) RemoveSend(id uint) {
+	if len(data.sendQueue) == 0 {
+		return
+	}
+	n := 0
+	for _, existing := range data.sendQueue {
+		if existing != id {
+			data.sendQueue[n] = existing
+			n++
+		}
+	}
+	data.sendQueue = data.sendQueue[:n]
+}
+
+// RemoveRecv removes all occurrences of id from recvQueue.
+func (data *ChanData) RemoveRecv(id uint) {
+	if len(data.recvQueue) == 0 {
+		return
+	}
+	n := 0
+	for _, existing := range data.recvQueue {
+		if existing != id {
+			data.recvQueue[n] = existing
+			n++
+		}
+	}
+	data.recvQueue = data.recvQueue[:n]
+}
+
+// DrainWaiters removes and returns all core IDs waiting in recvQueue and sendQueue.
+// Used on channel close to broadcast-wake all blocked receivers and senders.
+func (data *ChanData) DrainWaiters() []uint {
+	total := len(data.recvQueue) + len(data.sendQueue)
+	if total == 0 {
+		return nil
+	}
+	waiters := make([]uint, 0, total)
+	waiters = append(waiters, data.recvQueue...)
+	waiters = append(waiters, data.sendQueue...)
+	data.recvQueue = data.recvQueue[:0]
+	data.sendQueue = data.sendQueue[:0]
+	return waiters
 }
 
 // SendQueueLen returns the number of senders waiting on the channel.

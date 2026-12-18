@@ -23,8 +23,8 @@ const (
 // with an empty reference list. It is never asked to resolve anything.
 type stubLoader struct{}
 
-func (stubLoader) AddPackage(pkg bytecode.IPackage) error        { return nil }
-func (stubLoader) AddPackages(pkgs []bytecode.IPackage) error    { return nil }
+func (stubLoader) AddPackage(pkg bytecode.IPackage) error     { return nil }
+func (stubLoader) AddPackages(pkgs []bytecode.IPackage) error { return nil }
 func (stubLoader) Resolve(refs []objects.IObject) ([]objects.IObject, error) {
 	out := make([]objects.IObject, len(refs))
 	copy(out, refs)
@@ -103,7 +103,7 @@ func newTestCore(t *testing.T) *testCore {
 		},
 		func(id uint, callee *objects.Func, args []objects.IObject) {},
 		func(id uint) {},
-		func(id uint) {},
+		func(id uint) bool { return true },
 	)
 	if err := core.Setup(imports, constants, globals, meta, seq); err != nil {
 		t.Fatalf("core.Setup: %v", err)
@@ -301,6 +301,7 @@ func TestOpUnknown(t *testing.T) {
 		t.Fatalf("expected shutdown error from unknown opcode")
 	}
 }
+
 // ---------- arithmetic ----------
 
 func TestOpArithmetic(t *testing.T) {
@@ -346,7 +347,7 @@ func TestOpArithmeticInt(t *testing.T) {
 	}
 	tc.core.Setup(tc.imports, tc.constants, tc.globals, tc.meta, tc.seq)
 
-	body := tc.compile(OpConstantId, 0) // lhs
+	body := tc.compile(OpConstantId, 0)                 // lhs
 	body = append(body, tc.compile(OpConstantId, 1)...) // rhs
 	body = append(body, tc.compile(OpConstantId, 2)...) // dst (top)
 	// operands: op, lhsBP=0, rhsBP=1, dstBP=2

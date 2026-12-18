@@ -15,24 +15,26 @@ Born from a frustration with "black box" emulator designs and opaque backend ser
 Symphony is built upon three distinct but perfectly integrated architectural pillars:
 
 ### 1. The Microkernel OS
-At its core, Symphony is a simulated **microkernel operating system**. It features an asynchronous message router that manages isolated user-space processes. It comes with a built-in SSH server, a VT100 retained-mode window manager, and a virtual filesystem. You can SSH into the running kernel and perform "open-heart surgery" on running processes without stopping the system.
+At its core, Symphony is a simulated **microkernel operating system**. It features an asynchronous message router that manages isolated user-space processes. It comes with a built-in SSH server, a full **VT100 2D Compositor & Window Manager** (giving any running process an independent floating window with Z-indexing, focus routing, and text-cell occlusion culling), and a virtual filesystem. You can SSH into the running kernel and perform "open-heart surgery" on running processes without stopping the system.
 
 ### 2. The Universal VM & Native Compiler
-Symphony includes a **multi-pass compiler** that translates a comprehensive subset of the Go language into a custom intermediate bytecode. This bytecode is executed by a microkernel-style **Virtual Machine**. 
+Symphony includes a **multi-pass compiler** that translates Go source code into a custom, relocatable intermediate bytecode, executed by a microkernel-style **Virtual Machine**. 
 
 **Compiler Specifications:**
-* **Language Support:** Compiles a massive subset of Go, including structs, methods, anonymous functions (closures), `defer`, interfaces, dynamic type assertions, slices, and maps.
-* **Concurrency:** Full parsing for Go-like concurrency with `go func()`, channels (`make(chan)`), and asynchronous `<-` operations.
+* **Language Support:** Compiles idiomatic Go, including structs (with embedding), methods, closures (with shared free-variable capture), pointers, interfaces, dynamic type assertions & type switches, variadic functions, slices, and maps.
+* **Generics:** Full support for Go generics via compile-time type resolution and runtime type erasure—covering generic functions, generic types/structs, and methods on generic types with explicit instantiation.
+* **Concurrency & Control Flow:** Full Go concurrency and exception semantics, including `go` routines, buffered and unbuffered channels (`make(chan)`), `<-` send/receive, `close()` (with broadcast wakeup and zero-value draining), multi-way `select` statements (including bare `<-ch` receives and randomized fairness across ready cases), immediately-invoked closures (`defer func() { ... }()`), and `defer` / `panic()` / `recover()` stack unwinding.
 * **Memory Layout:** Built-in calculation of memory offsets and fixed sizes for interfaces and dynamic types, closely mirroring Go's internal `iface` implementation.
 
 **VM Specifications:**
-* **Cooperative Scheduler:** Implements a lock-free, cooperative scheduler for goroutines and channels. It handles blocking via IP manipulation rather than blocking OS-level threads.
-* **Near Zero Branch (NZB) Pattern:** Instruction dispatch is handled via a function pointer array, entirely eliminating the branch prediction penalties.
-* **Interchangeable ISA:** The VM can seamlessly transition from executing high-level Go scripts to acting as a cycle-accurate Z80 or MOS6510 CPU emulator, simply by swapping the instruction set module.
+* **Cooperative Scheduler & Frame Unwinding:** Implements a lock-free, cooperative multi-core scheduler for goroutines, channel rendezvous, deadlock detection, and pure-dispatch `select` multiplexing (with synchronous sibling wait-queue cleanup on wakeup). Blocking and `panic`/`recover` unwinding are handled entirely via IP and frame manipulation rather than blocking OS-level threads.
+* **Self-Describing Bytecode (`BytecodeMeta`):** Every compiled unit embeds a validated metadata section recording the bytecode format version, the target `SequencerId`, and runtime table layout descriptors (such as `select` dispatch offsets)—eliminating hardcoded magic numbers between compiler and VM.
+* **Near Zero Branch (NZB) Pattern:** Instruction dispatch is handled via a masked function-pointer array and reverse-operand decoders, eliminating monolithic switch statements and branch prediction penalties.
+* **Interchangeable ISA:** The VM validates and instantiates the target sequencer declared in `BytecodeMeta` at load time, allowing the engine to swap instruction sets cleanly—from high-level Go bytecode to low-level CPU execution.
 
 ### 3. Topological Hardware Emulation
 Hardware is not simulated via high-level traps or software hacks. Symphony models hardware topologically—like a software breadboard. Components (like the VIC-II, SID, PLA, and CPU) are isolated "black boxes" that communicate exclusively through standardized `ISocket` interfaces via electrical signals (e.g., pulling the DMA line low to trigger High-Z states on the bus).
-Currently, Symphony implements a full **Commodore 64** and an independent **1541 Floppy Drive** (which runs as a completely separate parallel computer over a simulated IEC serial bus).
+Currently, Symphony implements a full **Commodore 64** (MOS6510), an independent **1541 Floppy Drive** (running as a completely separate parallel computer over a simulated IEC serial bus), and a **Z80 CPU** modeled as a cycle-accurate micro-op chain with full ISA and interrupt support.
 
 ---
 
@@ -84,7 +86,7 @@ graph TD
 
 ## 🚀 Getting Started
 
-Symphony requires **Go 1.21+** to build.
+Symphony requires **Go 1.23+** to build.
 
 ### Building from Source
 Clone the repository and build the binary:
@@ -110,6 +112,11 @@ Run the default Commodore 64 configuration with an OpenGL renderer:
 Run in completely headless mode (perfect for SSH exploration):
 ```bash
 ./symphony -r none -a none -m c64
+```
+
+Run the standalone Native Compiler & VM opcode and end-to-end Go test suite (zero CGO / zero graphics required):
+```bash
+go test ./src/vm/... ./src/compilers/...
 ```
 
 *(Note: SSH credentials and port configuration are managed via the OS configuration files. Check the `src/kernel` documentation for connection details).*

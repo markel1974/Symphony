@@ -86,7 +86,8 @@ type IVMFullAccess interface {
 	Return(returnValues []objects.IObject)
 	Shutdown(err error)
 	BlockCurrentCore()
-	WakeCore(id uint)
+	WakeCore(id uint) bool
+	TrackWaitChan(chData *objects.ChanData)
 
 	// Panic raises a Symphony-level panic with the given value, initiating the
 	// same unwinding process used by the panic() builtin. It allows sequencer

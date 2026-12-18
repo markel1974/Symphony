@@ -311,7 +311,7 @@ func (c *Declarations) BasicLit(node *ast.BasicLit) error {
 	case token.CHAR:
 		unquoted, err := strconv.Unquote(node.Value)
 		if err != nil {
-			return tables.NewCompilerError(c.fileSet, node, "malformed character literal %s: %w", node.Value, err)
+			return tables.NewCompilerError(c.fileSet, node, "malformed character literal %s: %v", node.Value, err)
 		}
 		runes := []rune(unquoted)
 		if len(runes) != 1 {
@@ -321,7 +321,7 @@ func (c *Declarations) BasicLit(node *ast.BasicLit) error {
 	case token.STRING:
 		val, err := strconv.Unquote(node.Value)
 		if err != nil {
-			return tables.NewCompilerError(c.fileSet, node, "malformed string literal %s: %w", node.Value, err)
+			return tables.NewCompilerError(c.fileSet, node, "malformed string literal %s: %v", node.Value, err)
 		}
 		obj = c.gk.NewString(objects.FrameStatic, val)
 	default:
@@ -351,6 +351,7 @@ func (c *Declarations) Ident(node *ast.Ident) error {
 		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpNullId); err != nil {
 			return err
 		}
+		return nil
 	}
 	symbol, ok := c.scopes.SymbolResolve(node.Name)
 	if !ok {
