@@ -31,7 +31,6 @@ type Z80 struct {
 	label       string
 	next        func(cpu *Z80) // micro-op chain: each micro-op sets cpu.next to the next
 	nextName    string         // debug name of the current micro-op (irq service chains)
-	cycleCost   int            // T-states charged for the micro-op about to run
 	cu          *ControlUnit   // micro-op registry / dispatcher
 	a           uint8
 	f           uint8
@@ -124,8 +123,7 @@ func (cpu *Z80) Internal() bool {
 
 // Reset initializes or restores the CPU to a default state.
 func (cpu *Z80) Reset() {
-	// Reset cycle budget and next micro-op pointer.
-	cpu.cycleCost = 0
+	// Reset next micro-op pointer.
 	if cpu.cu != nil {
 		cpu.next = cpu.cu.GetInstOpINI()
 	} else {
@@ -156,7 +154,6 @@ func (cpu *Z80) Reset() {
 	cpu.irqPending = false
 	cpu.eiDelay = false
 	cpu.next = cpu.cu.InstOpINI
-	cpu.cycleCost = 0
 	cpu.bus.Reset()
 }
 

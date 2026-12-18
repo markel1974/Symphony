@@ -15,25 +15,24 @@ one closure (one T-state) per call. Interrupts (`NMI`/`IRQ`) overwrite
 
 ### Current implementation status
 
-**Bulk accounting phase (current):** The emulator uses mechanical `cpu.cycleCost -= N` 
-statements at instruction start/end points instead of true per-T-state micro-op chains. 
-This is a transitional approach that maintains correct total T-state counts for the SST 
-test harness while the full micro-op chain infrastructure is being built out.
-
-**Per-T-state chains (target):** Each instruction will be decomposed into a chain of 
-individual micro-ops (one per T-state), with real work (bus reads/writes, register updates) 
-occurring in the first few micro-ops and idle T-states represented as pass-through operations.
+**Per-T-state chains (complete):** `cpu.cycleCost` has been fully removed. Every
+instruction is a chain of micro-ops (one per T-state). Real work (bus reads/writes,
+register updates, flag updates) occurs in the first micro-op(s); the remaining T-states
+are idle padding supplied by shared chains `T<N>Chain<i>` (see `chains.go`), whose final
+op calls `ReturnToDispatcher`. The SST harness counts `Emulate()` calls as T-states.
 
 ## Structure
 
 - `z80.go` — `Z80` struct (flat fields: `a`, `f`, `aP`, `fP`, `bc`, `de`, `hl`, etc.), `Emulate()`, `NMI()`, `IRQ()`, `Reset()`, register helpers (`GetB`, `GetC`, `GetBC`, `SetB`, etc.), flag helpers (`SetFlagValue`, `GetFlag`, etc.), `atInstructionBoundary` flag.
-- `control_unit.go` — `ControlUnit` struct with mode tables, op-id registry, accessor methods (`GetInstOp*`), instruction dispatch (`ReturnToDispatcher`).
+- `control_unit.go` — `ControlUnit` struct with mode tables, ed table, op-id registry, accessor methods (`GetInstOp*`), instruction dispatch (`ReturnToDispatcher`).
+- `chains.go`, `chains_accessors.go` — Shared idle-padding chains `T<N>Chain<i>` (N=1..30) and their typed accessors.
 - `accessors.go` — Typed closure wrappers for `*ControlUnit` methods.
 - `inst.go` — Main instruction implementations: `InstOpINI` (dispatcher), `InstOpNOP`, `InstOpHalt`, `InstOpCBPrefix`, `InstOpEDPrefix`, `InstOpIXPrefix`, `InstOpFDPrefix`.
-- `alu.go`, `alu_extra.go`, `arith16.go`, `load.go`, `shift.go`, `jump.go`, `block.go`, `edops.go` — Instruction implementations by category.
+- `cb.go`, `cbx.go` — CB-prefixed instruction implementations (256 cases) and indexed (DD/FD/ED-prefix-adjacent) CB.
+- `alu_extra.go`, `arith16.go`, `load.go`, `shift.go`, `jump.go`, `block.go`, `edops.go` — Instruction implementations by category.
+- `instops_split.go`, `instops_stubs.go`, `instops_missing.go` — Remaining instruction implementations.
 - `interrupts.go` — NMI/IRQ request lines (`TriggerNMI`/`TriggerIRQ`/`ClearIRQ`), interrupt sampling (`compute()`), acknowledge sequences, stack operations.
-- `microops.go` — Helper functions: `fetchByte`, `fetchWord`, `indexReg`, `readEffHL`, `writeEffHL`, ALU helpers, flag helpers. Deprecated executors (`execCBDeprecated`, `execEDDeprecated`).
-- `instops_stubs.go`, `instops_missing.go` — Remaining instruction implementations (TODOs).
+- `microops.go` — Helper functions: `fetchByte`, `fetchWord`, `indexReg`, `readEffHL`, `writeEffHL`, ALU helpers, flag helpers.
 
 ## Public API
 

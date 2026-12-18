@@ -37,10 +37,8 @@ func (er *ControlUnit) InstOpBITAcc(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_P, !result) // P set if bit==0 (treated as parity even)
 	cpu.setXY(cpu.a)
 
-	// BIT b,A takes 8 T-states
-	cpu.cycleCost -= (8)
-
-	er.ReturnToDispatcher(cpu)
+	// BIT b,A takes 8 T-states: 1 work op + 7 padding
+	cpu.next = er.GetT7Chain0()
 }
 
 // InstOpBITReg implements BIT b,r: test bit b of register r and set flags.
@@ -80,10 +78,8 @@ func (er *ControlUnit) InstOpBITReg(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_P, !result)
 	cpu.setXY(val)
 
-	// BIT b,r takes 8 T-states
-	cpu.cycleCost -= (8)
-
-	er.ReturnToDispatcher(cpu)
+	// BIT b,r takes 8 T-states: 1 work op + 7 padding
+	cpu.next = er.GetT7Chain0()
 }
 
 // InstOpBITRegMem implements BIT b,(IX+d) or BIT b,(IY+d): test bit b of memory
@@ -110,21 +106,10 @@ func (er *ControlUnit) InstOpBITRegMem(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_P, !result)
 	cpu.setXY(val)
 
-	// First part of BIT b,(IX+d) takes 8 T-states
-	cpu.cycleCost -= (8)
-
-	// Chain to second part which will handle the full timing
-	cpu.next = er.GetInstOpBITRegMem1()
+	// BIT b,(IX+d) takes 20 T-states: 1 work op + 19 padding
+	cpu.next = er.GetT19Chain0()
 }
 
-// InstOpBITRegMem1 is the second part of BIT b,(IX+d) or BIT b,(IY+d).
-// This charges the remaining T-states (12 more, for total of 20).
-func (er *ControlUnit) InstOpBITRegMem1(cpu *Z80) {
-	// Second part of BIT b,(IX+d) takes 12 more T-states (20 total)
-	cpu.cycleCost -= (12)
-
-	er.ReturnToDispatcher(cpu)
-}
 
 // InstOpDI disables interrupts (IFF1 = IFF2 = 0) (4 T-states).
 func (er *ControlUnit) InstOpDI(cpu *Z80) {

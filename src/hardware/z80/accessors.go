@@ -148,10 +148,6 @@ func (er *ControlUnit) GetInstOpRRD() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpRRD(cpu) }
 }
 
-func (er *ControlUnit) GetInstOpBITRegMem1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpBITRegMem1(cpu) }
-}
-
 func (er *ControlUnit) GetInstOpRLDE() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpRLDE(cpu) }
 }
