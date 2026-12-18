@@ -380,4 +380,14 @@ func (er *ControlUnit) CreateModeTable() {
 	// RRD / RLD
 	er.edTable[0x67] = er.GetInstOpRRD()
 	er.edTable[0x6F] = er.GetInstOpRLDE()
+	// ADC HL,rr (BC=0x4A, DE=0x5A, HL=0x6A, SP=0x7A)
+	er.edTable[0x4A] = er.GetInstOpADCHL()
+	er.edTable[0x5A] = er.GetInstOpADCHL()
+	er.edTable[0x6A] = er.GetInstOpADCHL()
+	er.edTable[0x7A] = er.GetInstOpADCHL()
+	// SBC HL,rr (BC=0x42, DE=0x52, HL=0x62, SP=0x72)
+	er.edTable[0x42] = er.GetInstOpSBC16()
+	er.edTable[0x52] = er.GetInstOpSBC16()
+	er.edTable[0x62] = er.GetInstOpSBC16()
+	er.edTable[0x72] = er.GetInstOpSBC16()
 }

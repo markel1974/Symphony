@@ -327,3 +327,11 @@ func (er *ControlUnit) GetInstOpLDHLbc() func(cpu *Z80) {
 func (er *ControlUnit) GetInstOpLDHLde() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpLDHLde(cpu) }
 }
+
+func (er *ControlUnit) GetInstOpADCHL() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpADCHL(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpSBC16() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpSBC16(cpu) }
+}
