@@ -61,6 +61,22 @@ func GetFuncName(expr ast.Expr) (string, bool) {
 			return "", false
 		}
 		return GetMangledName(ident.Name, fun.Sel.Name), true
+	case *ast.IndexExpr:
+		// Explicit generic instantiation: Base[T] or Base[T].Method.
+		// The base name is resolved without the type arguments; the runtime
+		// representation is type-erased so the plain name is the correct symbol.
+		base, ok := GetFuncName(fun.X)
+		if !ok {
+			return "", false
+		}
+		return base, true
+	case *ast.IndexListExpr:
+		// Explicit generic instantiation with multiple type arguments: Base[T, U].
+		base, ok := GetFuncName(fun.X)
+		if !ok {
+			return "", false
+		}
+		return base, true
 	default:
 		return "", false
 	}
@@ -105,6 +121,13 @@ func GetIdent(expr ast.Expr) *ast.Ident {
 		return t
 	case *ast.StarExpr:
 		// Pointer case (*MyType): continue searching on the pointed type
+		return GetIdent(t.X)
+	case *ast.IndexExpr:
+		// Explicit generic instantiation (*Stack[int]): continue searching on
+		// the base type name.
+		return GetIdent(t.X)
+	case *ast.IndexListExpr:
+		// Explicit generic instantiation with multiple args (Stack[K, V]).
 		return GetIdent(t.X)
 	case *ast.SliceExpr:
 		return GetIdent(t.X)
@@ -155,6 +178,21 @@ func GetReceiverType(expr ast.Expr, useObjects bool) (string, error) {
 		z := GetIdent(v.X)
 		if z == nil {
 			return "", fmt.Errorf("unsupported pointer return type: *%T", v.X)
+		}
+		return z.Name, nil
+	case *ast.IndexExpr:
+		// Generic receiver type argument (e.g. *Stack[T]): resolve the base
+		// struct name, dropping the type parameters.
+		z := GetIdent(v.X)
+		if z == nil {
+			return "", fmt.Errorf("unsupported generic receiver type: *%T", v.X)
+		}
+		return z.Name, nil
+	case *ast.IndexListExpr:
+		// Generic receiver with multiple type arguments (e.g. *Pair[K, V]).
+		z := GetIdent(v.X)
+		if z == nil {
+			return "", fmt.Errorf("unsupported generic receiver type: *%T", v.X)
 		}
 		return z.Name, nil
 	case *ast.FuncType:

@@ -197,6 +197,26 @@ func (st *StructTable) BindSymbol(symbol *Symbol, typeName string) {
 	}
 }
 
+// GenericParamCount returns the number of type parameters declared by the
+// named type. It returns 0 if the type is unknown or not generic.
+func (st *StructTable) GenericParamCount(name string) int {
+	sd, ok := st.container[name]
+	if !ok {
+		return 0
+	}
+	return len(sd.TypeParams())
+}
+
+// GenericParams returns the type parameter names declared by the named type.
+// It returns nil if the type is unknown or not generic.
+func (st *StructTable) GenericParams(name string) []string {
+	sd, ok := st.container[name]
+	if !ok {
+		return nil
+	}
+	return sd.TypeParams()
+}
+
 // IsBuiltin returns true if the given name is a struct internal to the compiler.
 func (st *StructTable) IsBuiltin(name string) bool {
 	fd, ok := st.container[name]

@@ -16,6 +16,7 @@ type Struct struct {
 	sType        StructType
 	fields       []IStructField
 	fieldsHelper map[string]IStructField
+	typeParams   []string
 	pointer      bool
 	container    string
 	kind         string
@@ -34,6 +35,18 @@ func NewStruct(name string, sType StructType) *Struct {
 		fieldsHelper: make(map[string]IStructField),
 		fieldNode:    nil,
 	}
+}
+
+// SetTypeParams sets the type parameter names declared on this generic struct.
+func (sd *Struct) SetTypeParams(params []string) {
+	sd.typeParams = params
+}
+
+// TypeParams returns the type parameter names declared on this generic struct.
+func (sd *Struct) TypeParams() []string {
+	out := make([]string, len(sd.typeParams))
+	copy(out, sd.typeParams)
+	return out
 }
 
 // AddField appends a new field with the specified name, base type, kind, and associated AST node to the Struct.

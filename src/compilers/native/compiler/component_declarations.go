@@ -106,6 +106,19 @@ func (c *Declarations) TypeSpec(node *ast.TypeSpec) error {
 	switch t := node.Type.(type) {
 	case *ast.StructType:
 		c.definitionTable.StructAdd(typeName)
+		// Record the generic type parameters on the struct definition so the
+		// type table can resolve type-param references (e.g. items []T) later.
+		if node.TypeParams != nil {
+			tParamNames := make([]string, 0, len(node.TypeParams.List))
+			for _, tp := range node.TypeParams.List {
+				for _, name := range tp.Names {
+					tParamNames = append(tParamNames, name.Name)
+				}
+			}
+			if len(tParamNames) > 0 {
+				c.definitionTable.StructSetTypeParams(typeName, tParamNames)
+			}
+		}
 		if t.Fields != nil {
 			for _, field := range t.Fields.List {
 				// NAME RESOLUTION (Deep Search)
@@ -209,7 +222,7 @@ func (c *Declarations) ValueSpec(node *ast.ValueSpec) error {
 				}
 				structSymbol, ok := c.scopes.SymbolResolve(inferredTypeName)
 				if !ok {
-					return tables.NewCompilerError(c.fileSet, node, fmt.Sprintf("cat't resolve struct: %s", inferredTypeName))
+					return tables.NewCompilerError(c.fileSet, node, fmt.Sprintf("can't resolve struct: %s", inferredTypeName))
 				}
 				if err = c.handleInterfaceAssign(node.Pos(), symbol, structSymbol); err != nil {
 					return tables.NewCompilerError(c.fileSet, node, err.Error())
@@ -252,19 +265,31 @@ func (c *Declarations) ValueSpec(node *ast.ValueSpec) error {
 			}
 		}
 
+		isStructType := false
 		if typeIdent := tables.GetIdent(node.Type); typeIdent != nil {
 			if typeSymbol, ok := c.scopes.SymbolResolve(typeIdent.Name); ok {
 				if typeSymbol.IsInterface() {
 					c.definitionTable.InterfaceAssign(symbol, typeIdent.Name)
 				} else if typeSymbol.IsStruct() {
+					isStructType = true
 					c.definitionTable.TypeAssign(symbol, typeIdent.Name)
 				}
 			}
 		}
 
-		// SymbolEmit zero value for the type. For interfaces, pointers, slices and maps, the zero value is 'nil'
-		if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpNullId); err != nil {
-			return err
+		// SymbolEmit zero value for the type. For interfaces, pointers, slices and maps, the zero value is 'nil'.
+		// For structs, emit a fully-initialized zero struct so that field assignments
+		// (e.g. s.items = ...) work on the receiver inside methods.
+		if isStructType {
+			if typeIdent := tables.GetIdent(node.Type); typeIdent != nil {
+				if err = c.compileZeroStruct(node.Pos(), typeIdent.Name); err != nil {
+					return err
+				}
+			}
+		} else {
+			if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpNullId); err != nil {
+				return err
+			}
 		}
 		if err = c.scopes.SymbolEmitDefineAndPop(node.Pos(), symbol); err != nil {
 			return err
@@ -505,6 +530,47 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 	case *ast.SelectorExpr:
 		if receiverIdent, ok := val.X.(*ast.Ident); ok {
 			c.imports.EmitPackage(node.Pos(), receiverIdent.Name, val.Sel.Name)
+		}
+		return nil
+	case *ast.IndexExpr, *ast.IndexListExpr:
+		// Explicit generic instantiation: Stack[int]{...}, Pair[K, V]{...}.
+		// The runtime representation is type-erased, so the base type name is
+		// used exactly as a plain struct literal would.
+		structName, ok := tables.GetFuncName(node.Type)
+		if !ok {
+			return tables.NewCompilerError(c.fileSet, node, "unsupported generic composite literal type: %T", node.Type)
+		}
+		symbol, err := c.scopes.SymbolResolveOrDefine(structName)
+		if err != nil {
+			return tables.NewCompilerError(c.fileSet, node, fmt.Sprintf("can't resolve struct name %s: %s", structName, err.Error()))
+		}
+		c.definitionTable.TypeAssign(symbol, structName)
+		structFields, err := c.definitionTable.StructFieldsFromLiteral(structName, node.Elts)
+		if err != nil {
+			return err
+		}
+		for _, field := range structFields {
+			keyIdx := c.constants.AddOrGet("", c.gk.NewString(objects.FrameStatic, field.FieldName()))
+			if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpConstantId, keyIdx); err != nil {
+				return err
+			}
+			if fieldNode := field.FieldNode(); fieldNode != nil {
+				if err = c.compile(fieldNode); err != nil {
+					return err
+				}
+			} else {
+				if err = c.emitEmbedded(node.Pos(), field.FieldBase()); err != nil {
+					return err
+				}
+			}
+		}
+		structNameIdx := c.constants.AddOrGet("", c.gk.NewString(objects.FrameStatic, structName))
+		if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpConstantId, structNameIdx); err != nil {
+			return tables.NewCompilerError(c.fileSet, node, err.Error())
+		}
+		structLen := len(structFields) * 2
+		if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpCreateStructId, structLen); err != nil {
+			return err
 		}
 		return nil
 	default:

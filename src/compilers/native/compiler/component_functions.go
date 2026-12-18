@@ -326,10 +326,50 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 			return err
 		}
 		return nil
+	case *ast.IndexExpr, *ast.IndexListExpr:
+		// Explicit generic instantiation: Max[int](3, 7), Min[T](a, b).
+		// The runtime representation is type-erased, so the base name resolved
+		// by GetFuncName (already computed above) is the correct symbol.
+		funcSymbol, ok := c.scopes.SymbolResolve(funcName)
+		if !ok {
+			if err := c.imports.EmitInternal(node.Pos(), funcName); err != nil {
+				return tables.NewCompilerError(c.fileSet, node, "can't emit internal %s: ", funcName, err.Error())
+			}
+			if err := emitArgs(node.Args, tmpSymbolMap); err != nil {
+				return err
+			}
+			spread := 0
+			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args), spread); err != nil {
+				return err
+			}
+			return nil
+		}
+		if err := c.scopes.SymbolEmitGet(node.Pos(), funcSymbol); err != nil {
+			return err
+		}
+		if err := emitArgs(node.Args, tmpSymbolMap); err != nil {
+			return err
+		}
+		spread := 0
+		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args), spread); err != nil {
+			return err
+		}
+		return nil
 	case *ast.SelectorExpr:
 		receiverIdent, ok := fun.X.(*ast.Ident)
 		if !ok {
-			return tables.NewCompilerError(c.fileSet, node, "unsupported receiver for selector expression: %T", fun.X)
+			// Explicit generic instantiation on a generic type: Stack[int].Push(v).
+			// The receiver type name is resolved through the IndexExpr/IndexListExpr
+			// wrapper; the runtime representation is type-erased so the plain
+			// struct name is the correct symbol for method resolution.
+			if base, isIndex := fun.X.(*ast.IndexExpr); isIndex {
+				receiverIdent = tables.GetIdent(base.X)
+			} else if base, isIndexList := fun.X.(*ast.IndexListExpr); isIndexList {
+				receiverIdent = tables.GetIdent(base.X)
+			}
+			if receiverIdent == nil {
+				return tables.NewCompilerError(c.fileSet, node, "unsupported receiver for selector expression: %T", fun.X)
+			}
 		}
 		// Package function (e.g., fmt.Println)
 		if c.imports.HasPackage(receiverIdent.Name) {

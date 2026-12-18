@@ -65,6 +65,8 @@ func New(gk objects.IGateKeeper, loader bytecode.ILoader, opcodes opcodes.IOpcod
 	components = append(components, others)
 	typeCompatibility := NewTypeCompatibility(definitionTable, functionTable)
 	components = append(components, typeCompatibility)
+	genericInstantiation := newGenericInstantiator(gk, constants, scopes, definitionTable, functionTable)
+	components = append(components, genericInstantiation)
 
 	c := &Compiler{
 		gk:                gk,

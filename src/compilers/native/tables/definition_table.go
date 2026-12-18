@@ -85,6 +85,14 @@ func (f *DefinitionTable) StructAdd(name string) {
 	f.structTable.AddStruct(name)
 }
 
+// StructSetTypeParams records the type parameter names on a generic struct
+// definition in the struct table.
+func (f *DefinitionTable) StructSetTypeParams(name string, params []string) {
+	if sd, ok := f.structTable.Get(name); ok {
+		sd.SetTypeParams(params)
+	}
+}
+
 // StructAddField adds a new field to a struct definition in the struct table using the provided field details and base type.
 func (f *DefinitionTable) StructAddField(name string, fieldName string, baseStruct string, node ast.Node, nodeType ast.Expr) {
 	// Surface Check
@@ -148,6 +156,23 @@ func (f *DefinitionTable) StructImplements(structName string, interfaceName stri
 // InterfaceAdd adds a new interface with the specified name and AST node to the interface table. Returns an error if it fails.
 func (f *DefinitionTable) InterfaceAdd(name string, node *ast.InterfaceType) error {
 	return f.interfaceTable.Add(name, node)
+}
+
+// StructGet retrieves the struct definition by name from the struct table and indicates its existence.
+func (f *DefinitionTable) StructGet(name string) (*Struct, bool) {
+	return f.structTable.Get(name)
+}
+
+// GenericParamCount returns the number of type parameters declared by the
+// named type when it is a generic type declaration; 0 otherwise.
+func (f *DefinitionTable) GenericParamCount(name string) int {
+	return f.structTable.GenericParamCount(name)
+}
+
+// GenericParams returns the type parameter names declared by the named type
+// when it is a generic type declaration; nil otherwise.
+func (f *DefinitionTable) GenericParams(name string) []string {
+	return f.structTable.GenericParams(name)
 }
 
 // InterfaceGet retrieves the interface definition by name from the interface table and indicates its existence.
