@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/handler"
 	"github.com/markel1974/symphony/src/vm/objects"
 	"github.com/markel1974/symphony/src/vm/opcodes"
@@ -21,7 +22,7 @@ func init() {
 //
 // It carries a single operand: the index (into the constant pool) of a
 // *objects.SelectTable describing the cases. The table layout is defined by
-// the objects.SelectTable* constants (header + one fixed-size entry per case).
+// the contracts.Select* constants (header + one fixed-size entry per case).
 type OpSelect struct {
 	opcode *opcodes.Opcode
 	vm     handler.IVMFullAccess
@@ -64,19 +65,19 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 		op.vm.Shutdown(fmt.Errorf("select table constant lookup failed: %v", err))
 		return
 	}
-	table, ok := tableObj.(*objects.SelectTable)
-	if !ok {
+	table, tOk := tableObj.(*objects.SelectTable)
+	if !tOk {
 		op.vm.Shutdown(fmt.Errorf("select table constant is not a SelectTable"))
 		return
 	}
 
 	data := table.AsBytes()
-	if len(data) < objects.SelectTableHeaderLen {
+	if len(data) < contracts.SelectTableHeaderLen {
 		op.vm.Shutdown(fmt.Errorf("malformed select table: too short"))
 		return
 	}
-	caseCount := int(binary.LittleEndian.Uint32(data[0:objects.SelectTableHeaderLen]))
-	if len(data) < objects.SelectTableLen(caseCount) {
+	caseCount := int(binary.LittleEndian.Uint32(data[0:contracts.SelectTableHeaderLen]))
+	if len(data) < contracts.SelectTableLen(caseCount) {
 		op.vm.Shutdown(fmt.Errorf("malformed select table: truncated"))
 		return
 	}
@@ -85,22 +86,22 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 	chosen := -1
 	defaultIdx := -1
 	for i := 0; i < caseCount; i++ {
-		off := objects.SelectTableHeaderLen + i*objects.SelectTableCaseLen
-		isSend := data[off+objects.SelectCaseIsSendOffset] != 0
-		isDefault := data[off+objects.SelectCaseIsDefaultOffset] != 0
+		off := contracts.SelectTableHeaderLen + i*contracts.SelectTableCaseLen
+		isSend := data[off+contracts.SelectCaseIsSendOffset] != 0
+		isDefault := data[off+contracts.SelectCaseIsDefaultOffset] != 0
 		if isDefault {
 			defaultIdx = i
 			continue
 		}
 
-		localIdx := uint(data[off+objects.SelectCaseLocalIdxOffset]) |
-			uint(data[off+objects.SelectCaseLocalIdxOffset+1])<<8 |
-			uint(data[off+objects.SelectCaseLocalIdxOffset+2])<<16
+		localIdx := uint(data[off+contracts.SelectCaseLocalIdxOffset]) |
+			uint(data[off+contracts.SelectCaseLocalIdxOffset+1])<<8 |
+			uint(data[off+contracts.SelectCaseLocalIdxOffset+2])<<16
 
 		// Resolve the channel from the frame's local slot.
 		chObj := op.vm.StackPeekBP(localIdx)
-		ch, ok := chObj.(*objects.Chan)
-		if !ok || ch == nil {
+		ch, chOk := chObj.(*objects.Chan)
+		if !chOk || ch == nil {
 			// Not a valid channel; treat as not ready.
 			continue
 		}
@@ -124,34 +125,34 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 
 	if chosen >= 0 {
 		// Jump to the chosen case body. The bodyIp was stored in the loop above.
-		off := objects.SelectTableHeaderLen + chosen*objects.SelectTableCaseLen
-		bodyIp := binary.LittleEndian.Uint32(data[off+objects.SelectCaseBodyIpOffset : off+objects.SelectCaseBodyIpOffset+4])
+		off := contracts.SelectTableHeaderLen + chosen*contracts.SelectTableCaseLen
+		bodyIp := binary.LittleEndian.Uint32(data[off+contracts.SelectCaseBodyIpOffset : off+contracts.SelectCaseBodyIpOffset+4])
 		op.vm.SetIp(uint(bodyIp))
 		return
 	}
 
 	// No case is ready. If a default exists, select it.
 	if defaultIdx >= 0 {
-		off := objects.SelectTableHeaderLen + defaultIdx*objects.SelectTableCaseLen
-		bodyIp := binary.LittleEndian.Uint32(data[off+objects.SelectCaseBodyIpOffset : off+objects.SelectCaseBodyIpOffset+4])
+		off := contracts.SelectTableHeaderLen + defaultIdx*contracts.SelectTableCaseLen
+		bodyIp := binary.LittleEndian.Uint32(data[off+contracts.SelectCaseBodyIpOffset : off+contracts.SelectCaseBodyIpOffset+4])
 		op.vm.SetIp(uint(bodyIp))
 		return
 	}
 
 	// Block on all case channels until one becomes ready, then retry.
 	for i := 0; i < caseCount; i++ {
-		off := objects.SelectTableHeaderLen + i*objects.SelectTableCaseLen
-		isSend := data[off+objects.SelectCaseIsSendOffset] != 0
-		isDefault := data[off+objects.SelectCaseIsDefaultOffset] != 0
+		off := contracts.SelectTableHeaderLen + i*contracts.SelectTableCaseLen
+		isSend := data[off+contracts.SelectCaseIsSendOffset] != 0
+		isDefault := data[off+contracts.SelectCaseIsDefaultOffset] != 0
 		if isDefault {
 			continue
 		}
-		localIdx := uint(data[off+objects.SelectCaseLocalIdxOffset]) |
-			uint(data[off+objects.SelectCaseLocalIdxOffset+1])<<8 |
-			uint(data[off+objects.SelectCaseLocalIdxOffset+2])<<16
+		localIdx := uint(data[off+contracts.SelectCaseLocalIdxOffset]) |
+			uint(data[off+contracts.SelectCaseLocalIdxOffset+1])<<8 |
+			uint(data[off+contracts.SelectCaseLocalIdxOffset+2])<<16
 		chObj := op.vm.StackPeekBP(localIdx)
-		ch, ok := chObj.(*objects.Chan)
-		if !ok || ch == nil {
+		ch, chOk := chObj.(*objects.Chan)
+		if !chOk || ch == nil {
 			continue
 		}
 		chData := ch.Data()

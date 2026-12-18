@@ -6,6 +6,7 @@ import (
 	"go/token"
 
 	"github.com/markel1974/symphony/src/compilers/native/tables"
+	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/objects"
 	"github.com/markel1974/symphony/src/vm/sequencers/native"
 )
@@ -608,9 +609,9 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 	}
 
 	// Build the select table bytes with correct bodyIp values.
-	// The layout is defined by the objects.SelectTable* constants shared
+	// The layout is defined by the contracts.Select* constants shared
 	// with the OpSelect executor.
-	tableData := make([]byte, objects.SelectTableLen(len(cases)))
+	tableData := make([]byte, contracts.SelectTableLen(len(cases)))
 
 	// Write case count (little-endian uint32) into the header.
 	tableData[0] = byte(len(cases) & 0xFF)
@@ -620,22 +621,22 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 
 	// Write each case entry.
 	for i, cse := range cases {
-		offset := objects.SelectTableHeaderLen + i*objects.SelectTableCaseLen
+		offset := contracts.SelectTableHeaderLen + i*contracts.SelectTableCaseLen
 		if cse.isSend {
-			tableData[offset+objects.SelectCaseIsSendOffset] = 1
+			tableData[offset+contracts.SelectCaseIsSendOffset] = 1
 		}
 		if cse.isDefault {
-			tableData[offset+objects.SelectCaseIsDefaultOffset] = 1
+			tableData[offset+contracts.SelectCaseIsDefaultOffset] = 1
 		}
 		// localIndex (3 bytes LE)
-		tableData[offset+objects.SelectCaseLocalIdxOffset] = byte(cse.localIndex & 0xFF)
-		tableData[offset+objects.SelectCaseLocalIdxOffset+1] = byte((cse.localIndex >> 8) & 0xFF)
-		tableData[offset+objects.SelectCaseLocalIdxOffset+2] = byte((cse.localIndex >> 16) & 0xFF)
+		tableData[offset+contracts.SelectCaseLocalIdxOffset] = byte(cse.localIndex & 0xFF)
+		tableData[offset+contracts.SelectCaseLocalIdxOffset+1] = byte((cse.localIndex >> 8) & 0xFF)
+		tableData[offset+contracts.SelectCaseLocalIdxOffset+2] = byte((cse.localIndex >> 16) & 0xFF)
 		// bodyIp (4 bytes LE)
-		tableData[offset+objects.SelectCaseBodyIpOffset] = byte(cse.bodyIp & 0xFF)
-		tableData[offset+objects.SelectCaseBodyIpOffset+1] = byte((cse.bodyIp >> 8) & 0xFF)
-		tableData[offset+objects.SelectCaseBodyIpOffset+2] = byte((cse.bodyIp >> 16) & 0xFF)
-		tableData[offset+objects.SelectCaseBodyIpOffset+3] = byte((cse.bodyIp >> 24) & 0xFF)
+		tableData[offset+contracts.SelectCaseBodyIpOffset] = byte(cse.bodyIp & 0xFF)
+		tableData[offset+contracts.SelectCaseBodyIpOffset+1] = byte((cse.bodyIp >> 8) & 0xFF)
+		tableData[offset+contracts.SelectCaseBodyIpOffset+2] = byte((cse.bodyIp >> 16) & 0xFF)
+		tableData[offset+contracts.SelectCaseBodyIpOffset+3] = byte((cse.bodyIp >> 24) & 0xFF)
 	}
 
 	// Create SelectTable object and add to constants.
