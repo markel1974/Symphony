@@ -8,8 +8,16 @@ package z80
 //   000 NZ, 001 Z, 010 NC, 011 C, 100 PO, 101 PE, 110 P, 111 M.
 //
 // The condition is derived from the opcode byte (stored in cpu.opReg at INI).
-// Each micro-op performs exactly one bus operation and charges its T-states
-// via charge() (negative accumulation), then chains to the next micro-op.
+// Each instruction is a single work micro-op that performs all of its bus
+// accesses and state changes, then chains to the reusable T<N>Chain0()
+// padding chain so the total T-state count matches the documented timing:
+//
+//	JP nn       10    JR nn       12    JR cc taken 12 / not 8
+//	JP cc       10    JP HL        6    CALL nn    17
+//	CALL cc     17/10             RET        10    RET cc 11/6
+//	RETN/RETI   14    RST n       11
+//
+// (All totals include the 1 T-state INI fetch/dispatch micro-op.)
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -24,284 +32,151 @@ func (er *ControlUnit) condBits(cpu *Z80) uint8 {
 // Returns true if the branch should be taken.
 func (er *ControlUnit) condTest(cpu *Z80, cc uint8) bool {
 	switch cc {
-	case 0: // NZ
+	case 0:
 		return !cpu.FlagIsSet(FLAG_Z)
-	case 1: // Z
+	case 1:
 		return cpu.FlagIsSet(FLAG_Z)
-	case 2: // NC
+	case 2:
 		return !cpu.FlagIsSet(FLAG_C)
-	case 3: // C
+	case 3:
 		return cpu.FlagIsSet(FLAG_C)
-	case 4: // PO
+	case 4:
 		return !cpu.FlagIsSet(FLAG_P)
-	case 5: // PE
+	case 5:
 		return cpu.FlagIsSet(FLAG_P)
-	case 6: // P (plus / sign positive)
+	case 6:
 		return !cpu.FlagIsSet(FLAG_S)
-	case 7: // M (minus / sign negative)
+	case 7:
 		return cpu.FlagIsSet(FLAG_S)
 	}
 	return false
 }
 
-// ---------------------------------------------------------------------------
-// Jump instructions
-// ---------------------------------------------------------------------------
-
-// InstOpJMP is the first micro-op for unconditional jump (C3): fetch low byte.
-//
-//go:nosplit
-func (er *ControlUnit) InstOpJMP(cpu *Z80) {
-	lo := cpu.bus.Read(cpu.pc)
-	cpu.pc++
-	cpu.addrReg = uint16(lo)
-	cpu.cycleCost -=(3)
-	cpu.next = er.InstOpJMP1
+// fetchNN reads the 16-bit operand that follows the opcode (low byte first,
+// high byte second) and advances PC past it.
+func (er *ControlUnit) fetchNN(cpu *Z80) uint16 {
+	low := uint16(cpu.fetchByte())
+	high := uint16(cpu.fetchByte())
+	return high<<8 | low
 }
 
-// InstOpJMP1 is the second micro-op for unconditional jump: fetch high byte,
-// then set PC.
-//
-//go:nosplit
-func (er *ControlUnit) InstOpJMP1(cpu *Z80) {
-	hi := cpu.bus.Read(cpu.pc)
-	cpu.pc++
-	cpu.addrReg = uint16(hi)<<8 | uint16(cpu.addrReg&0xff)
-	cpu.cycleCost -=(2)
-	cpu.pc = cpu.addrReg
-	cpu.next = er.InstOpINI
+// ---------------------------------------------------------------------------
+// Jump micro-ops
+// ---------------------------------------------------------------------------
+
+// InstOpJP implements JP nn (opcode 0xC3).
+// INI(1) + JP(1) + 8 padding = 10.
+func (er *ControlUnit) InstOpJP(cpu *Z80) {
+	cpu.pc = er.fetchNN(cpu)
+	cpu.next = er.GetT8Chain0()
 }
 
-// InstOpJR is the micro-op for relative jump (18): fetch displacement and add.
-//
-//go:nosplit
+// InstOpJR implements JR nn (opcode 0x18).
+// INI(1) + JR(1) + 10 padding = 12.
 func (er *ControlUnit) InstOpJR(cpu *Z80) {
-	disp := int8(cpu.bus.Read(cpu.pc))
-	cpu.pc++
-	cpu.cycleCost -=(5)
-	cpu.pc = uint16(int32(cpu.pc) + int32(disp))
-	cpu.next = er.InstOpINI
+	offset := int8(cpu.fetchByte())
+	cpu.pc = uint16(int32(cpu.pc) + int32(offset))
+	cpu.next = er.GetT10Chain0()
 }
 
-// InstOpJRcc is the first micro-op for conditional relative jump.
-// Condition false: skip displacement (3 T-states).
-// Condition true: fetch displacement (4 T-states).
-//
-//go:nosplit
+// InstOpJRcc implements JR cc, nn (opcodes 0x20, 0x28, 0x30, 0x38).
+// Taken:  INI(1) + JRcc(1) + 10 padding = 12.
+// Not taken: INI(1) + JRcc(1) + 6 padding = 8.
 func (er *ControlUnit) InstOpJRcc(cpu *Z80) {
-	if !er.condTest(cpu, er.condBits(cpu)) {
+	if er.condTest(cpu, er.condBits(cpu)) {
+		offset := int8(cpu.fetchByte())
+		cpu.pc = uint16(int32(cpu.pc) + int32(offset))
+		cpu.next = er.GetT10Chain0()
+	} else {
 		cpu.pc++
-		cpu.cycleCost -=(3)
-		cpu.next = er.InstOpINI
-		return
+		cpu.next = er.GetT6Chain0()
 	}
-	cpu.next = er.InstOpJRccFetch
 }
 
-// InstOpJRccFetch fetches the displacement for JRcc and applies it.
-//
-//go:nosplit
-func (er *ControlUnit) InstOpJRccFetch(cpu *Z80) {
-	disp := int8(cpu.bus.Read(cpu.pc))
-	cpu.pc++
-	cpu.cycleCost -=(4)
-	cpu.pc = uint16(int32(cpu.pc) + int32(disp))
-	cpu.next = er.InstOpINI
-}
-
-// InstOpJPcc is the first micro-op for conditional jump.
-// Condition false: skip address bytes (3 T-states).
-// Condition true: fetch low byte (3 T-states) then chain to fetch high byte.
-//
-//go:nosplit
+// InstOpJPcc implements JP cc, nn (opcodes 0xC2, 0xCA, 0xD2, 0xDA, 0xE2, 0xEA, 0xF2, 0xFA).
+// Both taken and not-taken cost 10 T-states.
 func (er *ControlUnit) InstOpJPcc(cpu *Z80) {
-	if !er.condTest(cpu, er.condBits(cpu)) {
-		cpu.pc += 2
-		cpu.cycleCost -=(3)
-		cpu.next = er.InstOpINI
-		return
+	if er.condTest(cpu, er.condBits(cpu)) {
+		cpu.pc = er.fetchNN(cpu)
+	} else {
+		er.fetchNN(cpu) // still consumes both operand bytes
 	}
-	lo := cpu.bus.Read(cpu.pc)
-	cpu.pc++
-	cpu.addrReg = uint16(lo)
-	cpu.cycleCost -=(3)
-	cpu.next = er.InstOpJPccFetch
+	cpu.next = er.GetT8Chain0()
 }
 
-// InstOpJPccFetch fetches the high byte of the address for JPcc and jumps.
-//
-//go:nosplit
-func (er *ControlUnit) InstOpJPccFetch(cpu *Z80) {
-	hi := cpu.bus.Read(cpu.pc)
-	cpu.pc++
-	cpu.addrReg = uint16(hi)<<8 | uint16(cpu.addrReg&0xff)
-	cpu.cycleCost -=(2)
-	cpu.pc = cpu.addrReg
-	cpu.next = er.InstOpINI
-}
-
-// InstOpJPHL is the micro-op for JP (HL) (E9): set PC from HL.
-//
-//go:nosplit
+// InstOpJPHL implements JP HL (opcode 0xE9).
+// INI(1) + JPHL(1) + 4 padding = 6.
 func (er *ControlUnit) InstOpJPHL(cpu *Z80) {
-	cpu.pc = cpu.GetWordReg(REG_HL)
-	cpu.cycleCost -=(1)
-	cpu.next = er.InstOpINI
+	cpu.pc = cpu.hl
+	cpu.next = er.GetT4Chain0()
 }
 
 // ---------------------------------------------------------------------------
-// Call instructions
+// Call micro-ops
 // ---------------------------------------------------------------------------
 
-// InstOpCALL is the first micro-op for unconditional call (CD): fetch low byte.
-//
-//go:nosplit
+// InstOpCALL implements CALL nn (opcode 0xCD).
+// INI(1) + CALL(1) + 14 padding = 17.
 func (er *ControlUnit) InstOpCALL(cpu *Z80) {
-	lo := cpu.bus.Read(cpu.pc)
-	cpu.pc++
-	cpu.addrReg = uint16(lo)
-	cpu.cycleCost -=(3)
-	cpu.next = er.InstOpCALL1
+	target := er.fetchNN(cpu)
+	cpu.execCall(target)
+	cpu.next = er.GetT14Chain0()
 }
 
-// InstOpCALL1 is the second micro-op for unconditional call: fetch high byte,
-// push return address, set PC.
-//
-//go:nosplit
-func (er *ControlUnit) InstOpCALL1(cpu *Z80) {
-	hi := cpu.bus.Read(cpu.pc)
-	cpu.pc++
-	cpu.addrReg = uint16(hi)<<8 | uint16(cpu.addrReg&0xff)
-	cpu.cycleCost -=(2)
-	// Push return address (PC now points past the 3-byte instruction).
-	cpu.pushWord(cpu.pc)
-	cpu.cycleCost -=(3)
-	cpu.pc = cpu.addrReg
-	cpu.next = er.InstOpINI
-}
-
-// InstOpCALLcc is the first micro-op for conditional call.
-// Condition false: skip address bytes (3 T-states).
-// Condition true: fetch low byte (3 T-states) then chain.
-//
-//go:nosplit
+// InstOpCALLcc implements CALL cc, nn (opcodes 0xC4, 0xCC, 0xD4, 0xDC, 0xE4, 0xEC, 0xF4, 0xFC).
+// Taken:  INI(1) + CALLcc(1) + 14 padding = 17.
+// Not taken: INI(1) + CALLcc(1) + 8 padding = 10.
 func (er *ControlUnit) InstOpCALLcc(cpu *Z80) {
-	if !er.condTest(cpu, er.condBits(cpu)) {
-		cpu.pc += 2
-		cpu.cycleCost -=(3)
-		cpu.next = er.InstOpINI
-		return
+	if er.condTest(cpu, er.condBits(cpu)) {
+		target := er.fetchNN(cpu)
+		cpu.execCall(target)
+		cpu.next = er.GetT14Chain0()
+	} else {
+		er.fetchNN(cpu) // still consumes both operand bytes
+		cpu.next = er.GetT8Chain0()
 	}
-	lo := cpu.bus.Read(cpu.pc)
-	cpu.pc++
-	cpu.addrReg = uint16(lo)
-	cpu.cycleCost -=(3)
-	cpu.next = er.InstOpCALLccFetch
-}
-
-// InstOpCALLccFetch fetches the high byte, pushes return address, and jumps.
-//
-//go:nosplit
-func (er *ControlUnit) InstOpCALLccFetch(cpu *Z80) {
-	hi := cpu.bus.Read(cpu.pc)
-	cpu.pc++
-	cpu.addrReg = uint16(hi)<<8 | uint16(cpu.addrReg&0xff)
-	cpu.cycleCost -=(2)
-	cpu.pushWord(cpu.pc)
-	cpu.cycleCost -=(3)
-	cpu.pc = cpu.addrReg
-	cpu.next = er.InstOpINI
 }
 
 // ---------------------------------------------------------------------------
-// Return instructions
+// Return micro-ops
 // ---------------------------------------------------------------------------
 
-// InstOpRET is the first micro-op for unconditional return (C9): pop PC.
-//
-//go:nosplit
+// InstOpRET implements RET (opcode 0xC9).
+// INI(1) + RET(1) + 8 padding = 10.
 func (er *ControlUnit) InstOpRET(cpu *Z80) {
-	cpu.pc = cpu.popWord()
-	cpu.cycleCost -=(3)
-	cpu.next = er.InstOpINI
+	cpu.execRet()
+	cpu.next = er.GetT8Chain0()
 }
 
-// InstOpRETcc is the micro-op for conditional return.
-// Condition false: 2 T-states. Condition true: pop PC (3 T-states).
-//
-//go:nosplit
+// InstOpRETcc implements RET cc (opcodes 0xC0, 0xC8, 0xD0, 0xD8, 0xE0, 0xE8, 0xF0, 0xF8).
+// Taken:  INI(1) + RETcc(1) + 9 padding = 11.
+// Not taken: INI(1) + RETcc(1) + 4 padding = 6.
 func (er *ControlUnit) InstOpRETcc(cpu *Z80) {
-	if !er.condTest(cpu, er.condBits(cpu)) {
-		cpu.cycleCost -=(2)
-		cpu.next = er.InstOpINI
-		return
+	if er.condTest(cpu, er.condBits(cpu)) {
+		cpu.execRet()
+		cpu.next = er.GetT9Chain0()
+	} else {
+		cpu.next = er.GetT4Chain0()
 	}
-	cpu.pc = cpu.popWord()
-	cpu.cycleCost -=(3)
-	cpu.next = er.InstOpINI
 }
 
-// InstOpRETN is the micro-op for return from NMI (ED 4D): pop PC, charge 4.
-//
-//go:nosplit
+// InstOpRETN implements RETN (opcode 0xED 0x45).
+// INI(1) + RETN(1) + 12 padding = 14.
 func (er *ControlUnit) InstOpRETN(cpu *Z80) {
-	cpu.pc = cpu.popWord()
-	cpu.cycleCost -=(4)
-	cpu.next = er.InstOpINI
+	cpu.execRETN()
+	cpu.next = er.GetT12Chain0()
 }
 
-// InstOpRETN1 is a placeholder second micro-op for RETN (unused in chain).
-//
-//go:nosplit
-func (er *ControlUnit) InstOpRETN1(cpu *Z80) {
-	cpu.next = er.InstOpINI
+// InstOpRETI implements RETI (opcode 0xED 0x4D).
+// INI(1) + RETI(1) + 12 padding = 14.
+func (er *ControlUnit) InstOpRETI(cpu *Z80) {
+	cpu.execRETI()
+	cpu.next = er.GetT12Chain0()
 }
 
-// InstOpRETRN is an alias for RETN (ED 45).
-//
-//go:nosplit
-func (er *ControlUnit) InstOpRETRN(cpu *Z80) {
-	cpu.pc = cpu.popWord()
-	cpu.cycleCost -=(4)
-	cpu.next = er.InstOpINI
-}
-
-// InstOpRETRN1 is a placeholder second micro-op for RETRN.
-//
-//go:nosplit
-func (er *ControlUnit) InstOpRETRN1(cpu *Z80) {
-	cpu.next = er.InstOpINI
-}
-
-// InstOpRETRNcc is the micro-op for conditional RETN (ED 5D/55/4D/45 variants).
-//
-//go:nosplit
-func (er *ControlUnit) InstOpRETRNcc(cpu *Z80) {
-	cpu.pc = cpu.popWord()
-	cpu.cycleCost -=(4)
-	cpu.next = er.InstOpINI
-}
-
-// ---------------------------------------------------------------------------
-// Restart instructions
-// ---------------------------------------------------------------------------
-
-// InstOpRST is the micro-op for restart (C7, CF, D7, DF, E7, EF, F7, FF):
-// push return address, set PC to the restart vector.
-// The restart address is encoded in bits 3-5 of the opcode (addr = op & 0x38).
-//
-//go:nosplit
+// InstOpRST implements RST n (opcodes 0xC7, 0xCF, 0xD7, 0xDF, 0xE7, 0xEF, 0xF7, 0xFF).
+// INI(1) + RST(1) + 9 padding = 11.
 func (er *ControlUnit) InstOpRST(cpu *Z80) {
-	cpu.pushWord(cpu.pc)
-	cpu.cycleCost -=(3)
-	cpu.pc = uint16(cpu.opReg & 0x38)
-	cpu.cycleCost -=(2)
-	cpu.next = er.InstOpINI
-}
-
-// InstOpRST1 is a placeholder second micro-op for RST (unused in chain).
-//
-//go:nosplit
-func (er *ControlUnit) InstOpRST1(cpu *Z80) {
-	cpu.next = er.InstOpINI
+	cpu.execRST(cpu.opReg & 0x38)
+	cpu.next = er.GetT9Chain0()
 }

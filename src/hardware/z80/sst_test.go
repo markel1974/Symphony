@@ -205,27 +205,32 @@ func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
 // In the micro-op model, each Emulate() call executes one micro-op (one machine
 // cycle). We run the dispatcher first, then run micro-ops until the instruction
 // completes (detected by the atInstructionBoundary flag).
-func runOneInstruction(cpu *Z80, bus *sstBus) {
+func runOneInstruction(t *testing.T, cpu *Z80, bus *sstBus) {
 	// Clear the boundary flag and run the dispatcher
 	cpu.atInstructionBoundary = false
-	
+
 	// Count machine cycles as we execute micro-ops
 	cycles := 0
+	traceEnabled := os.Getenv("SST_TRACE") != ""
 	for {
 		cpu.Emulate()
 		cycles++
-		
+
+		if traceEnabled {
+			t.Logf("  T%d: PC=0x%04X, A=0x%02X, B=0x%02X", cycles, cpu.pc, cpu.a, cpu.GetB())
+		}
+
 		// Stop when we reach an instruction boundary
 		if cpu.atInstructionBoundary {
 			break
 		}
-		
+
 		// Safety limit
 		if cycles > 100 {
 			break
 		}
 	}
-	
+
 	bus.cycles = cycles
 }
 
@@ -265,7 +270,7 @@ func runSSTCase(t *testing.T, c sstCase) {
 		expected = append(expected, expAccess{cycle: cycIdx, addr: addr, write: s[1] == 'w'})
 	}
 
-	runOneInstruction(cpu, bus)
+	runOneInstruction(t, cpu, bus)
 
 	gotT := bus.cycles
 	wantT := len(c.Cycles)

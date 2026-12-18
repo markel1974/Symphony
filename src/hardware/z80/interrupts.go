@@ -126,7 +126,7 @@ func (cpu *Z80) serviceIRQ() {
 //
 //go:nosplit
 func (er *ControlUnit) InstOpNMI(cpu *Z80) {
-	cpu.cycleCost -=(11) // push + fetch vector
+	cpu.cycleCost -= (11) // push + fetch vector
 	cpu.pushStack(cpu.pc)
 	cpu.pc = 0x0066
 	cpu.r = (cpu.r + 1) & 0x7f
@@ -139,7 +139,7 @@ func (er *ControlUnit) InstOpNMI(cpu *Z80) {
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ0(cpu *Z80) {
-	cpu.cycleCost -=(11) // push + ack
+	cpu.cycleCost -= (11) // push + ack
 	cpu.pushStack(cpu.pc)
 	cpu.pc = uint16(cpu.acknowledge()) // set PC to the opcode from bus
 	cpu.r = (cpu.r + 1) & 0x7f
@@ -150,7 +150,7 @@ func (er *ControlUnit) InstOpIRQ0(cpu *Z80) {
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ1(cpu *Z80) {
-	cpu.cycleCost -=(11) // push + fetch vector
+	cpu.cycleCost -= (11) // push + fetch vector
 	cpu.pushStack(cpu.pc)
 	cpu.pc = 0x0038
 	cpu.r = (cpu.r + 1) & 0x7f
@@ -163,7 +163,7 @@ func (er *ControlUnit) InstOpIRQ1(cpu *Z80) {
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ2(cpu *Z80) {
-	cpu.cycleCost -=(11) // push + ack
+	cpu.cycleCost -= (11) // push + ack
 	cpu.pushStack(cpu.pc)
 	low := cpu.acknowledge()
 	vec := uint16(cpu.i)<<8 | uint16(low)

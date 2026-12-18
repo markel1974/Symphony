@@ -2,18 +2,14 @@ package z80
 
 // Thin *ControlUnit micro-op bodies for op names the accessors contract
 // requires but that had no definition. Each body performs exactly one step of
-// its instruction's machine-cycle chain, charges the verified T-states, and
-// wires the next micro-op.
-
+// its instruction's machine-cycle chain and wires the next micro-op.
 
 // ---- INC / DEC (r) ----
 
-// InstOpINC performs the register increment: INC r.
+// InstOpINC performs the register increment: INC r (4 reg-reg, 11 with (HL)).
 func (er *ControlUnit) InstOpINC(cpu *Z80) {
 	r := cpu.opReg
 	// opReg encoding: 0=B, 1=C, 2=D, 3=E, 4=H, 5=L, 6=(HL), 7=A
-	// GetByteReg expects: 0=B, 1=C, 2=D, 3=E, 4=H, 5=L, 6=A
-	// So we need to remap: opReg 0-5 map directly, opReg 6 is (HL) memory, opReg 7=A maps to REG_A=6
 	var val uint8
 	if r == 6 {
 		val = cpu.readEffHL()
@@ -22,9 +18,9 @@ func (er *ControlUnit) InstOpINC(cpu *Z80) {
 	} else {
 		val = cpu.GetByteReg(r)
 	}
-	
+
 	result := cpu.incDecFlags(val, true)
-	
+
 	if r == 6 {
 		cpu.writeEffHL(result)
 	} else if r == 7 {
@@ -32,12 +28,15 @@ func (er *ControlUnit) InstOpINC(cpu *Z80) {
 	} else {
 		cpu.SetByteReg(r, result)
 	}
-	
-	cpu.cycleCost -=(4)
-	er.ReturnToDispatcher(cpu)
+
+	if r == 6 {
+		cpu.next = er.GetT9Chain0() // 11 total
+	} else {
+		cpu.next = er.GetT2Chain0() // 4 total
+	}
 }
 
-// InstOpDEC performs the register decrement: DEC r.
+// InstOpDEC performs the register decrement: DEC r (4 reg-reg, 11 with (HL)).
 func (er *ControlUnit) InstOpDEC(cpu *Z80) {
 	r := cpu.opReg
 	// opReg encoding: 0=B, 1=C, 2=D, 3=E, 4=H, 5=L, 6=(HL), 7=A
@@ -49,9 +48,9 @@ func (er *ControlUnit) InstOpDEC(cpu *Z80) {
 	} else {
 		val = cpu.GetByteReg(r)
 	}
-	
+
 	result := cpu.incDecFlags(val, false)
-	
+
 	if r == 6 {
 		cpu.writeEffHL(result)
 	} else if r == 7 {
@@ -59,19 +58,21 @@ func (er *ControlUnit) InstOpDEC(cpu *Z80) {
 	} else {
 		cpu.SetByteReg(r, result)
 	}
-	
-	cpu.cycleCost -=(4)
-	er.ReturnToDispatcher(cpu)
+
+	if r == 6 {
+		cpu.next = er.GetT9Chain0() // 11 total
+	} else {
+		cpu.next = er.GetT2Chain0() // 4 total
+	}
 }
 
 // ---- INC / DEC 16-bit ----
 
 // ---- PUSH / POP ----
 
-// InstOpPUSH pushes a 16-bit register onto the stack.
+// InstOpPUSH pushes a 16-bit register onto the stack (11 T-states).
 func (er *ControlUnit) InstOpPUSH(cpu *Z80) {
 	// opReg encoding for PUSH: 0=BC, 1=DE, 2=HL, 3=AF
-	// We need to extract the 16-bit value based on the opcode
 	var val uint16
 	switch cpu.opReg & 0x03 {
 	case 0:
@@ -84,11 +85,10 @@ func (er *ControlUnit) InstOpPUSH(cpu *Z80) {
 		val = uint16(cpu.GetA())<<8 | uint16(cpu.GetF())
 	}
 	cpu.pushWord(val)
-	cpu.cycleCost -=(11)
-	er.ReturnToDispatcher(cpu)
+	cpu.next = er.GetT9Chain0() // 11 total
 }
 
-// InstOpPOP pops a 16-bit register from the stack.
+// InstOpPOP pops a 16-bit register from the stack (10 T-states).
 func (er *ControlUnit) InstOpPOP(cpu *Z80) {
 	// opReg encoding for POP: 0=BC, 1=DE, 2=HL, 3=AF
 	val := cpu.popWord()
@@ -103,36 +103,32 @@ func (er *ControlUnit) InstOpPOP(cpu *Z80) {
 		cpu.SetA(uint8(val >> 8))
 		cpu.SetF(uint8(val))
 	}
-	cpu.cycleCost -=(10)
-	er.ReturnToDispatcher(cpu)
+	cpu.next = er.GetT8Chain0() // 10 total
 }
 
 // ---- EX family ----
 
-// InstOpEX exchanges DE and HL.
+// InstOpEX exchanges DE and HL (4 T-states).
 func (er *ControlUnit) InstOpEX(cpu *Z80) {
 	cpu.de, cpu.hl = cpu.hl, cpu.de
-	cpu.cycleCost -=(4)
-	er.ReturnToDispatcher(cpu)
+	cpu.next = er.GetT2Chain0() // 4 total
 }
 
-// InstOpEX1 exchanges the CPU registers with the alternate set: EXX.
+// InstOpEX1 exchanges the CPU registers with the alternate set: EXX (4 T-states).
 func (er *ControlUnit) InstOpEX1(cpu *Z80) {
 	cpu.a, cpu.aP = cpu.aP, cpu.a
 	cpu.f, cpu.fP = cpu.fP, cpu.f
 	cpu.bc, cpu.bcP = cpu.bcP, cpu.bc
 	cpu.de, cpu.deP = cpu.deP, cpu.de
 	cpu.hl, cpu.hlP = cpu.hlP, cpu.hl
-	cpu.cycleCost -=(4)
-	er.ReturnToDispatcher(cpu)
+	cpu.next = er.GetT2Chain0() // 4 total
 }
 
-// InstOpEXAF exchanges AF with the alternate AF.
+// InstOpEXAF exchanges AF with the alternate AF (4 T-states).
 func (er *ControlUnit) InstOpEXAF(cpu *Z80) {
 	cpu.a, cpu.aP = cpu.aP, cpu.a
 	cpu.f, cpu.fP = cpu.fP, cpu.f
-	cpu.cycleCost -=(4)
-	er.ReturnToDispatcher(cpu)
+	cpu.next = er.GetT2Chain0() // 4 total
 }
 
 // InstOpEXAF1 is an alias of EXAF.
@@ -190,60 +186,32 @@ func (er *ControlUnit) InstOpOTDR1(cpu *Z80) {
 
 // ---- ED misc ----
 
-// InstOpRLD1 is the first half of the RLD chain.
-func (er *ControlUnit) InstOpRLD1(cpu *Z80) {
-	cpu.execRLD()
-	cpu.cycleCost -=(18)
-	er.ReturnToDispatcher(cpu)
-}
-
-// InstOpRLD2 is the second half of the RLD chain.
-func (er *ControlUnit) InstOpRLD2(cpu *Z80) {
-	cpu.execRLD()
-	cpu.cycleCost -=(18)
-	er.ReturnToDispatcher(cpu)
-}
-
-// InstOpRRD1 is the first half of the RRD chain.
-func (er *ControlUnit) InstOpRRD1(cpu *Z80) {
-	cpu.execRRD()
-	cpu.cycleCost -=(18)
-	er.ReturnToDispatcher(cpu)
-}
-
-// InstOpRRD2 is the second half of the RRD chain.
-func (er *ControlUnit) InstOpRRD2(cpu *Z80) {
-	cpu.execRRD()
-	cpu.cycleCost -=(18)
-	er.ReturnToDispatcher(cpu)
-}
-
 // ---- Interrupt mode ops ----
 
 // ---- Flag ops ----
 
 // ---- Misc ----
 
-// InstOpDJNZ decrements B and jumps if non-zero: DJNZ e.
+// InstOpDJNZ decrements B and jumps if non-zero: DJNZ e (13 taken, 8 not taken).
 func (er *ControlUnit) InstOpDJNZ(cpu *Z80) {
 	// DJNZ uses the displacement byte as operand
 	operand := uint16(int8(cpu.dispByte()))
-	cpu.execDJNZ(operand)
-	er.ReturnToDispatcher(cpu)
-}
-
-// InstOpJP performs JP nn.
-func (er *ControlUnit) InstOpJP(cpu *Z80) {
-	// JP nn: load PC from next 2 bytes
-	cpu.pc = uint16(cpu.opByte())<<8 | uint16(cpu.fetchByte())
-	cpu.cycleCost -=(10)
-	er.ReturnToDispatcher(cpu)
+	taken := cpu.execDJNZ(operand)
+	if taken {
+		cpu.next = er.GetT11Chain0() // 13 total
+	} else {
+		cpu.next = er.GetT6Chain0() // 8 total
+	}
 }
 
 // InstOpJRNC is JR NC,e (jump if no carry).
 func (er *ControlUnit) InstOpJRNC(cpu *Z80) {
 	// JR uses displacement from dispByte; condition code 3 = NC
 	operand := uint16(int8(cpu.dispByte()))
-	cpu.execJRCond(3, operand)
-	er.ReturnToDispatcher(cpu)
+	taken := cpu.execJRCond(3, operand)
+	if taken {
+		cpu.next = er.GetT10Chain0() // 12 total
+	} else {
+		cpu.next = er.GetT6Chain0() // 8 total
+	}
 }

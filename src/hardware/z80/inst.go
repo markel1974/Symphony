@@ -52,13 +52,19 @@ func (er *ControlUnit) InstOpNOP2(cpu *Z80) {
 // ---------------------------------------------------------------------------
 
 // InstOpCBPrefix handles the CB prefix.
-func (er *ControlUnit) InstOpCBPrefix(cpu *Z80) {
-	cpu.execCBDeprecated()
-	er.ReturnToDispatcher(cpu)
-}
+// Implementation is in cb.go.
 
-// InstOpEDPrefix handles the ED prefix.
+// InstOpEDPrefix handles the ED prefix: fetch the ED opcode and dispatch
+// through the ED table. Opcodes with dedicated micro-op chains run with
+// correct T-state timing; the rest fall back to the bulk execEDDeprecated
+// helper (2 T-states total).
 func (er *ControlUnit) InstOpEDPrefix(cpu *Z80) {
+	op := cpu.fetchByte()
+	cpu.opReg = op
+	if fn := er.edTable[op]; fn != nil {
+		cpu.next = fn
+		return
+	}
 	cpu.execEDDeprecated()
 	er.ReturnToDispatcher(cpu)
 }
@@ -67,11 +73,16 @@ func (er *ControlUnit) InstOpEDPrefix(cpu *Z80) {
 // Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xDD
-	
+
 	// Fetch the indexed opcode without incrementing R
 	op := cpu.fetchByteNoR()
 	cpu.opReg = op
-	
+
+	if op == 0xCB {
+		// DD CB: indexed CB instruction — dedicated chain.
+		cpu.next = er.GetInstOpIndexedCBPrefix()
+		return
+	}
 	if er.modeTable[op] != nil {
 		cpu.next = er.modeTable[op]
 	} else {
@@ -84,11 +95,16 @@ func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
 // Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpFDPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xFD
-	
+
 	// Fetch the indexed opcode without incrementing R
 	op := cpu.fetchByteNoR()
 	cpu.opReg = op
-	
+
+	if op == 0xCB {
+		// FD CB: indexed CB instruction — dedicated chain.
+		cpu.next = er.GetInstOpIndexedCBPrefix()
+		return
+	}
 	if er.modeTable[op] != nil {
 		cpu.next = er.modeTable[op]
 	} else {
