@@ -176,11 +176,12 @@ const (
 
 // InstructionTemplate defines the metadata and execution behavior used to decode and run an instruction.
 type InstructionTemplate struct {
-	kind         InstructionType    //!< Type of the instruction.
+	iType        InstructionType    //!< Type of the instruction.
 	operand1     int16              //!< Type of the first operand, if any.
 	operand2     int16              //!< Type of the second operand, if any.
 	extra        int16              //!< Type of third operand or tStates when a branch is taken, if applicable.
 	tStates      uint8              //!< Base number of clock ticks the instruction takes.
+	rIncrement   uint               //!< Amount by which the r register is incremented.
 	operandTypes uint8              //!< Operand layout in memory for the instruction.
 	format       []uint8            //!< Format specifier string for disassembly.
 	handler      func(*Instruction) //!< Handler function for this instruction.

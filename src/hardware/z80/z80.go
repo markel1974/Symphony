@@ -22,39 +22,50 @@ const (
 	REG_BCP = 12
 	REG_DEP = 13
 	REG_HLP = 14
+	REG_SP  = 15
 )
 
 // Z80 emulates the Zilog Z80 8-bit CPU.
 type Z80 struct {
 	*component.BaseComponent
-	reflect          *Z80Reflect
-	label            string
-	next             func(cpu *Z80)
-	a                uint8
-	f                uint8
-	bc               uint16
-	de               uint16
-	hl               uint16
-	bcP              uint16
-	deP              uint16
-	hlP              uint16
-	sp               uint16
-	pc               uint16
-	i                uint8
-	r                uint8
-	iff1             bool
-	iff2             bool
-	im               uint8
-	halted           bool
-	nmiPending       bool
-	nmiActive        bool
-	irqPending       bool
-	eiDelay          bool
-	inst             *Instruction
-	instructionTable    [256]*InstructionTemplate
-	instructionTableCB  [256]*InstructionTemplate
-	instructionTableED  [256]*InstructionTemplate
-	bus                 *Bus
+	reflect            *Z80Reflect
+	label              string
+	next               func(cpu *Z80)
+	a                  uint8
+	f                  uint8
+	bc                 uint16
+	de                 uint16
+	hl                 uint16
+	afP                uint16 //!< Shadow AF pair (A<<8|F, low F bits masked to 0xf8).
+	bcP                uint16
+	deP                uint16
+	hlP                uint16
+	sp                 uint16
+	pc                 uint16
+	i                  uint8
+	r                  uint8
+	iff1               bool
+	iff2               bool
+	im                 uint8
+	halted             bool
+	nmiActive          bool   //!< NMI line asserted (level state of the request).
+	nmiPending         bool   //!< NMI request waiting to be serviced.
+	nmiAckPending      bool   //!< NMI acknowledge sequence in progress.
+	irqActive          bool   //!< IRQ line asserted (level state of the request).
+	irqPending         bool   //!< IRQ request waiting to be serviced.
+	irqAckPending      bool   //!< IRQ acknowledge sequence in progress.
+	irqBreaker         bool   //!< Suppresses IRQ re-entry while the line stays asserted.
+	eiDelay            bool   //!< EI deferred-enable flop armed.
+	tStates            uint64 //!< Accumulated T-state counter, used for interrupt request timing.
+	firstNMITStates    uint64 //!< T-state at which the current pending NMI was first requested.
+	firstIrqTStates    uint64 //!< T-state at which the current pending IRQ was first requested.
+	instructionCount   uint64 //!< Number of instructions executed.
+	verbose            bool   //!< Trace output.
+	inst               *Instruction
+	instructionTable   [256]*InstructionTemplate
+	instructionTableCB [256]*InstructionTemplate
+	instructionTableED [256]*InstructionTemplate
+	bus                *Bus
 }
 
 // NewZ80 initializes and returns a new Z80 CPU instance with the provided id.
@@ -77,7 +88,6 @@ func (cpu *Z80) Setup() error {
 		return err
 	}
 	cpu.buildInstructionTable()
-	cpu.fillInstructionTable()
 	cpu.Reset()
 	return nil
 }
@@ -109,6 +119,7 @@ func (cpu *Z80) Reset() {
 	cpu.bc = 0
 	cpu.de = 0
 	cpu.hl = 0
+	cpu.afP = 0
 	cpu.bcP = 0
 	cpu.deP = 0
 	cpu.hlP = 0
@@ -122,8 +133,13 @@ func (cpu *Z80) Reset() {
 	cpu.halted = false
 	cpu.nmiPending = false
 	cpu.nmiActive = false
+	cpu.nmiAckPending = false
 	cpu.irqPending = false
+	cpu.irqActive = false
+	cpu.irqAckPending = false
+	cpu.irqBreaker = false
 	cpu.eiDelay = false
+	cpu.instructionCount = 0
 	cpu.inst.iTemplate = nil
 	cpu.inst.immediate = 0
 	cpu.bus.Reset()
@@ -137,6 +153,18 @@ func (cpu *Z80) WriteMem(addr uint16, value uint8, cpuRef *Z80) {
 // ReadMem reads a byte from memory through the CPU bus.
 func (cpu *Z80) ReadMem(addr uint16, isInstruction bool, cpuRef *Z80) byte {
 	return cpu.bus.Read(addr)
+}
+
+// ReadInterruptAcknowledge returns the byte placed on the data bus during an
+// interrupt acknowledge cycle. Hardware places an opcode (IM0) or the low
+// byte of the vector (IM2) on the bus through the interrupt acknowledge
+// mechanism, not as a plain memory read at the current PC; the Bus exposes a
+// dedicated hook for it.
+func (cpu *Z80) ReadInterruptAcknowledge() byte {
+	if cpu.bus.InterruptAcknowledge != nil {
+		return cpu.bus.InterruptAcknowledge(cpu.pc)
+	}
+	return cpu.bus.Read(cpu.pc)
 }
 
 // GetA returns the accumulator register.
@@ -252,6 +280,24 @@ func (cpu *Z80) IncrementSP() {
 // DecrementSP decrements the stack pointer by 1.
 func (cpu *Z80) DecrementSP() {
 	cpu.sp--
+}
+
+// Push writes a 16-bit value onto the stack (high byte first), as the
+// interrupt acknowledge sequences do.
+func (cpu *Z80) Push(value uint16) {
+	cpu.DecrementSP()
+	cpu.WriteMem(cpu.GetSP(), uint8(value>>8), cpu)
+	cpu.DecrementSP()
+	cpu.WriteMem(cpu.GetSP(), uint8(value&0xff), cpu)
+}
+
+// Pop reads a 16-bit value from the stack (high byte first).
+func (cpu *Z80) Pop() uint16 {
+	low := uint16(cpu.ReadMem(cpu.GetSP(), false, cpu))
+	cpu.IncrementSP()
+	high := uint16(cpu.ReadMem(cpu.GetSP(), false, cpu)) << 8
+	cpu.IncrementSP()
+	return high | low
 }
 
 // GetPC returns the program counter.
@@ -370,6 +416,8 @@ func (cpu *Z80) GetWordReg(reg uint8) uint16 {
 		return cpu.deP
 	case REG_HLP:
 		return cpu.hlP
+	case REG_SP:
+		return cpu.sp
 	default:
 		return 0
 	}
@@ -390,16 +438,23 @@ func (cpu *Z80) SetWordReg(reg uint8, value uint16) {
 		cpu.deP = value
 	case REG_HLP:
 		cpu.hlP = value
+	case REG_SP:
+		cpu.sp = value
 	}
 }
 
 // Emulate executes one instruction cycle.
 func (cpu *Z80) Emulate() {
-	// EI deferred enable takes effect after the previous instruction.
+	// EI deferred enable takes effect after the previous instruction: the
+	// flop runs before interrupt sampling so that an interrupt requested
+	// while EI was in flight is still gated by the old iff1 for one more
+	// instruction, exactly like hardware.
 	cpu.eiDelayFlop()
 
-	// Service pending interrupts before the normal fetch: NMI has top
-	// priority, then IRQ when iff1 is set.
+	// Sample the interrupt lines at the instruction boundary, exactly like
+	// the fetch phase of the 6510 model: NMI has top priority (edge
+	// triggered, ignores iff1/iff2), then IRQ when iff1 is set (level
+	// triggered). When an interrupt is taken the normal fetch is skipped.
 	if cpu.serviceInterrupts() {
 		return
 	}
@@ -419,7 +474,29 @@ func (cpu *Z80) fetchInstruction() *Instruction {
 	opcode := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	cpu.r = (cpu.r + 1) & 0x7f
+	return cpu.fetchInstructionWithOpcode(opcode)
+}
 
+// fetchInstructionAt decodes the instruction at the given address without
+// advancing the PC. It is used by the IM0 interrupt acknowledge, which must
+// execute the opcode placed on the data bus without disturbing the normal
+// fetch sequence.
+func (cpu *Z80) fetchInstructionAt(addr uint16) *Instruction {
+	opcode := cpu.bus.Read(addr)
+	return cpu.fetchInstructionWithOpcode(opcode)
+}
+
+// fetchInstructionFromOpcode decodes an instruction whose opcode is already
+// known (e.g. placed on the data bus during an interrupt acknowledge) into
+// the reusable cpu.inst record. The caller is responsible for the PC.
+func (cpu *Z80) fetchInstructionFromOpcode(opcode byte) *Instruction {
+	return cpu.fetchInstructionWithOpcode(opcode)
+}
+
+// fetchInstructionWithOpcode decodes the given main-table opcode (resolving
+// CB/ED prefixes and fetching immediates) into the reusable cpu.inst record.
+// The caller is responsible for any PC advancement and R refresh.
+func (cpu *Z80) fetchInstructionWithOpcode(opcode byte) *Instruction {
 	inst := cpu.inst
 	template := cpu.instructionTable[opcode]
 	// Resolve CB/ED prefixes: the handler for the prefixed opcode is the
@@ -454,6 +531,17 @@ func (cpu *Z80) fetchInstruction() *Instruction {
 		}
 	}
 
+	// Expose the signed displacement operand separately so handlers can use
+	// inst.offset directly. TYPE_OFFSET and TYPE_DISP both carry a single
+	// signed 8-bit displacement; TYPE_OFFSET_IMM_N carries a displacement in
+	// the low byte and an immediate in the high byte.
+	switch inst.iTemplate.iType {
+	case TYPE_OFFSET, TYPE_DISP:
+		inst.offset = int(int8(inst.immediate))
+	case TYPE_OFFSET_IMM_N:
+		inst.offset = int(int8(inst.immediate & 0xff))
+	}
+
 	return inst
 }
 
@@ -462,10 +550,20 @@ func (cpu *Z80) executeInstruction(inst *Instruction) {
 	if inst == nil || inst.iTemplate == nil {
 		// Undefined opcode: treated as a NOP, matching common emulator
 		// behaviour; the CPU keeps running.
+		cpu.tStates += 4
 		return
 	}
 
 	if inst.iTemplate.handler != nil {
 		inst.iTemplate.handler(inst)
 	}
+
+	// Accumulate the T-state cost of the instruction just executed. The
+	// counter feeds the interrupt request-distance checks; branch handlers
+	// add their penalty via additionalTStates.
+	cost := uint64(inst.iTemplate.tStates)
+	if cost == 0 {
+		cost = 4 // Default M1 fetch cost when the template has no cost.
+	}
+	cpu.tStates += cost + uint64(inst.additionalTStates)
 }

@@ -1,0 +1,6 @@
+
+
+- Gestione rigorosa delle transizioni e degli stati di stall.
+- Verifica sistematica delle sequenze temporali con trace e test di conformità.
+- Attenzione alla complessità delle catene quando si aggiungono istruzioni non documentate e casi particolari.
+- Separazione chiara tra logica della CPU e arbitraggio del bus.

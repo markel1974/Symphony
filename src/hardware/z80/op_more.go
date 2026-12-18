@@ -3,18 +3,10 @@ package z80
 // This file contains handlers for jumps, calls, returns, ALU operations on
 // registers/immediates, and miscellaneous instructions.
 
-// instJP_JR unconditionally loads the 16-bit immediate into the PC.
-func (cpu *Z80) instJP_JR(_ *Instruction) {
-	cpu.SetPC(cpu.readWordAtPC())
-}
-
-// readWordAtPC reads a little-endian 16-bit value from the current PC and
-// advances it by two.
-func (cpu *Z80) readWordAtPC() uint16 {
-	lo := cpu.ReadMem(cpu.GetPC(), false, cpu)
-	hi := cpu.ReadMem(cpu.GetPC()+1, false, cpu)
-	cpu.SetPC(cpu.GetPC() + 2)
-	return uint16(lo) | uint16(hi)<<8
+// instJP_JR unconditionally loads the 16-bit immediate into the PC. The
+// target was already fetched into inst.immediate by fetchInstruction.
+func (cpu *Z80) instJP_JR(inst *Instruction) {
+	cpu.SetPC(uint16(inst.immediate))
 }
 
 // instJP_C_MNN jumps to the immediate when the condition holds.
@@ -68,11 +60,11 @@ func (cpu *Z80) conditionHolds(cond uint8) bool {
 	return false
 }
 
-// instCALL_MNN calls the 16-bit immediate, pushing the return address.
-func (cpu *Z80) instCALL_MNN(_ *Instruction) {
-	target := cpu.readWordAtPC()
+// instCALL_MNN calls the 16-bit immediate, pushing the return address. The
+// target was already fetched into inst.immediate by fetchInstruction.
+func (cpu *Z80) instCALL_MNN(inst *Instruction) {
 	cpu.instPush(cpu.GetPC())
-	cpu.SetPC(target)
+	cpu.SetPC(uint16(inst.immediate))
 }
 
 // instCALL_C_MNN calls the immediate when the condition holds.
@@ -97,30 +89,35 @@ func (cpu *Z80) instRET_C(inst *Instruction) {
 
 // instPush writes a 16-bit value to the stack, decrementing the SP.
 func (cpu *Z80) instPush(v uint16) {
-	cpu.instPUSH_RR(&Instruction{iTemplate: &InstructionTemplate{operand1: int16(REG_BCP)}})
+	cpu.DecrementSP()
+	cpu.WriteMem(cpu.GetSP(), uint8(v>>8), cpu)
+	cpu.DecrementSP()
+	cpu.WriteMem(cpu.GetSP(), uint8(v&0xff), cpu)
 }
 
 // instPop reads a 16-bit value from the stack, incrementing the SP.
 func (cpu *Z80) instPop() uint16 {
-	inst := &Instruction{iTemplate: &InstructionTemplate{operand1: int16(REG_BCP)}}
-	cpu.instPOP_RR(inst)
-	return cpu.GetWordReg(uint8(inst.iTemplate.operand1))
+	lo := cpu.ReadMem(cpu.GetSP(), false, cpu)
+	cpu.IncrementSP()
+	hi := cpu.ReadMem(cpu.GetSP(), false, cpu)
+	cpu.IncrementSP()
+	return uint16(lo) | uint16(hi)<<8
 }
 
 // instADD_R_N adds an 8-bit immediate to a register.
 func (cpu *Z80) instADD_R_N(inst *Instruction) {
 	idx := uint8(inst.iTemplate.operand1)
 	op1 := cpu.GetByteReg(idx)
-	op2 := inst.immediate
+	op2 := uint8(inst.immediate)
 	result := op1 + op2
 	cpu.SetByteReg(idx, result)
-	cpu.computeAddFlags(op1, op2, 0, false)
+	cpu.computeAddFlags(op1, op2, 0, true)
 }
 
 // instSUB_N subtracts an 8-bit immediate from the accumulator.
 func (cpu *Z80) instSUB_N(inst *Instruction) {
 	op1 := cpu.GetA()
-	op2 := inst.immediate
+	op2 := uint8(inst.immediate)
 	result := op1 - op2
 	cpu.SetA(result)
 	cpu.computeSubFlags(op1, op2)
@@ -130,7 +127,7 @@ func (cpu *Z80) instSUB_N(inst *Instruction) {
 func (cpu *Z80) instSBC_R_N(inst *Instruction) {
 	idx := uint8(inst.iTemplate.operand1)
 	op1 := cpu.GetByteReg(idx)
-	op2 := inst.immediate
+	op2 := uint8(inst.immediate)
 	c := uint8(0)
 	if cpu.FlagIsSet(FLAG_C) {
 		c = 1
@@ -145,7 +142,7 @@ func (cpu *Z80) instSBC_R_N(inst *Instruction) {
 
 // instCP_N compares the accumulator with an 8-bit immediate.
 func (cpu *Z80) instCP_N(inst *Instruction) {
-	cpu.computeSubFlags(cpu.GetA(), inst.immediate)
+	cpu.computeSubFlags(cpu.GetA(), uint8(inst.immediate))
 }
 
 // instAND_R ANDs a register with the accumulator, updating logic flags.
@@ -307,7 +304,7 @@ func (cpu *Z80) instDAA(_ *Instruction) {
 	if cpu.FlagIsSet(FLAG_H) {
 		row |= 2
 	}
-	row |= carry
+	row |= int(carry)
 	_ = row
 	// Simplified BCD correction without the table for now.
 	if a&0x0F > 9 || cpu.FlagIsSet(FLAG_H) {
@@ -384,4 +381,3 @@ func (cpu *Z80) instEX_SP_HL(_ *Instruction) {
 	cpu.SetSP(cpu.GetHL())
 	cpu.SetHL(sp)
 }
-

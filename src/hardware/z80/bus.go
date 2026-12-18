@@ -8,14 +8,15 @@ import (
 // Bus provides memory and I/O access for the Z80 CPU.
 type Bus struct {
 	*component.BaseComponent
-	reflect   *BusReflect
-	status    uint8
-	realRead  func(uint16) uint8
-	realWrite func(uint16, uint8)
-	Read      func(uint16) uint8
-	Write     func(uint16, uint8)
-	In        func(uint16) uint8
-	Out       func(uint16, uint8)
+	reflect              *BusReflect
+	status               uint8
+	realRead             func(uint16) uint8
+	realWrite            func(uint16, uint8)
+	Read                 func(uint16) uint8
+	Write                func(uint16, uint8)
+	In                   func(uint16) uint8
+	Out                  func(uint16, uint8)
+	InterruptAcknowledge func(uint16) uint8
 }
 
 // NewBus initializes and returns a new Bus instance.
@@ -34,6 +35,7 @@ func (b *Bus) Setup() error {
 	b.Write = func(addr uint16, value uint8) {}
 	b.In = func(addr uint16) uint8 { return 0 }
 	b.Out = func(addr uint16, value uint8) {}
+	b.InterruptAcknowledge = func(addr uint16) uint8 { return 0 }
 	return nil
 }
 
@@ -43,6 +45,13 @@ func (b *Bus) Bind(bus references.IZ80Bus) error {
 	b.realWrite = bus.Write
 	b.Read = bus.Read
 	b.Write = bus.Write
+	if b.InterruptAcknowledge == nil {
+		// Without a dedicated interrupt-acknowledge hook the acknowledge
+		// cycle reads the data bus like a normal memory read; devices that
+		// need a distinct acknowledge line should install their own
+		// InterruptAcknowledge function.
+		b.InterruptAcknowledge = bus.Read
+	}
 	return nil
 }
 
@@ -88,10 +97,11 @@ func (b *Bus) WriteByte(addr uint16, value uint8) {
 // EmptyBus returns a bus with no-op implementations (for testing).
 func EmptyBus() *Bus {
 	return &Bus{
-		BaseComponent: component.NewBaseComponent(),
-		Read:          func(uint16) uint8 { return 0 },
-		Write:         func(uint16, uint8) {},
-		In:            func(uint16) uint8 { return 0 },
-		Out:           func(uint16, uint8) {},
+		BaseComponent:        component.NewBaseComponent(),
+		Read:                 func(uint16) uint8 { return 0 },
+		Write:                func(uint16, uint8) {},
+		In:                   func(uint16) uint8 { return 0 },
+		Out:                  func(uint16, uint8) {},
+		InterruptAcknowledge: func(uint16) uint8 { return 0 },
 	}
 }

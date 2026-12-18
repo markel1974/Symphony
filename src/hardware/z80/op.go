@@ -445,7 +445,7 @@ func (cpu *Z80) instADD_R_I(inst *Instruction) {
 	op1 := uint16(cpu.GetA())
 	result := op1 + op2
 	cpu.SetA(uint8(result & 0xff))
-	cpu.computeADDFlags(op1, op2, result)
+	cpu.computeADDFlags(result, op1, op2)
 }
 
 // instADD_R_MRR adds the value at a memory address to the A register and sets flags accordingly.
@@ -461,7 +461,7 @@ func (cpu *Z80) instADD_R_MRR(inst *Instruction) {
 	result := op1 + op2
 	// Il risultato viene SEMPRE salvato nel registro A.
 	cpu.SetA(uint8(result & 0xff))
-	cpu.computeADDFlags(op1, op2, result)
+	cpu.computeADDFlags(result, op1, op2)
 }
 
 // -------------------

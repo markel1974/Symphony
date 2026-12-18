@@ -190,6 +190,102 @@ func (cpu *Z80) instSET_MRR(inst *Instruction) {
 	cpu.WriteMem(cpu.GetHL(), v|(uint8(1)<<uint8(inst.iTemplate.operand2)), cpu)
 }
 
+// The CB rotate/shift group applied to the (HL) memory location.  Each reads
+// the byte, performs the operation, writes it back, and updates flags.
+
+// instRLC_MRR rotates the (HL) byte left (through carry).
+func (cpu *Z80) instRLC_MRR(inst *Instruction) {
+	_ = inst
+	v := cpu.ReadMem(cpu.GetHL(), false, cpu)
+	c := v >> 7
+	v = v<<1 | c
+	cpu.WriteMem(cpu.GetHL(), v, cpu)
+	cpu.computeLogicFlags(v, false, false)
+	cpu.SetFlagValue(FLAG_C, c != 0)
+}
+
+// instRRC_MRR rotates the (HL) byte right (through carry).
+func (cpu *Z80) instRRC_MRR(inst *Instruction) {
+	_ = inst
+	v := cpu.ReadMem(cpu.GetHL(), false, cpu)
+	c := v & 0x01
+	v = (v>>1 | c<<7) & 0xFF
+	cpu.WriteMem(cpu.GetHL(), v, cpu)
+	cpu.computeLogicFlags(v, false, false)
+	cpu.SetFlagValue(FLAG_C, c != 0)
+}
+
+// instRL_MRR rotates the (HL) byte left through carry.
+func (cpu *Z80) instRL_MRR(inst *Instruction) {
+	_ = inst
+	v := cpu.ReadMem(cpu.GetHL(), false, cpu)
+	oldC := uint8(0)
+	if cpu.FlagIsSet(FLAG_C) {
+		oldC = 1
+	}
+	c := v >> 7
+	v = v<<1 | oldC
+	cpu.WriteMem(cpu.GetHL(), v, cpu)
+	cpu.computeLogicFlags(v, false, false)
+	cpu.SetFlagValue(FLAG_C, c != 0)
+}
+
+// instRR_MRR rotates the (HL) byte right through carry.
+func (cpu *Z80) instRR_MRR(inst *Instruction) {
+	_ = inst
+	v := cpu.ReadMem(cpu.GetHL(), false, cpu)
+	oldC := uint8(0)
+	if cpu.FlagIsSet(FLAG_C) {
+		oldC = 0x80
+	}
+	c := v & 0x01
+	v = (v>>1 | oldC) & 0xFF
+	cpu.WriteMem(cpu.GetHL(), v, cpu)
+	cpu.computeLogicFlags(v, false, false)
+	cpu.SetFlagValue(FLAG_C, c != 0)
+}
+
+// instSLA_MRR shifts the (HL) byte left arithmetically (LSB <- 0).
+func (cpu *Z80) instSLA_MRR(inst *Instruction) {
+	_ = inst
+	v := cpu.ReadMem(cpu.GetHL(), false, cpu)
+	c := v >> 7
+	v = v << 1
+	cpu.WriteMem(cpu.GetHL(), v, cpu)
+	cpu.computeLogicFlags(v, false, false)
+	cpu.SetFlagValue(FLAG_C, c != 0)
+}
+
+// instSRA_MRR shifts the (HL) byte right arithmetically (MSB preserved).
+func (cpu *Z80) instSRA_MRR(inst *Instruction) {
+	_ = inst
+	v := cpu.ReadMem(cpu.GetHL(), false, cpu)
+	c := v & 0x01
+	v = (v>>1 | v&0x80) & 0xFF
+	cpu.WriteMem(cpu.GetHL(), v, cpu)
+	cpu.computeLogicFlags(v, false, false)
+	cpu.SetFlagValue(FLAG_C, c != 0)
+}
+
+// instSRL_MRR shifts the (HL) byte right logically (MSB <- 0).
+func (cpu *Z80) instSRL_MRR(inst *Instruction) {
+	_ = inst
+	v := cpu.ReadMem(cpu.GetHL(), false, cpu)
+	c := v & 0x01
+	v = v >> 1
+	cpu.WriteMem(cpu.GetHL(), v, cpu)
+	cpu.computeLogicFlags(v, false, false)
+	cpu.SetFlagValue(FLAG_C, c != 0)
+}
+
+// boolToByte converts a bool to 0/1.
+func boolToByte(b bool) uint8 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // instNEG negates the accumulator (two's complement) with subtraction flags.
 func (cpu *Z80) instNEG(_ *Instruction) {
 	a := cpu.GetA()
@@ -216,7 +312,7 @@ func (cpu *Z80) instRLD(_ *Instruction) {
 	v := cpu.ReadMem(cpu.GetHL(), false, cpu)
 	a := cpu.GetA()
 	cpu.WriteMem(cpu.GetHL(), (v<<4|a>>4)&0xFF, cpu)
-	cpu.SetA((a<<4|v>>4)&0xFF)
+	cpu.SetA((a<<4 | v>>4) & 0xFF)
 	cpu.ResetFlag(FLAG_N)
 	cpu.ResetFlag(FLAG_H)
 	cpu.computeLogicFlags(cpu.GetA(), false, false)
@@ -227,7 +323,7 @@ func (cpu *Z80) instRRD(_ *Instruction) {
 	v := cpu.ReadMem(cpu.GetHL(), false, cpu)
 	a := cpu.GetA()
 	cpu.WriteMem(cpu.GetHL(), (v>>4|a<<4)&0xFF, cpu)
-	cpu.SetA((a>>4|v<<4)&0xFF)
+	cpu.SetA((a>>4 | v<<4) & 0xFF)
 	cpu.ResetFlag(FLAG_N)
 	cpu.ResetFlag(FLAG_H)
 	cpu.computeLogicFlags(cpu.GetA(), false, false)
