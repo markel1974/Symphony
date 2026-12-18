@@ -8,12 +8,13 @@ import (
 	"io"
 
 	"github.com/markel1974/symphony/src/compilers/native/tables"
-	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/bytecode"
 	"github.com/markel1974/symphony/src/vm/objects"
 	"github.com/markel1974/symphony/src/vm/opcodes"
 	"github.com/markel1974/symphony/src/vm/sequencers/native"
 )
+
+const defaultSequencerId = "native"
 
 // Compiler represents a structure to manage the compilation process, including scopes and associated token file sets.
 type Compiler struct {
@@ -149,7 +150,7 @@ func (c *Compiler) Globals() []objects.IObject {
 // caller (single-source path) with contracts defaults.
 func (c *Compiler) Metadata() objects.IObject {
 	if c.meta == nil {
-		c.meta = c.gk.NewBytecodeMeta(objects.FrameStatic, 0, contracts.DefaultSequencerId)
+		c.meta = c.gk.NewBytecodeMeta(objects.FrameStatic, 0, defaultSequencerId)
 	}
 	return c.meta
 }

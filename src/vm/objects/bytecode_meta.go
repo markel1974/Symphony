@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/markel1974/symphony/src/contracts"
+	"github.com/markel1974/symphony/src/vm/objects/contracts"
 )
 
 func init() {
@@ -53,15 +53,15 @@ var _ IObject = (*BytecodeMeta)(nil)
 // configuration described by the contracts package.
 func newBytecodeMeta(allocator IAllocator, version uint32, sequencerId string) *BytecodeMeta {
 	return &BytecodeMeta{
-		IAllocator:       allocator,
-		Version:          version,
-		SequencerId:      sequencerId,
-		SelectHeaderLen:  uint32(contracts.SelectTableHeaderLen),
-		SelectCaseLen:    uint32(contracts.SelectTableCaseLen),
-		SelectIsSendOff:  uint32(contracts.SelectCaseIsSendOffset),
-		SelectIsDefOff:   uint32(contracts.SelectCaseIsDefaultOffset),
+		IAllocator:        allocator,
+		Version:           version,
+		SequencerId:       sequencerId,
+		SelectHeaderLen:   uint32(contracts.SelectTableHeaderLen),
+		SelectCaseLen:     uint32(contracts.SelectTableCaseLen),
+		SelectIsSendOff:   uint32(contracts.SelectCaseIsSendOffset),
+		SelectIsDefOff:    uint32(contracts.SelectCaseIsDefaultOffset),
 		SelectLocalIdxOff: uint32(contracts.SelectCaseLocalIdxOffset),
-		SelectBodyIpOff:  uint32(contracts.SelectCaseBodyIpOffset),
+		SelectBodyIpOff:   uint32(contracts.SelectCaseBodyIpOffset),
 	}
 }
 

@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/markel1974/symphony/src/contracts"
+	"github.com/markel1974/symphony/src/vm/objects/contracts"
 )
 
 // GateAllocator manages the allocation and lifecycle of IObject instances, leveraging object pools for efficiency.
@@ -28,12 +28,12 @@ type GateAllocator struct {
 	poolError         sync.Pool
 
 	// Pools for containers
-	poolBytes       sync.Pool
-	poolArray       sync.Pool
-	poolMap         sync.Pool
-	poolStruct      sync.Pool
-	poolChan        sync.Pool
-	poolSelectTable sync.Pool
+	poolBytes        sync.Pool
+	poolArray        sync.Pool
+	poolMap          sync.Pool
+	poolStruct       sync.Pool
+	poolChan         sync.Pool
+	poolSelectTable  sync.Pool
 	poolBytecodeMeta sync.Pool
 
 	// Pools for iterators

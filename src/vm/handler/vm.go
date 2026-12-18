@@ -5,9 +5,9 @@ import (
 	"io"
 	"time"
 
-	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/bytecode"
 	"github.com/markel1974/symphony/src/vm/objects"
+	"github.com/markel1974/symphony/src/vm/objects/contracts"
 	"github.com/markel1974/symphony/src/vm/opcodes"
 )
 
@@ -162,11 +162,11 @@ func (v *VM) Setup(loader bytecode.ILoader, codes ...*bytecode.Bytecode) (map[st
 	// Validate the sequencer the bytecode targets: the VM must run the
 	// bytecode on the sequencer it was compiled for. When no factory is
 	// injected, only known ids are accepted (the VM keeps its own sequencer).
-	switch bm.SequencerId {
-	case contracts.SequencerNative:
-	default:
-		return nil, fmt.Errorf("unsupported sequencer id: bytecode targets '%s'", bm.SequencerId)
-	}
+	//switch bm.SequencerId {
+	////case contracts.SequencerNative:
+	//default:
+	//	return nil, fmt.Errorf("unsupported sequencer id: bytecode targets '%s'", bm.SequencerId)
+	//}
 	if v.sequencerFactory != nil {
 		seq, err := v.sequencerFactory(bm.SequencerId)
 		if err != nil {

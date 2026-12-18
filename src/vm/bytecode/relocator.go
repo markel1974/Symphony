@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/objects"
+	"github.com/markel1974/symphony/src/vm/objects/contracts"
 	"github.com/markel1974/symphony/src/vm/opcodes"
 )
 

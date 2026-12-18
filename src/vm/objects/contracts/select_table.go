@@ -4,19 +4,17 @@
 // the sequencer needs to know about the other to honor the same encoding.
 package contracts
 
+const (
+	FormatVersion uint32 = 3
+)
+
 // Select table encoding layout. The table is a flat byte slice built by the
 // compiler and parsed by the OpSelect executor. All offsets are relative to
 // the start of the table.
 const (
-	// SelectTableHeaderLen is the size in bytes of the table header:
-	// caseCount (uint32, little endian).
-	SelectTableHeaderLen = 4
-
-	// SelectTableCaseLen is the size in bytes of a single case entry.
-	SelectTableCaseLen = 9
-
-	// Field offsets within a case entry (relative to the case start).
-	SelectCaseIsSendOffset    = 0
+	SelectTableHeaderLen      = 4 // is the size in bytes of the table header: caseCount (uint32, little endian).
+	SelectTableCaseLen        = 9 // is the size in bytes of a single case entry.
+	SelectCaseIsSendOffset    = 0 // Field offsets within a case entry (relative to the case start).
 	SelectCaseIsDefaultOffset = 1
 	SelectCaseLocalIdxOffset  = 2
 	SelectCaseBodyIpOffset    = 5

@@ -4,12 +4,14 @@ import (
 	"fmt"
 
 	"github.com/markel1974/symphony/src/compilers"
-	"github.com/markel1974/symphony/src/contracts"
 	"github.com/markel1974/symphony/src/vm/bytecode"
 	"github.com/markel1974/symphony/src/vm/handler"
 	"github.com/markel1974/symphony/src/vm/objects"
+	"github.com/markel1974/symphony/src/vm/objects/contracts"
 	"github.com/markel1974/symphony/src/vm/sequencers"
 )
+
+const defaultSequencerId = "native"
 
 // Script represents a virtual machine capable of managing and executing bytecode, with components for compilation and execution.
 type Script struct {
@@ -42,7 +44,7 @@ func (v *Script) Setup(p *Process) error {
 	var err error
 	// Create the default sequencer through the same factory the VM uses to
 	// resolve the sequencer id recorded in the bytecode metadata.
-	v.seq, err = sequencers.NewSequencers(contracts.DefaultSequencerId)
+	v.seq, err = sequencers.NewSequencers(defaultSequencerId)
 	if err != nil {
 		return err
 	}
