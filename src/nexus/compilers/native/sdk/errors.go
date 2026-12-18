@@ -1,8 +1,8 @@
 package sdk
 
 import (
-	"github.com/markel1974/symphony/src/vm/bytecode"
-	"github.com/markel1974/symphony/src/vm/objects"
+	"github.com/markel1974/symphony/src/nexus/vm/bytecode"
+	"github.com/markel1974/symphony/src/nexus/vm/objects"
 )
 
 func init() {

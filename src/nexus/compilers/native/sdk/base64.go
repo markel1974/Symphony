@@ -3,8 +3,8 @@ package sdk
 import (
 	"encoding/base64"
 
-	"github.com/markel1974/symphony/src/vm/bytecode"
-	"github.com/markel1974/symphony/src/vm/objects"
+	"github.com/markel1974/symphony/src/nexus/vm/bytecode"
+	"github.com/markel1974/symphony/src/nexus/vm/objects"
 )
 
 // init initializes the package by registering the Base64 package using the register function.

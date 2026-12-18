@@ -10,9 +10,9 @@ import (
 // Stack represents a data structure that operates on a LIFO (Last In, First Out) principle.
 // It manages a slice of objects implementing the IObject interface and tracks the stack pointer.
 type Stack struct {
-	gk    objects.IGateKeeper
-	stack []objects.IObject
-	sp    uint
+	gk             objects.IGateKeeper
+	stack          []objects.IObject
+	sp             uint
 	shutdownSignal func(err error)
 }
 

@@ -1,6 +1,6 @@
 //go:build ignore
 
-package compiler
+package z80
 
 const (
 	FlagC  = 1 << 0 // Carry Flag

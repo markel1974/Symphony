@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 
-	"github.com/markel1974/symphony/src/vm/objects"
+	"github.com/markel1974/symphony/src/nexus/vm/objects"
 )
 
 // MethodDescription represents a method with its name, input parameters, and return types.

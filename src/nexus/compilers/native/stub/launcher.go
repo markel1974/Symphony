@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/markel1974/symphony/src/compilers"
-	"github.com/markel1974/symphony/src/vm/bytecode"
-	"github.com/markel1974/symphony/src/vm/handler"
-	"github.com/markel1974/symphony/src/vm/objects"
-	"github.com/markel1974/symphony/src/vm/sequencers"
+	"github.com/markel1974/symphony/src/nexus/compilers"
+	"github.com/markel1974/symphony/src/nexus/vm/bytecode"
+	"github.com/markel1974/symphony/src/nexus/vm/handler"
+	"github.com/markel1974/symphony/src/nexus/vm/objects"
+	"github.com/markel1974/symphony/src/nexus/vm/sequencers"
 )
 
 // Launcher represents a system that facilitates compilation, setup, and execution of bytecode through a virtual machine.

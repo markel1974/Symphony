@@ -8,8 +8,8 @@ func init() {
 
 // Allocator manages memory allocation, references, and execution frame tracking using an IGateKeeper implementation.
 type Allocator struct {
-	gk    IGateKeeper
-	frame int
+	gk         IGateKeeper
+	frame      int
 	references int
 }
 

@@ -25,13 +25,13 @@ The kernel coordinates the execution environment:
 *   **Messages (`messages`):** Implements an asynchronous messaging API used for system calls, hardware interrupts, and inter-component signaling.
 *   **Terminal (`terminal`):** Provides a built-in, ssh-accessible console to introspect the running state of the machine.
 
-### 3.2. Virtual Machine (`src/vm`)
+### 3.2. Virtual Machine (`src/nexus/vm`)
 
 Symphony's execution engine is built around architectural symmetry:
 *   **Bytecode & Opcodes (`bytecode`, `opcodes`):** Each instruction is a self-contained entity (`IOpExecutor`) containing definition, interpretation, and compilation logic.
 *   **Sequencers (`sequencers`):** Pluggable execution cores (e.g. 6502/6510 instructions, high-level VM bytecode) that drive the state of the machine forward.
 
-### 3.3. Compilers (`src/compilers`)
+### 3.3. Compilers (`src/nexus/compilers`)
 
 Contains tools and AST parsing to translate a significant subset of Go (interfaces, closures, structs) into the VM's native bytecode, enabling complex runtime scripting.
 

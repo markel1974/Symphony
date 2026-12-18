@@ -25,9 +25,9 @@ func init() {
 // per-case length, and field offsets) is read at runtime from the bytecode
 // metadata section, so it never relies on compile-time constants.
 type OpSelect struct {
-	opcode    *opcodes.Opcode
-	vm        handler.IVMFullAccess
-	headerLen int
+	opcode      *opcodes.Opcode
+	vm          handler.IVMFullAccess
+	headerLen   int
 	caseLen     int
 	isSendOff   int
 	isDefOff    int

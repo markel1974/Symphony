@@ -11,9 +11,9 @@ const (
 // Frames is a structure that manages function call frames in a virtual machine execution context.
 // It maintains a stack of frames and tracks the current frame index for managing execution state.
 type Frames struct {
-	gk          objects.IGateKeeper
-	frames      []*Frame
-	framesIndex uint
+	gk             objects.IGateKeeper
+	frames         []*Frame
+	framesIndex    uint
 	frameMax       uint
 	shutdownSignal func(err error)
 }

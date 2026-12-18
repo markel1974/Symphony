@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/markel1974/symphony/src/compilers/native/tables"
-	"github.com/markel1974/symphony/src/vm/objects"
+	"github.com/markel1974/symphony/src/nexus/compilers/native/tables"
+	"github.com/markel1974/symphony/src/nexus/vm/objects"
 )
 
 // genericInstantiator resolves explicit generic instantiations (e.g. Max[int](3, 7),

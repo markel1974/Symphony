@@ -1,12 +1,12 @@
 package compilers
 
 import (
-	"github.com/markel1974/symphony/src/vm/bytecode"
-	"github.com/markel1974/symphony/src/vm/objects"
-	"github.com/markel1974/symphony/src/vm/opcodes"
+	"github.com/markel1974/symphony/src/nexus/vm/bytecode"
+	"github.com/markel1974/symphony/src/nexus/vm/objects"
+	"github.com/markel1974/symphony/src/nexus/vm/opcodes"
 
-	_nativeCompiler "github.com/markel1974/symphony/src/compilers/native/compiler"
-	_nativeLoader "github.com/markel1974/symphony/src/compilers/native/sdk"
+	_nativeCompiler "github.com/markel1974/symphony/src/nexus/compilers/native/compiler"
+	_nativeLoader "github.com/markel1974/symphony/src/nexus/compilers/native/sdk"
 )
 
 // NewCompiler creates and initializes a new compiler instance, loading native packages and configuring compilation tools.

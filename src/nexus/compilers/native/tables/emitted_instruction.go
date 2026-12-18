@@ -1,7 +1,7 @@
 package tables
 
 import (
-	"github.com/markel1974/symphony/src/vm/opcodes"
+	"github.com/markel1974/symphony/src/nexus/vm/opcodes"
 )
 
 // EmittedInstruction represents a single instruction emitted during compilation, including its opcode and position.

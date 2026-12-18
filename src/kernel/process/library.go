@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/markel1974/symphony/src/kernel/interfaces"
-	"github.com/markel1974/symphony/src/vm/bytecode"
-	"github.com/markel1974/symphony/src/vm/objects"
+	"github.com/markel1974/symphony/src/nexus/vm/bytecode"
+	"github.com/markel1974/symphony/src/nexus/vm/objects"
 )
 
 // Library represents a collection of modules that interact with system processes and provide various functionalities.
