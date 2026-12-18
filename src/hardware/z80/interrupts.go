@@ -41,25 +41,22 @@ func (cpu *Z80) ClearIRQ() {
 // cpu.next).
 //
 // NMI has strict top priority. IRQ is taken only when interrupts are globally
-// enabled (iff1). The deferred EI enable is applied here so that the instruction
-// following EI is the last one that does not see interrupts enabled.
+// enabled (iff1) and not deferred: after EI, iff1/iff2 are set immediately but
+// eiDelay blocks IRQ acceptance for the instruction following EI.
 func (cpu *Z80) compute() bool {
-	// Apply the deferred EI enable. EI arms eiDelay; the enable takes effect
-	// once the instruction after EI is about to be fetched.
-	if cpu.eiDelay {
-		cpu.eiDelay = false
-		cpu.iff1 = true
-		cpu.iff2 = true
-	}
-
 	// NMI: edge-triggered, highest priority, preempts unconditionally.
 	if cpu.nmiPending {
+		cpu.eiDelay = false
 		cpu.serviceNMI()
 		return true
 	}
 
-	// IRQ: level-triggered, only when globally enabled.
-	if cpu.irqPending && cpu.iff1 {
+	// IRQ: level-triggered, only when globally enabled. The deferred-EI flop
+	// blocks acceptance for one instruction after EI; it is cleared here so
+	// the instruction after the EI-adjacent one can see interrupts.
+	if cpu.eiDelay {
+		cpu.eiDelay = false
+	} else if cpu.irqPending && cpu.iff1 {
 		cpu.serviceIRQ()
 		return true
 	}
@@ -99,7 +96,8 @@ func (cpu *Z80) serviceNMI() {
 	cpu.eiDelay = false
 
 	// Install the NMI acknowledge chain: push PC, then jump to 0x0066.
-	cpu.next = cpu.instOpNMI
+	cpu.next = cpu.cu.InstOpNMI
+	cpu.nextName = "irq"
 }
 
 // serviceIRQ services a pending IRQ according to the active interrupt mode by
@@ -114,55 +112,58 @@ func (cpu *Z80) serviceIRQ() {
 
 	switch cpu.im {
 	case 0:
-		cpu.next = cpu.instOpIRQ0
+		cpu.next = cpu.cu.InstOpIRQ0
 	case 1:
-		cpu.next = cpu.instOpIRQ1
+		cpu.next = cpu.cu.InstOpIRQ1
 	default:
-		cpu.next = cpu.instOpIRQ2
+		cpu.next = cpu.cu.InstOpIRQ2
 	}
+	cpu.nextName = "irq"
 }
 
-// instOpNMI is the NMI acknowledge micro-op. It pushes the current PC and jumps
+// InstOpNMI is the NMI acknowledge micro-op. It pushes the current PC and jumps
 // to the fixed NMI vector 0x0066, then returns to the decoder.
 //
 //go:nosplit
-func (cpu *Z80) instOpNMI() {
+func (er *ControlUnit) InstOpNMI(cpu *Z80) {
+	cpu.charge(11) // push + fetch vector
 	cpu.pushStack(cpu.pc)
 	cpu.pc = 0x0066
 	cpu.r = (cpu.r + 1) & 0x7f
-	cpu.next = cpu.instOpINI
+	cpu.next = er.GetInstOpINI()
 }
 
-// instOpIRQ0 is the IM0 acknowledge micro-op: an interrupt acknowledge cycle
+// InstOpIRQ0 is the IM0 acknowledge micro-op: an interrupt acknowledge cycle
 // reads the opcode byte the peripheral places on the data bus, which is then
 // executed as an instruction (typically an RST).
 //
 //go:nosplit
-func (cpu *Z80) instOpIRQ0() {
+func (er *ControlUnit) InstOpIRQ0(cpu *Z80) {
+	cpu.charge(11) // push + ack
 	cpu.pushStack(cpu.pc)
-	opcode := cpu.acknowledge()
-	cpu.pc++
+	cpu.pc = uint16(cpu.acknowledge()) // set PC to the opcode from bus
 	cpu.r = (cpu.r + 1) & 0x7f
-	cpu.next = cpu.instOpINI
-	// Execute the fetched byte as a main-table instruction.
-	cpu.execMain(opcode)
+	cpu.next = er.GetInstOpINI()
 }
 
-// instOpIRQ1 is the IM1 acknowledge micro-op: a fixed jump to 0x0038.
+// InstOpIRQ1 is the IM1 acknowledge micro-op: a fixed jump to 0x0038.
 //
 //go:nosplit
-func (cpu *Z80) instOpIRQ1() {
+func (er *ControlUnit) InstOpIRQ1(cpu *Z80) {
+	cpu.charge(11) // push + fetch vector
 	cpu.pushStack(cpu.pc)
 	cpu.pc = 0x0038
-	cpu.next = cpu.instOpINI
+	cpu.r = (cpu.r + 1) & 0x7f
+	cpu.next = er.GetInstOpINI()
 }
 
-// instOpIRQ2 is the IM2 acknowledge micro-op: the peripheral supplies the low
+// InstOpIRQ2 is the IM2 acknowledge micro-op: the peripheral supplies the low
 // byte of the vector on the data bus during the acknowledge cycle; the full
 // 16-bit address is read from the vector table at (I:lowbyte).
 //
 //go:nosplit
-func (cpu *Z80) instOpIRQ2() {
+func (er *ControlUnit) InstOpIRQ2(cpu *Z80) {
+	cpu.charge(11) // push + ack
 	cpu.pushStack(cpu.pc)
 	low := cpu.acknowledge()
 	vec := uint16(cpu.i)<<8 | uint16(low)
@@ -170,14 +171,17 @@ func (cpu *Z80) instOpIRQ2() {
 	hi := cpu.bus.Read(vec + 1)
 	cpu.pc = uint16(hi)<<8 | uint16(lo)
 	cpu.r = (cpu.r + 1) & 0x7f
-	cpu.next = cpu.instOpINI
+	cpu.next = er.GetInstOpINI()
 }
 
 // acknowledge performs a single interrupt-acknowledge read, returning the byte
-// presented by the peripheral. If the bound bus implements the optional
-// InterruptAcknowledge interface it is used so the peripheral can distinguish a
-// real IORQ/M1 acknowledge from an ordinary memory read; otherwise it falls back
-// to a plain read from the current PC.
+// presented by the peripheral. If the bus provides an InterruptAcknowledge hook
+// it is used so the peripheral can distinguish a real IORQ/M1 acknowledge from
+// an ordinary memory read; otherwise it falls back to a plain read from the
+// current PC.
 func (cpu *Z80) acknowledge() uint8 {
+	if cpu.bus.InterruptAcknowledge != nil {
+		return cpu.bus.InterruptAcknowledge(cpu.pc)
+	}
 	return cpu.bus.Read(cpu.pc)
 }

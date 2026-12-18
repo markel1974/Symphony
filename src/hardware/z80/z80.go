@@ -27,24 +27,30 @@ const (
 // Z80 emulates the Zilog Z80 8-bit CPU.
 type Z80 struct {
 	*component.BaseComponent
-	reflect          *Z80Reflect
-	label            string
-	next             func() // micro-op chain: each micro-op sets cpu.next to the next
-	cycleCost        int            // T-states charged for the micro-op about to run
-	a                uint8
-	f                uint8
-	aP               uint8 // shadow accumulator (EX AF,AF')
-	fP               uint8 // shadow flags (EX AF,AF')
-	bc               uint16
-	de               uint16
-	hl               uint16
-	bcP              uint16
-	deP              uint16
-	hlP              uint16
-	sp               uint16
-	pc               uint16
-	i                uint8
-	r                uint8
+	reflect     *Z80Reflect
+	label       string
+	next        func(cpu *Z80) // micro-op chain: each micro-op sets cpu.next to the next
+	nextName    string         // debug name of the current micro-op (irq service chains)
+	cycleCost   int            // T-states charged for the micro-op about to run
+	cu          *ControlUnit   // micro-op registry / dispatcher
+	a           uint8
+	f           uint8
+	aP          uint8 // shadow accumulator (EX AF,AF')
+	fP          uint8 // shadow flags (EX AF,AF')
+	bc          uint16
+	de          uint16
+	hl          uint16
+	bcP         uint16
+	deP         uint16
+	hlP         uint16
+	sp          uint16
+	pc          uint16
+	i           uint8
+	r           uint8
+	ix          uint16 // index register selected by the last DD/FD prefix
+	iy          uint16
+	indexPrefix uint8  // 0 = none, DD, or FD
+	effAddr     uint16 // (IX+d)/(IY+d) effective address computed by opByte
 	iff1        bool
 	iff2        bool
 	im          uint8
@@ -53,7 +59,15 @@ type Z80 struct {
 	nmiActive   bool
 	irqPending  bool
 	eiDelay     bool
+	irqTaken    bool // set by Emulate when an interrupt service chain was installed
 	bus         *Bus
+
+	// Micro-op chain temporary registers (mos6510-style)
+	opReg     uint8  // operand byte fetched during micro-op chain
+	wordReg   uint16 // 16-bit value (immediate, address, etc.)
+	addrReg   uint16 // memory address for read/write micro-ops
+	dataReg   uint8  // data register for ALU operations
+	tmpReg    uint8  // temporary register for intermediate results
 }
 
 // NewZ80 initializes and returns a new Z80 CPU instance with the provided id.
@@ -61,6 +75,7 @@ func NewZ80(parent references.IComponent, factory references.IComponentFactory, 
 	cpu := &Z80{
 		BaseComponent: component.NewBaseComponent(),
 		label:         label,
+		cu:            NewControlUnit(),
 	}
 	cpu.reflect = NewZ80Reflect(cpu, factory, parent, Identifier(), instance, references.IdIZ80(cpu, label, instance))
 	return cpu
@@ -98,6 +113,15 @@ func (cpu *Z80) Internal() bool {
 
 // Reset initializes or restores the CPU to a default state.
 func (cpu *Z80) Reset() {
+	// Reset cycle budget and next micro-op pointer.
+	cpu.cycleCost = 0
+	if cpu.cu != nil {
+		cpu.next = cpu.cu.GetInstOpINI()
+	} else {
+		cpu.next = func(c *Z80) {} // no-op until control unit is attached
+	}
+
+	// Registers and state.
 	cpu.a = 0
 	cpu.f = 0
 	cpu.aP = 0
@@ -120,7 +144,7 @@ func (cpu *Z80) Reset() {
 	cpu.nmiActive = false
 	cpu.irqPending = false
 	cpu.eiDelay = false
-	cpu.next = cpu.instOpINI
+	cpu.next = cpu.cu.InstOpINI
 	cpu.cycleCost = 0
 	cpu.bus.Reset()
 }
@@ -389,14 +413,35 @@ func (cpu *Z80) SetWordReg(reg uint8, value uint16) {
 	}
 }
 
-// Emulate executes exactly one micro-op, which corresponds to one machine cycle
-// (one bus read or write) of the currently running instruction. Micro-ops chain
-// by assigning cpu.next; the decoder (instOpINI) samples interrupts once per
-// instruction boundary.
+// Emulate executes exactly one micro-op. Micro-ops chain by assigning cpu.next;
+// the decoder (instOpINI) samples interrupts once per instruction boundary.
+//
+// Emulate satisfies the references.IHardware interface (Emulate() with no return
+// value). Callers that need to know whether an interrupt was taken should use
+// EmulateIRQ() instead.
 //
 //go:nosplit
 func (cpu *Z80) Emulate() {
-	cpu.next()
+	cpu.next(cpu)
+	// If an interrupt service chain was installed, record the event for callers
+	// that poll it (EmulateIRQ / irqTaken). The chain is identified by a name
+	// assigned by the service routines because func values cannot be compared.
+	if cpu.nextName == "irq" {
+		cpu.irqTaken = true
+	}
+}
+
+// EmulateIRQ executes one micro-op and reports whether it installed an interrupt
+// service chain (instOpNMI/instOpIRQ0/1/2) — in other words, whether an
+// interrupt was taken. Callers should stop feeding the core after such an event
+// and let the platform layer react (for the ZX Spectrum this is how the ULA
+// observes the interrupt M1 cycle).
+//
+//go:nosplit
+func (cpu *Z80) EmulateIRQ() bool {
+	cpu.irqTaken = false
+	cpu.Emulate()
+	return cpu.irqTaken
 }
 
 // NMI forces a Non-Maskable Interrupt. Like the mos6510 model, NMI preempts the
@@ -405,8 +450,9 @@ func (cpu *Z80) Emulate() {
 //
 //go:nosplit
 func (cpu *Z80) NMI() {
-	cpu.next = cpu.instOpNMI
-	cpu.next()
+	// Install the NMI acknowledge micro-op chain and run it immediately.
+	cpu.next = cpu.cu.InstOpNMI
+	cpu.next(cpu)
 }
 
 // IRQ forces a maskable interrupt request. If interrupts are globally enabled
