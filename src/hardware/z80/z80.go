@@ -12,82 +12,113 @@ const (
 	REG_E  = 3
 	REG_H  = 4
 	REG_L  = 5
-	REG_BC = 6
-	REG_DE = 7
-	REG_HL = 8
-	REG_I  = 9
-	REG_R  = 10
-	REG_BCP = 11  // BC pair (shadow)
-	REG_DEP = 12  // DE pair (shadow)
-	REG_HLP = 13  // HL pair (shadow)
+	REG_A  = 6
+	REG_BC = 7
+	REG_DE = 8
+	REG_HL = 9
+	REG_I  = 10
+	REG_R  = 11
+	// Alternate register pairs for EXX.
+	REG_BCP = 12
+	REG_DEP = 13
+	REG_HLP = 14
 )
 
 // Z80 emulates the Zilog Z80 8-bit CPU.
 type Z80 struct {
 	*component.BaseComponent
-	reflect *Z80Reflect
-
-	// CPU Registers
-	a       uint8
-	f       uint8
-	bc      uint16
-	de      uint16
-	hl      uint16
-	sp      uint16
-	pc      uint16
-	i       uint8
-	r       uint8
-	iff1    bool
-	iff2    bool
-	im      uint8 // Interrupt mode (0, 1, 2)
-	halted  bool  // Halted state
-	inst    *Instruction
-
+	reflect          *Z80Reflect
+	label            string
+	next             func(cpu *Z80)
+	a                uint8
+	f                uint8
+	bc               uint16
+	de               uint16
+	hl               uint16
+	bcP              uint16
+	deP              uint16
+	hlP              uint16
+	sp               uint16
+	pc               uint16
+	i                uint8
+	r                uint8
+	iff1             bool
+	iff2             bool
+	im               uint8
+	halted           bool
+	inst             *Instruction
 	instructionTable [256]*InstructionTemplate
-
-	bus Bus
+	bus              *Bus
 }
 
-// Z80Reflect is the reflection interface for the Z80 component.
-type Z80Reflect struct {
-	ref *Z80
-}
-
-// NewZ80 creates a new Z80 CPU component.
+// NewZ80 initializes and returns a new Z80 CPU instance with the provided id.
 func NewZ80(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *Z80 {
-	p := &Z80{
+	cpu := &Z80{
 		BaseComponent: component.NewBaseComponent(),
-		bus:           Bus{},
+		label:         label,
 	}
-	p.buildInstructionTable()
-	p.reflect = NewZ80Reflect(p, factory, parent, Identifier(), instance, references.IdInternalComponent(label, instance, "Z80"))
-	return p
+	cpu.reflect = NewZ80Reflect(cpu, factory, parent, Identifier(), instance, references.IdIZ80(cpu, label, instance))
+	return cpu
 }
 
 // Setup initializes the Z80 CPU.
 func (cpu *Z80) Setup() error {
+	cpu.bus = NewBus(cpu, cpu.GetFactory(), cpu.label, 0)
+	if err := cpu.bus.Setup(); err != nil {
+		return err
+	}
+	cpu.buildInstructionTable()
 	cpu.Reset()
 	return nil
 }
 
-// ReadMem reads a byte from memory at the given address.
-func (cpu *Z80) ReadMem(addr uint16, isInstruction bool, cpuRef *Z80) byte {
-	return cpu.bus.Read(addr)
+// Bind initializes the connections between the CPU and its socket, quartz, and bus.
+func (cpu *Z80) Bind(socket references.IZ80Socket, quartz references.IQuartz, bus references.IZ80Bus) error {
+	return cpu.bus.Bind(bus)
 }
 
-// WriteMem writes a byte to memory at the given address.
+// Connect establishes necessary connections for the CPU, preparing it for operation.
+func (cpu *Z80) Connect() error {
+	return nil
+}
+
+// EmulationRequired indicates whether emulation is necessary for the Z80 CPU.
+func (cpu *Z80) EmulationRequired() bool {
+	return true
+}
+
+// Internal determines whether the CPU is in an internal state, returning false as the default implementation.
+func (cpu *Z80) Internal() bool {
+	return false
+}
+
+// Reset initializes or restores the CPU to a default state.
+func (cpu *Z80) Reset() {
+	cpu.a = 0
+	cpu.f = 0
+	cpu.bc = 0
+	cpu.de = 0
+	cpu.hl = 0
+	cpu.sp = 0
+	cpu.pc = 0
+	cpu.i = 0
+	cpu.r = 0
+	cpu.iff1 = false
+	cpu.iff2 = false
+	cpu.im = 0
+	cpu.halted = false
+	cpu.inst = nil
+	cpu.bus.Reset()
+}
+
+// WriteMem writes a byte to memory through the CPU bus.
 func (cpu *Z80) WriteMem(addr uint16, value uint8, cpuRef *Z80) {
 	cpu.bus.Write(addr, value)
 }
 
-// InPort reads a byte from an I/O port.
-func (cpu *Z80) InPort(port uint16) uint8 {
-	return cpu.bus.In(port)
-}
-
-// OutPort writes a byte to an I/O port.
-func (cpu *Z80) OutPort(port uint16, value uint8) {
-	cpu.bus.Out(port, value)
+// ReadMem reads a byte from memory through the CPU bus.
+func (cpu *Z80) ReadMem(addr uint16, isInstruction bool, cpuRef *Z80) byte {
+	return cpu.bus.Read(addr)
 }
 
 // GetA returns the accumulator register.
@@ -100,24 +131,74 @@ func (cpu *Z80) SetA(value uint8) {
 	cpu.a = value
 }
 
-// GetPC returns the program counter.
-func (cpu *Z80) GetPC() uint16 {
-	return cpu.pc
+// GetF returns the flags register.
+func (cpu *Z80) GetF() uint8 {
+	return cpu.f
 }
 
-// SetPC sets the program counter.
-func (cpu *Z80) SetPC(pc uint16) {
-	cpu.pc = pc
+// SetF sets the flags register.
+func (cpu *Z80) SetF(value uint8) {
+	cpu.f = value
 }
 
-// IncrementSP increments the stack pointer.
-func (cpu *Z80) IncrementSP() {
-	cpu.sp++
+// GetB returns the B register.
+func (cpu *Z80) GetB() uint8 {
+	return uint8(cpu.bc >> 8)
 }
 
-// DecrementSP decrements the stack pointer.
-func (cpu *Z80) DecrementSP() {
-	cpu.sp--
+// GetC returns the C register.
+func (cpu *Z80) GetC() uint8 {
+	return uint8(cpu.bc)
+}
+
+// GetD returns the D register.
+func (cpu *Z80) GetD() uint8 {
+	return uint8(cpu.de >> 8)
+}
+
+// GetE returns the E register.
+func (cpu *Z80) GetE() uint8 {
+	return uint8(cpu.de)
+}
+
+// GetH returns the H register.
+func (cpu *Z80) GetH() uint8 {
+	return uint8(cpu.hl >> 8)
+}
+
+// GetL returns the L register.
+func (cpu *Z80) GetL() uint8 {
+	return uint8(cpu.hl)
+}
+
+// GetBC returns the BC register pair.
+func (cpu *Z80) GetBC() uint16 {
+	return cpu.bc
+}
+
+// SetBC sets the BC register pair.
+func (cpu *Z80) SetBC(value uint16) {
+	cpu.bc = value
+}
+
+// GetDE returns the DE register pair.
+func (cpu *Z80) GetDE() uint16 {
+	return cpu.de
+}
+
+// SetDE sets the DE register pair.
+func (cpu *Z80) SetDE(value uint16) {
+	cpu.de = value
+}
+
+// GetHL returns the HL register pair.
+func (cpu *Z80) GetHL() uint16 {
+	return cpu.hl
+}
+
+// SetHL sets the HL register pair.
+func (cpu *Z80) SetHL(value uint16) {
+	cpu.hl = value
 }
 
 // GetSP returns the stack pointer.
@@ -125,34 +206,49 @@ func (cpu *Z80) GetSP() uint16 {
 	return cpu.sp
 }
 
-// GetHL returns the HL register.
-func (cpu *Z80) GetHL() uint16 {
-	return cpu.hl
+// SetSP sets the stack pointer.
+func (cpu *Z80) SetSP(value uint16) {
+	cpu.sp = value
 }
 
-// SetHL sets the HL register.
-func (cpu *Z80) SetHL(hl uint16) {
-	cpu.hl = hl
+// IncrementSP increments the stack pointer by 1.
+func (cpu *Z80) IncrementSP() {
+	cpu.sp++
 }
 
-// GetDE returns the DE register.
-func (cpu *Z80) GetDE() uint16 {
-	return cpu.de
+// DecrementSP decrements the stack pointer by 1.
+func (cpu *Z80) DecrementSP() {
+	cpu.sp--
 }
 
-// SetDE sets the DE register.
-func (cpu *Z80) SetDE(value uint16) {
-	cpu.de = value
+// GetPC returns the program counter.
+func (cpu *Z80) GetPC() uint16 {
+	return cpu.pc
 }
 
-// GetBC returns the BC register.
-func (cpu *Z80) GetBC() uint16 {
-	return cpu.bc
+// SetPC sets the program counter.
+func (cpu *Z80) SetPC(value uint16) {
+	cpu.pc = value
 }
 
-// SetBC sets the BC register.
-func (cpu *Z80) SetBC(value uint16) {
-	cpu.bc = value
+// GetI returns the interrupt vector register.
+func (cpu *Z80) GetI() uint8 {
+	return cpu.i
+}
+
+// SetI sets the interrupt vector register.
+func (cpu *Z80) SetI(value uint8) {
+	cpu.i = value
+}
+
+// GetR returns the memory refresh register.
+func (cpu *Z80) GetR() uint8 {
+	return cpu.r
+}
+
+// SetR sets the memory refresh register.
+func (cpu *Z80) SetR(value uint8) {
+	cpu.r = value
 }
 
 // SetFlagValue sets or clears a flag.
@@ -189,17 +285,17 @@ func (cpu *Z80) ResetFlag(flag uint8) {
 func (cpu *Z80) GetByteReg(reg uint8) uint8 {
 	switch reg {
 	case REG_B:
-		return uint8(cpu.bc >> 8)
+		return cpu.GetB()
 	case REG_C:
-		return uint8(cpu.bc)
+		return cpu.GetC()
 	case REG_D:
-		return uint8(cpu.de >> 8)
+		return cpu.GetD()
 	case REG_E:
-		return uint8(cpu.de)
+		return cpu.GetE()
 	case REG_H:
-		return uint8(cpu.hl >> 8)
+		return cpu.GetH()
 	case REG_L:
-		return uint8(cpu.hl)
+		return cpu.GetL()
 	default:
 		return cpu.a
 	}
@@ -225,7 +321,7 @@ func (cpu *Z80) SetByteReg(reg uint8, value uint8) {
 	}
 }
 
-// GetWordReg returns a word register value (BC, DE, HL).
+// GetWordReg returns a word register value (BC, DE, HL and alternates).
 func (cpu *Z80) GetWordReg(reg uint8) uint16 {
 	switch reg {
 	case REG_BC:
@@ -234,6 +330,12 @@ func (cpu *Z80) GetWordReg(reg uint8) uint16 {
 		return cpu.de
 	case REG_HL:
 		return cpu.hl
+	case REG_BCP:
+		return cpu.bcP
+	case REG_DEP:
+		return cpu.deP
+	case REG_HLP:
+		return cpu.hlP
 	default:
 		return 0
 	}
@@ -248,56 +350,13 @@ func (cpu *Z80) SetWordReg(reg uint8, value uint16) {
 		cpu.de = value
 	case REG_HL:
 		cpu.hl = value
+	case REG_BCP:
+		cpu.bcP = value
+	case REG_DEP:
+		cpu.deP = value
+	case REG_HLP:
+		cpu.hlP = value
 	}
-}
-
-// SetBus sets the bus interface for the CPU.
-func (cpu *Z80) SetBus(bus Bus) {
-	cpu.bus = bus
-}
-
-// GetBus returns the bus interface.
-func (cpu *Z80) GetBus() *Bus {
-	return &cpu.bus
-}
-
-// NewZ80Reflect creates a new Z80 reflector and registers the component.
-func NewZ80Reflect(r *Z80, factory references.IComponentFactory, parent references.IComponent, identifier string, instance int, hardwareId string) *Z80Reflect {
-	reflector := &Z80Reflect{
-		ref: r,
-	}
-	r.BaseComponent.Register(factory, parent, identifier, instance, r, hardwareId)
-	return reflector
-}
-
-// Connect connects the Z80 component to its parent and child components.
-func (cpu *Z80) Connect() error {
-	return nil
-}
-
-// GetId returns the component ID.
-func (cpu *Z80) GetId() string {
-	return cpu.BaseComponent.GetId()
-}
-
-// GetName returns the component name.
-func (cpu *Z80) GetName() string {
-	return cpu.BaseComponent.GetName()
-}
-
-// HardwareId returns the hardware ID.
-func (cpu *Z80) HardwareId() string {
-	return cpu.BaseComponent.HardwareId()
-}
-
-// EmulationRequired returns true as Z80 always requires emulation.
-func (cpu *Z80) EmulationRequired() bool {
-	return true
-}
-
-// Internal returns false as Z80 is not an internal component.
-func (cpu *Z80) Internal() bool {
-	return false
 }
 
 // Emulate executes one instruction cycle.
@@ -310,27 +369,9 @@ func (cpu *Z80) Emulate() {
 	cpu.executeInstruction(inst)
 }
 
-// Reset resets the Z80 to initial state.
-func (cpu *Z80) Reset() {
-	cpu.a = 0
-	cpu.f = 0
-	cpu.bc = 0
-	cpu.de = 0
-	cpu.hl = 0
-	cpu.sp = 0
-	cpu.pc = 0
-	cpu.i = 0
-	cpu.r = 0
-	cpu.iff1 = false
-	cpu.iff2 = false
-	cpu.im = 0
-	cpu.halted = false
-	cpu.inst = nil
-}
-
 // fetchInstruction fetches the next instruction from memory.
 func (cpu *Z80) fetchInstruction() *Instruction {
-	opcode := cpu.ReadMem(cpu.pc, true, cpu)
+	opcode := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	cpu.r = (cpu.r + 1) & 0x7f
 
@@ -340,14 +381,14 @@ func (cpu *Z80) fetchInstruction() *Instruction {
 	}
 
 	inst := &Instruction{
-		IT:     template,
+		iTemplate: template,
 		immediate: 0,
 	}
 
 	// Fetch immediates if needed
 	if template.immediateLen > 0 {
 		for i := 0; i < template.immediateLen; i++ {
-			b := cpu.ReadMem(cpu.pc, true, cpu)
+			b := cpu.bus.Read(cpu.pc)
 			cpu.pc++
 			inst.immediate |= uint(b) << (i * 8)
 		}
@@ -358,14 +399,14 @@ func (cpu *Z80) fetchInstruction() *Instruction {
 
 // executeInstruction executes the given instruction.
 func (cpu *Z80) executeInstruction(inst *Instruction) {
-	if inst == nil || inst.IT == nil {
+	if inst == nil || inst.iTemplate == nil {
 		cpu.halted = true
 		return
 	}
 
 	cpu.inst = inst
 
-	if inst.IT.handler != nil {
-		inst.IT.handler(inst)
+	if inst.iTemplate.handler != nil {
+		inst.iTemplate.handler(inst)
 	}
 }

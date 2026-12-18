@@ -1,5 +1,6 @@
 package z80
 
+// CPU status flag bit indexes.
 const (
 	FLAG_C = iota //!< Carry flag.
 	FLAG_N        //!< add/subtract flag.
@@ -11,6 +12,7 @@ const (
 	FLAG_S        //!< Sign flag.
 )
 
+// Opcode identifiers for supported CPU instruction forms.
 const (
 	ADC_RR_RR  = iota //!< adc
 	ADC_R_I           //!< adc
@@ -159,13 +161,10 @@ const (
 	XOR_R             //!< xor
 )
 
+// InstructionType identifies the kind of CPU instruction represented by an instruction template.
 type InstructionType int
 
-// Exactly two instructions contain both an offset and an immediate:
-// dd36 d n: ld (ix+d),n
-// fd36 d n: ld (iy+d),n */
-//
-//	Describes the layout of the operands for an instruction. */
+// TYPE_NONE and related constants identify the operand encoding used by an instruction.
 const (
 	TYPE_NONE         InstructionType = iota //!< No operands.
 	TYPE_IMM_N                               //!< 8 bit immediate.
@@ -175,74 +174,24 @@ const (
 	TYPE_OFFSET_IMM_N                        //!< 8 bit signed offset and 8 bit immediate.
 )
 
-// 4 (3) words native sized words on 32 (64) bit machine.
-//
-//	Uniform template for the instruction tables.
-//
-// headerfile z80_instructions.h zel/z80_instructions.h
+// InstructionTemplate defines the metadata and execution behavior used to decode and run an instruction.
 type InstructionTemplate struct {
-	kind          InstructionType //!< Type of the instruction.
-	operand1      int16           //!< Type of the first operand, if any.
-	operand2      int16           //!< Type of the second operand, if any.
-	extra         int16           //!< Type of third operand or tstates when a branch is taken, if applicable.
-	tstates       uint8           //!< Base number of clock ticks the instruction takes.
-	operand_types uint8           //!< Operand layout in memory for the instruction.
-	format        []uint8         //!< Format specifier string for disassembly.
-	handler       func(*Instruction) //!< Handler function for this instruction.
-	immediateLen  int             //!< Number of immediate bytes to fetch.
+	kind         InstructionType    //!< Type of the instruction.
+	operand1     int16              //!< Type of the first operand, if any.
+	operand2     int16              //!< Type of the second operand, if any.
+	extra        int16              //!< Type of third operand or tStates when a branch is taken, if applicable.
+	tStates      uint8              //!< Base number of clock ticks the instruction takes.
+	operandTypes uint8              //!< Operand layout in memory for the instruction.
+	format       []uint8            //!< Format specifier string for disassembly.
+	handler      func(*Instruction) //!< Handler function for this instruction.
+	immediateLen int                //!< Number of immediate bytes to fetch.
 }
 
-// ! Completely describes an instruction.
-//
-//	headerfile z80_instructions.h zel/z80_instructions.h
+// Instruction represents a decoded CPU operation with its template and execution-specific operands or timing data.
 type Instruction struct {
-	IT                 *InstructionTemplate //!< Template for the instruction.
-	immediate          uint                 //!< Immediate value, if any.
-	additional_tstates uint                 //!< Additional clock ticks.
-	r_increment        uint                 //!< Amount by which the \c r register is incremented.
-	offset             int                  //!< Offset, if any.
+	iTemplate         *InstructionTemplate //!< Template for the instruction.
+	immediate         uint                 //!< Immediate value, if any.
+	additionalTStates uint                 //!< Additional clock ticks.
+	rIncrement        uint                 //!< Amount by which the \c r register is incremented.
+	offset            int                  //!< Offset, if any.
 }
-
-/*
-
-// Instruction table for unprefixed instructions.
-extern const InstructionTemplate Unprefixed[256];
-//  Instruction table for cb prefixed instructions.
-extern const InstructionTemplate CB_Prefixed[256];
-//  Instruction table for dd prefixed instructions.
-extern const InstructionTemplate DD_Prefixed[256];
-// Instruction table for ddcb prefixed instructions.
-extern const InstructionTemplate DDCB_Prefixed[256];
-//  Instruction table for ed prefixed instructions.
-extern const InstructionTemplate ED_Prefixed[256];
-//  Instruction table for fd prefixed instructions.
-extern const InstructionTemplate FD_Prefixed[256];
-//  Instruction table for fdcb prefixed instructions.
-extern const InstructionTemplate FDCB_Prefixed[256];
-*/
-
-// Memory reading callback.
-//\param addr The address to read.
-//\param data Callback data from IF_ID().
-//\return The value at address \a addr.
-//
-//typedef uint8_t (*ReadMemFunction)(uint16_t addr, void *data);
-
-/*! Instruction fetch and instruction decode. Fetchs and decodes the
- * instruction pointed to by \a address into \a *inst.
- * \param inst Pointer to an \c Instruction. \a *inst is set to the
- * decoded instruction.
- * \param address The address of the instruction.
- * \param ReadMem Called repeatedly to get bytes of the instruction.
- * \a data is passed as the \c data argument.
- * \param data Arbitrary data passed to the \a ReadMem callback.
- * \return The length of the instruction.
- */
-//int IF_ID( Instruction *inst, uint16_t address, ReadMemFunction ReadMem, void *data );
-
-/*! Disassemble the instruction pointed to by \a inst into \a buffer.
- * \param inst Pointer to an \c Instruction.
- * \param buffer Buffer into which the disassembly is written. It must
- * be large enough to hold 25 bytes.
- */
-//void DisassembleInstruction( const Instruction *inst, char *buffer );

@@ -55,6 +55,7 @@ func TestZ80SetFlags(t *testing.T) {
 
 func TestZ80InstructionTable(t *testing.T) {
 	cpu := NewZ80(nil, nil, "test-cpu", 0)
+	cpu.buildInstructionTable()
 	// Verify that some common opcodes have templates
 	if cpu.instructionTable[0x06] == nil {
 		t.Error("Expected opcode 0x06 (LD B,n) to have a template")

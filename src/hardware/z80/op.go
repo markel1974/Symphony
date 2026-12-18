@@ -57,71 +57,71 @@ func (cpu *Z80) computeAdcFlags(op1 uint16, op2 uint16, carry uint16, result uin
 
 // instLD_I_N loads the immediate value into the memory address computed by adding a register's value and an offset.
 func (cpu *Z80) instLD_I_N(inst *Instruction) {
-	addr := cpu.GetWordReg(uint8(inst.IT.operand1)) + uint16(int16(inst.offset))
+	addr := cpu.GetWordReg(uint8(inst.iTemplate.operand1)) + uint16(int16(inst.offset))
 	cpu.WriteMem(addr, uint8(inst.immediate), cpu)
 }
 
 // instLD_MRR_N executes the LD (RR), N instruction, writing an immediate value to memory at the address stored in a word register.
 // It calculates the memory address using the operand1 register and writes the provided immediate value to that address.
 func (cpu *Z80) instLD_MRR_N(inst *Instruction) {
-	addr := cpu.GetWordReg(uint8(inst.IT.operand1)) // Deve puntare a HL
+	addr := cpu.GetWordReg(uint8(inst.iTemplate.operand1)) // Deve puntare a HL
 	cpu.WriteMem(addr, uint8(inst.immediate), cpu)
 }
 
 // instLD_I_R writes the value from the specified register into memory at the address computed with offset and register.
 func (cpu *Z80) instLD_I_R(inst *Instruction) {
-	addr := cpu.GetWordReg(uint8(inst.IT.operand1)) + uint16(int16(inst.offset))
-	val := cpu.GetByteReg(uint8(inst.IT.operand2))
+	addr := cpu.GetWordReg(uint8(inst.iTemplate.operand1)) + uint16(int16(inst.offset))
+	val := cpu.GetByteReg(uint8(inst.iTemplate.operand2))
 	cpu.WriteMem(addr, val, cpu)
 }
 
 // instLD_MRR_R handles the LD (address pointed by a register pair) <- (value from a register) Z80 CPU instruction.
 // It writes the value from a specific CPU register to the memory address stored in a register pair (HL, BC, or DE).
 func (cpu *Z80) instLD_MRR_R(inst *Instruction) {
-	addr := cpu.GetWordReg(uint8(inst.IT.operand1)) // Deve puntare a HL, BC o DE
-	val := cpu.GetByteReg(uint8(inst.IT.operand2))
+	addr := cpu.GetWordReg(uint8(inst.iTemplate.operand1)) // Deve puntare a HL, BC o DE
+	val := cpu.GetByteReg(uint8(inst.iTemplate.operand2))
 	cpu.WriteMem(addr, val, cpu)
 }
 
 // instLD_MNN_R writes a value from a CPU register to the memory at the address specified by the instruction's immediate value.
 func (cpu *Z80) instLD_MNN_R(inst *Instruction) {
-	result := cpu.GetByteReg(uint8(inst.IT.operand2))
+	result := cpu.GetByteReg(uint8(inst.iTemplate.operand2))
 	cpu.WriteMem(uint16(inst.immediate), result, cpu)
 }
 
 // instLD_R_I executes the LD R, (I) operation, loading a value from memory at a calculated address into a register.
 func (cpu *Z80) instLD_R_I(inst *Instruction) {
-	addr := cpu.GetWordReg(uint8(inst.IT.operand2)) + uint16(int16(inst.offset))
+	addr := cpu.GetWordReg(uint8(inst.iTemplate.operand2)) + uint16(int16(inst.offset))
 	val := cpu.ReadMem(addr, false, cpu)
-	cpu.SetByteReg(uint8(inst.IT.operand1), val)
+	cpu.SetByteReg(uint8(inst.iTemplate.operand1), val)
 }
 
 // instLD_R_MRR loads a byte from the memory address specified by register pair (HL, BC, or DE) into a target register.
 func (cpu *Z80) instLD_R_MRR(inst *Instruction) {
-	addr := cpu.GetWordReg(uint8(inst.IT.operand2)) // Deve puntare a HL, BC o DE
+	addr := cpu.GetWordReg(uint8(inst.iTemplate.operand2)) // Deve puntare a HL, BC o DE
 	val := cpu.ReadMem(addr, false, cpu)
-	cpu.SetByteReg(uint8(inst.IT.operand1), val)
+	cpu.SetByteReg(uint8(inst.iTemplate.operand1), val)
 }
 
 // instLD_R_MNN loads a byte from memory at the address specified by the instruction's immediate value into a CPU register.
 func (cpu *Z80) instLD_R_MNN(inst *Instruction) {
 	result := cpu.ReadMem(uint16(inst.immediate), false, cpu)
-	cpu.SetByteReg(uint8(inst.IT.operand1), result)
+	cpu.SetByteReg(uint8(inst.iTemplate.operand1), result)
 }
 
 // instLD_R_N loads an immediate value into a target register specified by the instruction's first operand.
 func (cpu *Z80) instLD_R_N(inst *Instruction) {
-	cpu.SetByteReg(uint8(inst.IT.operand1), uint8(inst.immediate))
+	cpu.SetByteReg(uint8(inst.iTemplate.operand1), uint8(inst.immediate))
 }
 
 // instLD_R_R loads the value from a specified source register into a destination register in the CPU.
 // If the source register is REG_I or REG_R, flag values are updated based on the resulting value and CPU state.
 func (cpu *Z80) instLD_R_R(inst *Instruction) {
-	result := cpu.GetByteReg(uint8(inst.IT.operand2))
-	cpu.SetByteReg(uint8(inst.IT.operand1), result)
+	result := cpu.GetByteReg(uint8(inst.iTemplate.operand2))
+	cpu.SetByteReg(uint8(inst.iTemplate.operand1), result)
 
 	// Logica speciale per LD A, I e LD A, R
-	if inst.IT.operand2 == REG_I || inst.IT.operand2 == REG_R {
+	if inst.iTemplate.operand2 == REG_I || inst.iTemplate.operand2 == REG_R {
 		cpu.SetFlagValue(FLAG_S, result&0x80 != 0)
 		cpu.SetFlagValue(FLAG_Z, result == 0)
 		cpu.SetFlagValue(FLAG_Y, result&0x20 != 0)
@@ -137,23 +137,23 @@ func (cpu *Z80) instLD_R_R(inst *Instruction) {
 func (cpu *Z80) instLD_RR_MNN(inst *Instruction) {
 	result := uint16(cpu.ReadMem(uint16(inst.immediate), false, cpu))
 	result |= uint16(cpu.ReadMem(uint16(inst.immediate+1), false, cpu)) << 8
-	cpu.SetWordReg(uint8(inst.IT.operand1), result)
+	cpu.SetWordReg(uint8(inst.iTemplate.operand1), result)
 }
 
 // instLD_RR_NN loads a 16-bit immediate value into a specified 16-bit register pair.
 func (cpu *Z80) instLD_RR_NN(inst *Instruction) {
-	cpu.SetWordReg(uint8(inst.IT.operand1), uint16(inst.immediate))
+	cpu.SetWordReg(uint8(inst.iTemplate.operand1), uint16(inst.immediate))
 }
 
 // instLD_RR_RR loads the value from the specified source register pair into the specified destination register pair.
 func (cpu *Z80) instLD_RR_RR(inst *Instruction) {
-	cpu.SetWordReg(uint8(inst.IT.operand1), cpu.GetWordReg(uint8(inst.IT.operand2)))
+	cpu.SetWordReg(uint8(inst.iTemplate.operand1), cpu.GetWordReg(uint8(inst.iTemplate.operand2)))
 }
 
 // instLD_MNN_RR writes the value of a specified register pair to memory at an immediate 16-bit address.
 // The lower byte is written first, followed by the higher byte.
 func (cpu *Z80) instLD_MNN_RR(inst *Instruction) {
-	result := cpu.GetWordReg(uint8(inst.IT.operand2))
+	result := cpu.GetWordReg(uint8(inst.iTemplate.operand2))
 	cpu.WriteMem(uint16(inst.immediate), uint8(result&0xff), cpu)
 	cpu.WriteMem(uint16(inst.immediate+1), uint8(result>>8), cpu)
 }
@@ -164,12 +164,12 @@ func (cpu *Z80) instPOP_RR(inst *Instruction) {
 	cpu.IncrementSP()
 	result |= uint16(cpu.ReadMem(cpu.GetSP(), false, cpu)) << 8
 	cpu.IncrementSP()
-	cpu.SetWordReg(uint8(inst.IT.operand1), result)
+	cpu.SetWordReg(uint8(inst.iTemplate.operand1), result)
 }
 
 // instPUSH_RR pushes the contents of a 16-bit register to the stack, decrementing the stack pointer appropriately.
 func (cpu *Z80) instPUSH_RR(inst *Instruction) {
-	result := cpu.GetWordReg(uint8(inst.IT.operand1))
+	result := cpu.GetWordReg(uint8(inst.iTemplate.operand1))
 	cpu.DecrementSP()
 	cpu.WriteMem(cpu.GetSP(), uint8(result>>8), cpu)
 	cpu.DecrementSP()
@@ -297,21 +297,21 @@ func (cpu *Z80) instCPIR(_ *Instruction) {
 
 // instEX_MRR_RR handles the EX operation between a memory location (specified by a register pair) and a register pair.
 func (cpu *Z80) instEX_MRR_RR(inst *Instruction) {
-	result := cpu.GetWordReg(uint8(inst.IT.operand1))
+	result := cpu.GetWordReg(uint8(inst.iTemplate.operand1))
 	op1 := uint16(cpu.ReadMem(result, false, cpu))
 	op1 |= uint16(cpu.ReadMem(result+1, false, cpu)) << 8
-	op2 := cpu.GetWordReg(uint8(inst.IT.operand2))
+	op2 := cpu.GetWordReg(uint8(inst.iTemplate.operand2))
 	cpu.WriteMem(result, uint8(op2&0xff), cpu)
 	cpu.WriteMem(result+1, uint8(op2>>8), cpu)
-	cpu.SetWordReg(uint8(inst.IT.operand2), op1)
+	cpu.SetWordReg(uint8(inst.iTemplate.operand2), op1)
 }
 
 // instEX_RR_RR exchanges the contents of two 16-bit registers specified in the instruction's operands.
 func (cpu *Z80) instEX_RR_RR(inst *Instruction) {
-	result1 := cpu.GetWordReg(uint8(inst.IT.operand1))
-	result2 := cpu.GetWordReg(uint8(inst.IT.operand2))
-	cpu.SetWordReg(uint8(inst.IT.operand1), result2)
-	cpu.SetWordReg(uint8(inst.IT.operand2), result1)
+	result1 := cpu.GetWordReg(uint8(inst.iTemplate.operand1))
+	result2 := cpu.GetWordReg(uint8(inst.iTemplate.operand2))
+	cpu.SetWordReg(uint8(inst.iTemplate.operand1), result2)
+	cpu.SetWordReg(uint8(inst.iTemplate.operand2), result1)
 }
 
 // instEXX exchanges the BC, DE, and HL register values with their alternate counterparts (BC', DE', HL').
@@ -383,14 +383,14 @@ func (cpu *Z80) instLDIR(_ *Instruction) {
 // Updates the target register with the result of the addition operation.
 // Computes and sets the CPU flags based on the result of the operation.
 func (cpu *Z80) instADC_R_MRR(inst *Instruction) {
-	op2 := uint16(cpu.ReadMem(cpu.GetWordReg(uint8(inst.IT.operand2))+uint16(inst.offset), false, cpu))
+	op2 := uint16(cpu.ReadMem(cpu.GetWordReg(uint8(inst.iTemplate.operand2))+uint16(inst.offset), false, cpu))
 	carry := uint16(0)
 	if cpu.FlagIsSet(FLAG_C) {
 		carry = 1
 	}
-	op1 := uint16(cpu.GetByteReg(uint8(inst.IT.operand1)))
+	op1 := uint16(cpu.GetByteReg(uint8(inst.iTemplate.operand1)))
 	result := op1 + op2 + carry
-	cpu.SetByteReg(uint8(inst.IT.operand1), uint8(result&0xff))
+	cpu.SetByteReg(uint8(inst.iTemplate.operand1), uint8(result&0xff))
 	cpu.computeAdcFlags(op1, op2, carry, result)
 }
 
@@ -412,13 +412,13 @@ func (cpu *Z80) instADC_R_I(inst *Instruction) {
 // The result is stored back into the specified register, and flags are updated accordingly.
 func (cpu *Z80) instADC_R_N(inst *Instruction) {
 	op2 := uint16(inst.immediate)
-	op1 := uint16(cpu.GetByteReg(uint8(inst.IT.operand1)))
+	op1 := uint16(cpu.GetByteReg(uint8(inst.iTemplate.operand1)))
 	carry := uint16(0)
 	if cpu.FlagIsSet(FLAG_C) {
 		carry = 1
 	}
 	result := op1 + op2 + carry
-	cpu.SetByteReg(uint8(inst.IT.operand1), uint8(result&0xff))
+	cpu.SetByteReg(uint8(inst.iTemplate.operand1), uint8(result&0xff))
 	cpu.computeAdcFlags(op1, op2, carry, result)
 }
 
@@ -427,14 +427,14 @@ func (cpu *Z80) instADC_R_N(inst *Instruction) {
 // It adds the source register value, destination register value, and carry flag, storing the result in register A.
 // Flags affected include the carry, half-carry, zero, sign, overflow, and subtract flags based on the result.
 func (cpu *Z80) instADC_R_R(inst *Instruction) {
-	op2 := uint16(cpu.GetByteReg(uint8(inst.IT.operand2)))
-	op1 := uint16(cpu.GetByteReg(uint8(inst.IT.operand1))) // Destinazione è sempre A
+	op2 := uint16(cpu.GetByteReg(uint8(inst.iTemplate.operand2)))
+	op1 := uint16(cpu.GetByteReg(uint8(inst.iTemplate.operand1))) // Destinazione è sempre A
 	carry := uint16(0)
 	if cpu.FlagIsSet(FLAG_C) {
 		carry = 1
 	}
 	result := op1 + op2 + carry
-	cpu.SetByteReg(uint8(inst.IT.operand1), uint8(result&0xff))
+	cpu.SetByteReg(uint8(inst.iTemplate.operand1), uint8(result&0xff))
 	cpu.computeAdcFlags(op1, op2, carry, result)
 }
 
@@ -453,7 +453,7 @@ func (cpu *Z80) instADD_R_I(inst *Instruction) {
 func (cpu *Z80) instADD_R_MRR(inst *Instruction) {
 	// Calcola l'indirizzo di memoria da cui leggere il secondo operando.
 	// Gestisce sia (HL) con offset=0, sia (IX/IY+d).
-	addr := cpu.GetWordReg(uint8(inst.IT.operand2)) + uint16(int16(inst.offset))
+	addr := cpu.GetWordReg(uint8(inst.iTemplate.operand2)) + uint16(int16(inst.offset))
 	op2 := uint16(cpu.ReadMem(addr, false, cpu))
 	// Il primo operando (e destinazione) è SEMPRE il registro A.
 	op1 := uint16(cpu.GetA())
