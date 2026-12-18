@@ -46,9 +46,15 @@ type Z80 struct {
 	iff2             bool
 	im               uint8
 	halted           bool
+	nmiPending       bool
+	nmiActive        bool
+	irqPending       bool
+	eiDelay          bool
 	inst             *Instruction
-	instructionTable [256]*InstructionTemplate
-	bus              *Bus
+	instructionTable    [256]*InstructionTemplate
+	instructionTableCB  [256]*InstructionTemplate
+	instructionTableED  [256]*InstructionTemplate
+	bus                 *Bus
 }
 
 // NewZ80 initializes and returns a new Z80 CPU instance with the provided id.
@@ -58,6 +64,9 @@ func NewZ80(parent references.IComponent, factory references.IComponentFactory, 
 		label:         label,
 	}
 	cpu.reflect = NewZ80Reflect(cpu, factory, parent, Identifier(), instance, references.IdIZ80(cpu, label, instance))
+	// A single Instruction is reused for every fetched opcode: decoding
+	// overwrites its fields in place, so no per-fetch allocation is needed.
+	cpu.inst = &Instruction{}
 	return cpu
 }
 
@@ -68,6 +77,7 @@ func (cpu *Z80) Setup() error {
 		return err
 	}
 	cpu.buildInstructionTable()
+	cpu.fillInstructionTable()
 	cpu.Reset()
 	return nil
 }
@@ -99,6 +109,9 @@ func (cpu *Z80) Reset() {
 	cpu.bc = 0
 	cpu.de = 0
 	cpu.hl = 0
+	cpu.bcP = 0
+	cpu.deP = 0
+	cpu.hlP = 0
 	cpu.sp = 0
 	cpu.pc = 0
 	cpu.i = 0
@@ -107,7 +120,12 @@ func (cpu *Z80) Reset() {
 	cpu.iff2 = false
 	cpu.im = 0
 	cpu.halted = false
-	cpu.inst = nil
+	cpu.nmiPending = false
+	cpu.nmiActive = false
+	cpu.irqPending = false
+	cpu.eiDelay = false
+	cpu.inst.iTemplate = nil
+	cpu.inst.immediate = 0
 	cpu.bus.Reset()
 }
 
@@ -171,6 +189,16 @@ func (cpu *Z80) GetL() uint8 {
 	return uint8(cpu.hl)
 }
 
+// SetB sets the B register.
+func (cpu *Z80) SetB(value uint8) {
+	cpu.bc = (cpu.bc & 0x00ff) | uint16(value)<<8
+}
+
+// SetC sets the C register.
+func (cpu *Z80) SetC(value uint8) {
+	cpu.bc = (cpu.bc & 0xff00) | uint16(value)
+}
+
 // GetBC returns the BC register pair.
 func (cpu *Z80) GetBC() uint16 {
 	return cpu.bc
@@ -184,6 +212,11 @@ func (cpu *Z80) SetBC(value uint16) {
 // GetDE returns the DE register pair.
 func (cpu *Z80) GetDE() uint16 {
 	return cpu.de
+}
+
+// SetD sets the D register.
+func (cpu *Z80) SetD(value uint8) {
+	cpu.de = (cpu.de & 0x00ff) | uint16(value)<<8
 }
 
 // SetDE sets the DE register pair.
@@ -266,14 +299,15 @@ func (cpu *Z80) GetFlag(flag uint8) bool {
 	return cpu.f&(1<<flag) != 0
 }
 
-// SetFlag sets a specific flag.
+// SetFlag sets a specific flag (the flag is a FLAG_* index).
 func (cpu *Z80) SetFlag(flag uint8) {
-	cpu.f |= flag
+	cpu.f |= 1 << flag
 }
 
-// FlagIsSet returns true if the specified flag is set.
+// FlagIsSet returns true if the specified flag is set (the flag is a
+// FLAG_* index).
 func (cpu *Z80) FlagIsSet(flag uint8) bool {
-	return cpu.f&flag != 0
+	return cpu.f&(1<<flag) != 0
 }
 
 // ResetFlag clears a flag.
@@ -361,6 +395,15 @@ func (cpu *Z80) SetWordReg(reg uint8, value uint16) {
 
 // Emulate executes one instruction cycle.
 func (cpu *Z80) Emulate() {
+	// EI deferred enable takes effect after the previous instruction.
+	cpu.eiDelayFlop()
+
+	// Service pending interrupts before the normal fetch: NMI has top
+	// priority, then IRQ when iff1 is set.
+	if cpu.serviceInterrupts() {
+		return
+	}
+
 	if cpu.halted {
 		return
 	}
@@ -369,25 +412,42 @@ func (cpu *Z80) Emulate() {
 	cpu.executeInstruction(inst)
 }
 
-// fetchInstruction fetches the next instruction from memory.
+// fetchInstruction fetches the next instruction from memory, decoding it
+// into the pre-allocated cpu.inst record. No new Instruction pointer is
+// emitted per fetch: only the fields of the reusable record are overwritten.
 func (cpu *Z80) fetchInstruction() *Instruction {
 	opcode := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	cpu.r = (cpu.r + 1) & 0x7f
 
+	inst := cpu.inst
 	template := cpu.instructionTable[opcode]
-	if template == nil {
-		return nil
+	// Resolve CB/ED prefixes: the handler for the prefixed opcode is the
+	// template found in the corresponding sub-table.
+	switch opcode {
+	case 0xCB:
+		sub := cpu.bus.Read(cpu.pc)
+		cpu.pc++
+		cpu.r = (cpu.r + 1) & 0x7f
+		template = cpu.instructionTableCB[sub]
+	case 0xED:
+		sub := cpu.bus.Read(cpu.pc)
+		cpu.pc++
+		cpu.r = (cpu.r + 1) & 0x7f
+		template = cpu.instructionTableED[sub]
 	}
-
-	inst := &Instruction{
-		iTemplate: template,
-		immediate: 0,
+	inst.iTemplate = template
+	inst.immediate = 0
+	inst.additionalTStates = 0
+	inst.rIncrement = 0
+	inst.offset = 0
+	if inst.iTemplate == nil {
+		return inst
 	}
 
 	// Fetch immediates if needed
-	if template.immediateLen > 0 {
-		for i := 0; i < template.immediateLen; i++ {
+	if inst.iTemplate.immediateLen > 0 {
+		for i := 0; i < inst.iTemplate.immediateLen; i++ {
 			b := cpu.bus.Read(cpu.pc)
 			cpu.pc++
 			inst.immediate |= uint(b) << (i * 8)
@@ -400,11 +460,10 @@ func (cpu *Z80) fetchInstruction() *Instruction {
 // executeInstruction executes the given instruction.
 func (cpu *Z80) executeInstruction(inst *Instruction) {
 	if inst == nil || inst.iTemplate == nil {
-		cpu.halted = true
+		// Undefined opcode: treated as a NOP, matching common emulator
+		// behaviour; the CPU keeps running.
 		return
 	}
-
-	cpu.inst = inst
 
 	if inst.iTemplate.handler != nil {
 		inst.iTemplate.handler(inst)
