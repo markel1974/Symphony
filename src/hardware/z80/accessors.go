@@ -18,6 +18,14 @@ func (er *ControlUnit) GetInstOpNOP() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpNOP(cpu) }
 }
 
+func (er *ControlUnit) GetInstOpNOP1() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpNOP1(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpNOP2() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpNOP2(cpu) }
+}
+
 func (er *ControlUnit) GetInstOpJMP() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpJMP(cpu) }
 }

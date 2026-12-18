@@ -227,6 +227,8 @@ func NewControlUnit() *ControlUnit {
 	er.addOpId(er.InstOpRETN, "instOpRETN") // duplicate no-op for safety
 	er.addOpId(er.InstOpRLDE, "instOpRLDE")
 	er.addOpId(er.InstOpNOP, "instOpNOP")
+	er.addOpId(er.InstOpNOP1, "instOpNOP1")
+	er.addOpId(er.InstOpNOP2, "instOpNOP2")
 
 	// Build the mode table (opcode -> micro-op)
 	er.CreateModeTable()

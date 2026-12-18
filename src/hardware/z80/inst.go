@@ -19,13 +19,24 @@ package z80
 // InstOpHalt halts the CPU until an interrupt occurs.
 func (er *ControlUnit) InstOpHalt(cpu *Z80) {
 	cpu.pc-- // re-execute the HALT instruction
-	cpu.cycleCost += 4
 	cpu.halted = true
 }
 
-// InstOpNOP is a no-op instruction.
+// InstOpNOP implements the NOP instruction (4 T-states total).
+// INI does the fetch (1 T-state), so NOP needs 3 more idle cycles.
+// Each micro-op represents one T-state.
 func (er *ControlUnit) InstOpNOP(cpu *Z80) {
-	cpu.cycleCost -=(4)
+	// First idle cycle
+	cpu.next = er.GetInstOpNOP1()
+}
+
+// InstOpNOP1 is the second T-state of NOP (idle).
+func (er *ControlUnit) InstOpNOP1(cpu *Z80) {
+	cpu.next = er.GetInstOpNOP2()
+}
+
+// InstOpNOP2 is the third T-state of NOP (idle), then return to dispatcher.
+func (er *ControlUnit) InstOpNOP2(cpu *Z80) {
 	er.ReturnToDispatcher(cpu)
 }
 
@@ -56,7 +67,6 @@ func (er *ControlUnit) InstOpEDPrefix(cpu *Z80) {
 // Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xDD
-	cpu.cycleCost -=(4) // Prefix costs 4 T-states
 	
 	// Fetch the indexed opcode without incrementing R
 	op := cpu.fetchByteNoR()
@@ -74,7 +84,6 @@ func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
 // Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpFDPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xFD
-	cpu.cycleCost -=(4) // Prefix costs 4 T-states
 	
 	// Fetch the indexed opcode without incrementing R
 	op := cpu.fetchByteNoR()

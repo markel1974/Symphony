@@ -206,20 +206,27 @@ func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
 // cycle). We run the dispatcher first, then run micro-ops until the instruction
 // completes (detected by the atInstructionBoundary flag).
 func runOneInstruction(cpu *Z80, bus *sstBus) {
-	startCycles := -cpu.cycleCost
-	
 	// Clear the boundary flag and run the dispatcher
 	cpu.atInstructionBoundary = false
-	cpu.Emulate()
 	
-	// Run micro-ops until the instruction completes. The dispatcher sets
-	// atInstructionBoundary = true when an instruction micro-op calls
-	// ReturnToDispatcher. Add a safety limit to prevent infinite loops.
-	for i := 0; i < 100 && !cpu.atInstructionBoundary; i++ {
+	// Count machine cycles as we execute micro-ops
+	cycles := 0
+	for {
 		cpu.Emulate()
+		cycles++
+		
+		// Stop when we reach an instruction boundary
+		if cpu.atInstructionBoundary {
+			break
+		}
+		
+		// Safety limit
+		if cycles > 100 {
+			break
+		}
 	}
 	
-	bus.cycles = -cpu.cycleCost - startCycles
+	bus.cycles = cycles
 }
 
 func runSSTCase(t *testing.T, c sstCase) {
