@@ -28,13 +28,11 @@ const (
 // Bus primitives
 // ---------------------------------------------------------------------------
 
-// fetchByte reads a byte from PC, advancing PC. R is refreshed once per
-// instruction at the instruction boundary (instOpINI), not per fetch, matching
-// the real Z80 where the lower 7 bits of R advance by one each instruction.
+// fetchByte reads a byte from PC, advancing PC. R is NOT incremented here;
+// the caller (instOpINI) increments R once per instruction at the boundary.
 func (cpu *Z80) fetchByte() uint8 {
 	v := cpu.bus.Read(cpu.pc)
 	cpu.pc++
-	cpu.r = (cpu.r + 1) & 0x7f
 	return v
 }
 
@@ -299,10 +297,17 @@ func (cpu *Z80) dispByte() uint8 {
 // isDispOp reports whether a main-table opcode references (HL) and therefore
 // consumes a displacement byte when a DD/FD index prefix is active. These are
 // exactly the opcodes whose operand is the (HL)/(IX+d) memory location:
-// INC/DEC/LD (HL),n, the LD r,(HL) and LD (HL),r forms, and ALU A,(HL).
+// INC/DEC/LD (HL),n, the LD r,(HL) and LD (HL),r forms, ALU A,(HL), and the
+// 16-bit index-prefixed LD forms (LD (IX+d),HL / LD HL,(IX+d) / LD (IX+d),BC ...).
 func isDispOp(op uint8) bool {
 	// INC/DEC (HL), LD (HL),n
 	if op == 0x34 || op == 0x35 || op == 0x36 {
+		return true
+	}
+	// LD (IX+d),HL (0x22), LD HL,(IX+d) (0x2A), LD (IX+d),rr (0xE3/0xEC),
+	// LD rr,(IX+d) (0xEB/0xE4).
+	switch op {
+	case 0x22, 0x2A, 0xE3, 0xEC, 0xE4, 0xEB:
 		return true
 	}
 	// LD r,r' group (0x40-0x7F): register code 6 is (HL)/(IX+d).
@@ -323,12 +328,15 @@ func isDispOp(op uint8) bool {
 // prefixDelta returns the extra T-states a DD/FD index prefix contributes for a
 // given main-table opcode. Register-only and register-to-register ops add +4.
 // Ops that read or write the (IX+d) memory operand add +12 (the indexed memory
-// access costs more than the plain (HL) access). LD (HL),n (0x36) adds +9.
+// access costs more than the plain (HL) access). LD (HL),n (0x36) adds +9,
+// and the 16-bit index-prefixed LD forms add +13.
 // Callers must not invoke this for 0x34/0x35/0xE3/0x76, which charge themselves.
 func prefixDelta(op uint8) int {
 	switch op {
 	case 0x36: // LD (HL),n -> LD (IX+d),n
 		return 9
+	case 0x22, 0x2A, 0xE3, 0xEC, 0xE4, 0xEB: // 16-bit index-prefixed LD forms
+		return 13
 	}
 	if isDispOp(op) {
 		return 12
@@ -587,10 +595,13 @@ func (cpu *Z80) execJRCond(cond uint8, operand uint16) bool {
 }
 
 // execDJNZ decrements B and jumps if B != 0, reporting whether it was taken.
+// DJNZ does NOT affect flags (unlike DEC B).
 func (cpu *Z80) execDJNZ(operand uint16) bool {
-	cpu.bc = uint16(cpu.incReg(0, false))<<8 | cpu.bc&0xff
+	b := uint8(cpu.bc >> 8)
+	b--
+	cpu.bc = uint16(b)<<8 | cpu.bc&0xff
 
-	if uint8(cpu.bc>>8) != 0 {
+	if b != 0 {
 		cpu.pc = uint16(int16(int16(cpu.pc) + int16(int8(operand))))
 		return true
 	}
@@ -899,160 +910,6 @@ func (cpu *Z80) execBlockOut(repeat, decrement bool) {
 			continue
 		}
 		break
-	}
-}
-
-func (cpu *Z80) execCBDeprecated() {
-	op := cpu.fetchByteNoR()
-
-	// CB instructions: rotates, shifts, BIT, RES, SET
-	reg := op & 0x07
-	bit := (op >> 3) & 0x07
-	opType := op >> 6
-
-	// Get the operand
-	var val uint8
-	if reg < 6 {
-		// B, C, D, E, H, L
-		switch reg {
-		case 0:
-			val = uint8(cpu.bc >> 8)
-		case 1:
-			val = uint8(cpu.bc)
-		case 2:
-			val = uint8(cpu.de >> 8)
-		case 3:
-			val = uint8(cpu.de)
-		case 4:
-			val = uint8(cpu.hl >> 8)
-		case 5:
-			val = uint8(cpu.hl)
-		}
-	} else if reg == 6 {
-		val = cpu.fetchByteHL()
-	} else {
-		val = cpu.a
-	}
-
-	switch opType {
-	case 0: // RLC/RL/RR/RRC/SLA/SRA/SRL
-		switch bit {
-		case 0: // RLC
-			carry := val&0x80 != 0
-			val = (val << 1) | (val >> 7)
-			cpu.SetFlagValue(FLAG_C, carry)
-			cpu.SetFlagValue(FLAG_N, false)
-			cpu.SetFlagValue(FLAG_H, false)
-			cpu.SetFlagValue(FLAG_Z, val == 0)
-			cpu.SetFlagValue(FLAG_S, val&0x80 != 0)
-			cpu.SetFlagValue(FLAG_P, parityEven[val])
-			cpu.setXY(val)
-		case 1: // RL
-			oldCarry := cpu.GetFlag(FLAG_C)
-			newCarry := val&0x80 != 0
-			val = (val << 1)
-			if oldCarry {
-				val |= 1
-			}
-			cpu.SetFlagValue(FLAG_C, newCarry)
-			cpu.SetFlagValue(FLAG_N, false)
-			cpu.SetFlagValue(FLAG_H, false)
-			cpu.SetFlagValue(FLAG_Z, val == 0)
-			cpu.SetFlagValue(FLAG_S, val&0x80 != 0)
-			cpu.SetFlagValue(FLAG_P, parityEven[val])
-			cpu.setXY(val)
-		case 2: // RR
-			oldCarry := cpu.GetFlag(FLAG_C)
-			newCarry := val&0x01 != 0
-			val = (val >> 1)
-			if oldCarry {
-				val |= 0x80
-			}
-			cpu.SetFlagValue(FLAG_C, newCarry)
-			cpu.SetFlagValue(FLAG_N, false)
-			cpu.SetFlagValue(FLAG_H, false)
-			cpu.SetFlagValue(FLAG_Z, val == 0)
-			cpu.SetFlagValue(FLAG_S, val&0x80 != 0)
-			cpu.SetFlagValue(FLAG_P, parityEven[val])
-			cpu.setXY(val)
-		case 3: // RRC
-			carry := val&0x01 != 0
-			val = (val >> 1) | (val << 7)
-			cpu.SetFlagValue(FLAG_C, carry)
-			cpu.SetFlagValue(FLAG_N, false)
-			cpu.SetFlagValue(FLAG_H, false)
-			cpu.SetFlagValue(FLAG_Z, val == 0)
-			cpu.SetFlagValue(FLAG_S, val&0x80 != 0)
-			cpu.SetFlagValue(FLAG_P, parityEven[val])
-			cpu.setXY(val)
-		case 4: // SLA
-			carry := val&0x80 != 0
-			val <<= 1
-			cpu.SetFlagValue(FLAG_C, carry)
-			cpu.SetFlagValue(FLAG_N, false)
-			cpu.SetFlagValue(FLAG_H, false)
-			cpu.SetFlagValue(FLAG_Z, val == 0)
-			cpu.SetFlagValue(FLAG_S, val&0x80 != 0)
-			cpu.SetFlagValue(FLAG_P, parityEven[val])
-			cpu.setXY(val)
-		case 5: // SRA
-			carry := val&0x01 != 0
-			sign := val & 0x80
-			val = (val >> 1) | sign
-			cpu.SetFlagValue(FLAG_C, carry)
-			cpu.SetFlagValue(FLAG_N, false)
-			cpu.SetFlagValue(FLAG_H, false)
-			cpu.SetFlagValue(FLAG_Z, val == 0)
-			cpu.SetFlagValue(FLAG_S, val&0x80 != 0)
-			cpu.SetFlagValue(FLAG_P, parityEven[val])
-			cpu.setXY(val)
-		case 6: // SRL
-			carry := val&0x01 != 0
-			val >>= 1
-			cpu.SetFlagValue(FLAG_C, carry)
-			cpu.SetFlagValue(FLAG_N, false)
-			cpu.SetFlagValue(FLAG_H, false)
-			cpu.SetFlagValue(FLAG_Z, val == 0)
-			cpu.SetFlagValue(FLAG_S, val&0x80 != 0)
-			cpu.SetFlagValue(FLAG_P, parityEven[val])
-			cpu.setXY(val)
-		}
-		// Store the result back to the target register or memory.
-		if reg < 6 {
-			switch reg {
-			case 0:
-				cpu.bc = uint16(val)<<8 | cpu.bc&0xff
-			case 1:
-				cpu.bc = cpu.bc&0xff00 | uint16(val)
-			case 2:
-				cpu.de = uint16(val)<<8 | cpu.de&0xff
-			case 3:
-				cpu.de = cpu.de&0xff00 | uint16(val)
-			case 4:
-				cpu.hl = uint16(val)<<8 | cpu.hl&0xff
-			case 5:
-				cpu.hl = cpu.hl&0xff00 | uint16(val)
-			}
-		} else if reg == 6 {
-			cpu.writeEffHL(val)
-		} else {
-			cpu.a = val
-		}
-	case 1: // BIT
-		result := val&(1<<bit) != 0
-		cpu.SetFlagValue(FLAG_Z, !result)
-		cpu.SetFlagValue(FLAG_N, false)
-		cpu.SetFlagValue(FLAG_H, true)
-		if !result {
-			cpu.SetFlagValue(FLAG_P, true)
-		}
-		cpu.setXY(val)
-	case 2: // RES
-		val &^= 1 << bit
-		cpu.storeCBReg(reg, val)
-	case 3: // SET
-		val |= 1 << bit
-		cpu.storeCBReg(reg, val)
 	}
 }
 

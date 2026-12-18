@@ -108,6 +108,10 @@ func (er *ControlUnit) GetInstOpLD8ImmA() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpLD8ImmA(cpu) }
 }
 
+func (er *ControlUnit) GetInstOpLD8ImmReg() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLD8ImmReg(cpu) }
+}
+
 func (er *ControlUnit) GetInstOpLD8RegReg() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpLD8RegReg(cpu) }
 }
@@ -130,6 +134,30 @@ func (er *ControlUnit) GetInstOpLDAHL() func(cpu *Z80) {
 
 func (er *ControlUnit) GetInstOpLDHLA() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpLDHLA(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpLDAIX() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDAIX(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpLDHLAIX() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDHLAIX(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpLDnnHL() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDnnHL(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpLDHLnn() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDHLnn(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpLDnnA2() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDnnA2(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpLDAIX2() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDAIX2(cpu) }
 }
 
 func (er *ControlUnit) GetInstOpLDAHLD() func(cpu *Z80) {
@@ -320,12 +348,28 @@ func (er *ControlUnit) GetInstOpIndexedCBPrefix() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpIndexedCBPrefix(cpu) }
 }
 
+func (er *ControlUnit) GetInstOpIndexWait1() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpIndexWait1(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpIndexWait2() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpIndexWait2(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpIndexWait3() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpIndexWait3(cpu) }
+}
+
 func (er *ControlUnit) GetInstOpLDHLbc() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpLDHLbc(cpu) }
 }
 
 func (er *ControlUnit) GetInstOpLDHLde() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpLDHLde(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpLDHLhl() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDHLhl(cpu) }
 }
 
 func (er *ControlUnit) GetInstOpADCHL() func(cpu *Z80) {

@@ -292,7 +292,17 @@ func runSSTCase(t *testing.T, c sstCase) {
 		expected = append(expected, expAccess{cycle: cycIdx, addr: addr, write: s[1] == 'w'})
 	}
 
+	// Debug: print CPU state before execution
+	if os.Getenv("SST_DEBUG") != "" && c.Name == "01 0000" {
+		t.Logf("BEFORE: PC=0x%04X, B=0x%02X, C=0x%02X, next=%v", cpu.pc, cpu.GetB(), cpu.GetC(), cpu.next != nil)
+	}
+
 	runOneInstruction(t, cpu, bus)
+
+	// Debug: print CPU state after execution
+	if os.Getenv("SST_DEBUG") != "" && c.Name == "01 0000" {
+		t.Logf("AFTER: PC=0x%04X, B=0x%02X, C=0x%02X", cpu.pc, cpu.GetB(), cpu.GetC())
+	}
 
 	gotT := bus.cycles
 	wantT := len(c.Cycles)

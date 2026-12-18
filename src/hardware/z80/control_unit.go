@@ -184,7 +184,7 @@ func (er *ControlUnit) CreateModeTable() {
 	er.modeTable[0x03] = er.GetInstOpINC16()
 	er.modeTable[0x04] = er.GetInstOpINC8Reg()
 	er.modeTable[0x05] = er.GetInstOpDEC8Reg()
-	er.modeTable[0x06] = er.GetInstOpLD8ImmHL()
+	er.modeTable[0x06] = er.GetInstOpLD8ImmReg()
 	er.modeTable[0x07] = er.GetInstOpRLCA()
 	er.modeTable[0x08] = er.GetInstOpEXAF()
 	er.modeTable[0x09] = er.GetInstOpADDHL()
@@ -192,7 +192,7 @@ func (er *ControlUnit) CreateModeTable() {
 	er.modeTable[0x0B] = er.GetInstOpDEC16()
 	er.modeTable[0x0C] = er.GetInstOpINC8Reg()
 	er.modeTable[0x0D] = er.GetInstOpDEC8Reg()
-	er.modeTable[0x0E] = er.GetInstOpLD8HL()
+	er.modeTable[0x0E] = er.GetInstOpLD8ImmReg()
 	er.modeTable[0x0F] = er.GetInstOpRRCA()
 	er.modeTable[0x10] = er.GetInstOpDJNZ()
 	er.modeTable[0x11] = er.GetInstOpLDHLde()
@@ -200,7 +200,7 @@ func (er *ControlUnit) CreateModeTable() {
 	er.modeTable[0x13] = er.GetInstOpINC16()
 	er.modeTable[0x14] = er.GetInstOpINC8Reg()
 	er.modeTable[0x15] = er.GetInstOpDEC8Reg()
-	er.modeTable[0x16] = er.GetInstOpLD8RegHL()
+	er.modeTable[0x16] = er.GetInstOpLD8ImmReg()
 	er.modeTable[0x17] = er.GetInstOpRLA()
 	er.modeTable[0x18] = er.GetInstOpJR()
 	er.modeTable[0x19] = er.GetInstOpADDHL()
@@ -208,27 +208,27 @@ func (er *ControlUnit) CreateModeTable() {
 	er.modeTable[0x1B] = er.GetInstOpDEC16()
 	er.modeTable[0x1C] = er.GetInstOpINC8Reg()
 	er.modeTable[0x1D] = er.GetInstOpDEC8Reg()
-	er.modeTable[0x1E] = er.GetInstOpLD8HL()
+	er.modeTable[0x1E] = er.GetInstOpLD8ImmReg()
 	er.modeTable[0x1F] = er.GetInstOpRRA()
 	er.modeTable[0x20] = er.GetInstOpJRcc()
-	er.modeTable[0x21] = er.GetInstOpLDHLbc()
-	er.modeTable[0x22] = er.GetInstOpLDAHL()
+	er.modeTable[0x21] = er.GetInstOpLDHLhl()
+	er.modeTable[0x22] = er.GetInstOpLDnnHL()
 	er.modeTable[0x23] = er.GetInstOpINC16()
 	er.modeTable[0x24] = er.GetInstOpINC8Reg()
 	er.modeTable[0x25] = er.GetInstOpDEC8Reg()
-	er.modeTable[0x26] = er.GetInstOpLD8RegHL()
+	er.modeTable[0x26] = er.GetInstOpLD8ImmReg()
 	er.modeTable[0x27] = er.GetInstOpDAA()
 	er.modeTable[0x28] = er.GetInstOpJRcc()
 	er.modeTable[0x29] = er.GetInstOpADDHL()
-	er.modeTable[0x2A] = er.GetInstOpLDHLA()
+	er.modeTable[0x2A] = er.GetInstOpLDHLnn()
 	er.modeTable[0x2B] = er.GetInstOpDEC16()
 	er.modeTable[0x2C] = er.GetInstOpINC8Reg()
 	er.modeTable[0x2D] = er.GetInstOpDEC8Reg()
-	er.modeTable[0x2E] = er.GetInstOpLD8HL()
+	er.modeTable[0x2E] = er.GetInstOpLD8ImmReg()
 	er.modeTable[0x2F] = er.GetInstOpCPL()
 	er.modeTable[0x30] = er.GetInstOpJRcc()
 	er.modeTable[0x31] = er.GetInstOpLDSPHL()
-	er.modeTable[0x32] = er.GetInstOpLDAHLD()
+	er.modeTable[0x32] = er.GetInstOpLDnnA2()
 	er.modeTable[0x33] = er.GetInstOpINC16()
 	er.modeTable[0x34] = er.GetInstOpINC8HL()
 	er.modeTable[0x35] = er.GetInstOpDEC8HL()
@@ -236,16 +236,23 @@ func (er *ControlUnit) CreateModeTable() {
 	er.modeTable[0x37] = er.GetInstOpSCF()
 	er.modeTable[0x38] = er.GetInstOpJRcc()
 	er.modeTable[0x39] = er.GetInstOpADDHL()
-	er.modeTable[0x3A] = er.GetInstOpLDHLA()
+	er.modeTable[0x3A] = er.GetInstOpLDAIX2()
 	er.modeTable[0x3B] = er.GetInstOpDEC16()
 	er.modeTable[0x3C] = er.GetInstOpINC8Reg()
 	er.modeTable[0x3D] = er.GetInstOpDEC8Reg()
 	er.modeTable[0x3E] = er.GetInstOpLD8ImmA()
 	er.modeTable[0x3F] = er.GetInstOpCCF()
 	for i := 0x40; i <= 0x7F; i++ {
-		if i == 0x76 {
+		switch {
+		case i == 0x76:
 			er.modeTable[i] = er.GetInstOpHalt()
-		} else {
+		case (i & 0x07) == 6:
+			// LD r,(HL) / LD r,(IX+d) — register code 6 in the source field
+			er.modeTable[i] = er.GetInstOpLD8HL()
+		case ((i >> 3) & 0x07) == 6:
+			// LD (HL),r / LD (IX+d),r — register code 6 in the destination field
+			er.modeTable[i] = er.GetInstOpLD8RegHL()
+		default:
 			er.modeTable[i] = er.GetInstOpLD8RegReg()
 		}
 	}

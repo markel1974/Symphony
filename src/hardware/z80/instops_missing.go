@@ -203,15 +203,3 @@ func (er *ControlUnit) InstOpDJNZ(cpu *Z80) {
 		cpu.next = er.GetT6Chain0() // 8 total
 	}
 }
-
-// InstOpJRNC is JR NC,e (jump if no carry).
-func (er *ControlUnit) InstOpJRNC(cpu *Z80) {
-	// JR uses displacement from dispByte; condition code 3 = NC
-	operand := uint16(int8(cpu.dispByte()))
-	taken := cpu.execJRCond(3, operand)
-	if taken {
-		cpu.next = er.GetT10Chain0() // 12 total
-	} else {
-		cpu.next = er.GetT6Chain0() // 8 total
-	}
-}

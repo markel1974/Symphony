@@ -78,6 +78,9 @@ func (er *ControlUnit) InstOpINI(cpu *Z80) {
 	// Reset index prefix after previous instruction completed
 	cpu.indexPrefix = 0
 
+	// Increment R once per instruction (lower 7 bits only)
+	cpu.r = (cpu.r + 1) & 0x7f
+
 	// Fetch opcode and dispatch
 	op := cpu.fetchByte()
 	cpu.opReg = op

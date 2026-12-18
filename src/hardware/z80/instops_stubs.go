@@ -110,7 +110,6 @@ func (er *ControlUnit) InstOpBITRegMem(cpu *Z80) {
 	cpu.next = er.GetT19Chain0()
 }
 
-
 // InstOpDI disables interrupts (IFF1 = IFF2 = 0) (4 T-states).
 func (er *ControlUnit) InstOpDI(cpu *Z80) {
 	cpu.iff1 = false

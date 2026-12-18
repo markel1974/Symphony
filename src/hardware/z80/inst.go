@@ -83,12 +83,11 @@ func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
 		cpu.next = er.GetInstOpIndexedCBPrefix()
 		return
 	}
-	if er.modeTable[op] != nil {
-		cpu.next = er.modeTable[op]
-	} else {
-		// Undefined opcode - treat as NOP
-		cpu.next = er.GetInstOpNOP()
-	}
+	// The DD prefix itself occupies 4 T-states on real hardware: the opcode
+	// fetch above is one, and the Z80 stretches the M1 cycle with 3
+	// additional memory-read wait states. Model that stretch with the
+	// indexed wait chain, which ends by dispatching to the real instruction.
+	cpu.next = er.GetInstOpIndexWait1()
 }
 
 // InstOpFDPrefix handles the FD prefix (IY index register).
@@ -105,8 +104,37 @@ func (er *ControlUnit) InstOpFDPrefix(cpu *Z80) {
 		cpu.next = er.GetInstOpIndexedCBPrefix()
 		return
 	}
-	if er.modeTable[op] != nil {
-		cpu.next = er.modeTable[op]
+	// The FD prefix itself occupies 4 T-states on real hardware: the opcode
+	// fetch above is one, and the Z80 stretches the M1 cycle with 3
+	// additional memory-read wait states. Model that stretch with the
+	// indexed wait chain, which ends by dispatching to the real instruction.
+	cpu.next = er.GetInstOpIndexWait1()
+}
+
+// ---------------------------------------------------------------------------
+// Indexed (DD/FD) prefix stretch — after fetching the index prefix the Z80
+// stretches the following M1 cycle with internal wait T-states while it
+// latches the opcode. The SST traces show these wait states assert no bus
+// pins at all, so they are modeled as pure wait micro-ops that end by
+// dispatching to the real instruction (cpu.opReg holds the prefix, the
+// opcode is fetched by the instruction itself).
+// ---------------------------------------------------------------------------
+
+// InstOpIndexWait1 is the first prefix-stretch micro-op.
+func (er *ControlUnit) InstOpIndexWait1(cpu *Z80) {
+	cpu.next = er.GetInstOpIndexWait2()
+}
+
+// InstOpIndexWait2 is the second prefix-stretch micro-op.
+func (er *ControlUnit) InstOpIndexWait2(cpu *Z80) {
+	cpu.next = er.GetInstOpIndexWait3()
+}
+
+// InstOpIndexWait3 is the third prefix-stretch micro-op; after it the real
+// instruction is dispatched based on cpu.opReg (which holds the prefix byte).
+func (er *ControlUnit) InstOpIndexWait3(cpu *Z80) {
+	if er.modeTable[cpu.opReg] != nil {
+		cpu.next = er.modeTable[cpu.opReg]
 	} else {
 		// Undefined opcode - treat as NOP
 		cpu.next = er.GetInstOpNOP()
