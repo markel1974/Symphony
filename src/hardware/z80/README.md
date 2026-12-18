@@ -1,30 +1,21 @@
 # Z80 CPU Emulation
 
-This package provides an emulator for the Zilog Z80 8-bit CPU. The emulator
-implements the full main opcode set (including CB bit operations and ED
-prefix instructions), the interrupt modes (IM0/IM1/IM2), and NMI handling.
+This package provides a **cycle-accurate** emulator for the Zilog Z80 8-bit CPU, following the mos6510_rev1-style micro-op chain architecture. The emulator implements the full main opcode set (including CB bit operations and ED prefix instructions), the interrupt modes (IM0/IM1/IM2), and NMI handling with exact T-state timing.
 
 ## Architecture
 
-The emulator is table-driven: every opcode maps to an `InstructionTemplate`
-built at CPU creation time by `buildInstructionTable` (table.go). The table
-is compacted at runtime by `compactInstructionTable`, which rewrites each
-template into a dense `Instruction` with a pre-computed T-state count and
-dispatch kind.
+The emulator uses a **micro-op chain** model where each micro-op represents one machine cycle (one bus access or a sequence of T-states). Each opcode is a chain of closures stored in `cpu.next`; `Emulate()` executes exactly one closure (one machine cycle) per call. T-state costs are charged per instruction via `cpu.charge(n)`.
 
 ### Core files
 
 | File | Purpose |
 |------|---------|
-| `z80.go` | Main CPU struct, register state, flags, `Reset`, `Emulate`, instruction fetch/execute, `next` dispatch for interrupts |
-| `op.go` | Base instruction handlers (LD, 8/16-bit arithmetic, stack, jumps, block transfers, single-byte and exchange instructions) |
-| `op_arith.go` | ADC/SBC/CP handlers (immediate and register variants, plus DAA) |
-| `op_logic.go` | AND/OR/XOR handlers |
-| `op_bit.go` | CB prefix: BIT/RES/SET/ROT/SLA/SRA/SRL/RLD/LDD handlers |
-| `op_ed.go` | ED prefix: block search/copy, I/O, negated arithmetic, interrupts setup |
-| `table.go` | Instruction table construction |
-| `instructions.go` | Flags, opcode identifiers, `InstructionType` kinds, template and instruction structs |
-| `bus.go` | Memory/IO bus wrapper |
+| `z80.go` | `Z80` struct with flat fields (`a`, `f`, `aP`, `fP`, `bc`, `de`, `hl`, `sp`, `pc`, `ix`, `iy`, `i`, `r`, etc.), `Emulate()`, `NMI()`, `IRQ()`, `Reset()`, register helpers (`GetByteReg`, `SetByteReg`, `GetWordReg`, `SetWordReg`), flag helpers (`SetFlagValue`, `GetFlag`, `ResetFlag`, etc.) |
+| `microop.go` | `microop{tstates, bytes}` struct, `opTables` array (3×256 for main/CB/ED prefixes), initialization |
+| `microops.go` | Complete instruction set: flag helpers (`logicFlags`, `addFlags`, `subFlags`, `incDecFlags`), condition evaluation (`condTrue`), ALU dispatch (`aluOp`), decoder (`instOpINI`), executors (`execMain`, `execCB`, `execED`, `execIndexPrefix`), instruction helpers (`incReg`, `addHL`, `opByte`, `dispByte`, `readEffHL`, `writeEffHL`), block operations (`execBlockTransfer`, `execBlockCompare`, `execBlockIn`, `execBlockOut`) |
+| `tables.go` | Opcode tables with T-states and operand byte counts for all main/CB/ED opcodes; `initMainTable`, `initCBTable`, `initEDTable` |
+| `interrupts.go` | NMI/IRQ request lines (`TriggerNMI`/`TriggerIRQ`/`ClearIRQ`), interrupt sampling (`compute()`), acknowledge sequences (`instOpNMI`, `instOpIRQ0/1/2`), stack operations (`pushStack`/`popStack`), `serviceNMI`/`serviceIRQ` |
+| `bus.go` | Memory/IO bus wrapper with `Bind` for wiring to real hardware buses |
 | `utils.go` | Helper functions (parity, memory read) |
 
 ### Register layout

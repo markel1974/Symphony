@@ -60,10 +60,15 @@ func TestZ80MicroopTables(t *testing.T) {
 			t.Errorf("main opcode 0x%02X has zero t-states", i)
 		}
 	}
-	// CB table: 0x06 (LD B,B) is 8 T-states, 0 operand bytes (CB instructions
-	// have no operand after the prefix).
-	if opTables[1][0x06].tstates != 8 || opTables[1][0x06].bytes != 0 {
-		t.Errorf("CB 0x06 expected {8,0}, got %+v", opTables[1][0x06])
+	// CB table: 0x06 is RLC (HL) — the (HL) memory form costs 15 T-states, not
+	// the 8 T of a register form. 0 operand bytes (CB instructions have no
+	// operand after the prefix).
+	if opTables[1][0x06].tstates != 15 || opTables[1][0x06].bytes != 0 {
+		t.Errorf("CB 0x06 expected {15,0}, got %+v", opTables[1][0x06])
+	}
+	// A register form (e.g. 0x00 RLC B) is 8 T-states.
+	if opTables[1][0x00].tstates != 8 {
+		t.Errorf("CB 0x00 expected 8, got %+v", opTables[1][0x00])
 	}
 	// ED table: 0x40 (IN B,(C)) is 12 T-states, 0 operand bytes (ED instructions
 	// have no operand after the prefix; port address comes from BC, not an
@@ -77,7 +82,7 @@ func TestZ80MicroopTables(t *testing.T) {
 func newTestCPU(mem []byte) *Z80 {
 	cpu := NewZ80(nil, nil, "test-cpu", 0)
 	cpu.bus = &Bus{
-		Read: func(addr uint16) uint8 { return mem[addr] },
+		Read:  func(addr uint16) uint8 { return mem[addr] },
 		Write: func(addr uint16, value uint8) { mem[addr] = value },
 	}
 	cpu.Reset()

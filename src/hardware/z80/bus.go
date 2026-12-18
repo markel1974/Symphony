@@ -45,12 +45,13 @@ func (b *Bus) Bind(bus references.IZ80Bus) error {
 	b.realWrite = bus.Write
 	b.Read = bus.Read
 	b.Write = bus.Write
-	if b.InterruptAcknowledge == nil {
-		// Without a dedicated interrupt-acknowledge hook the acknowledge
-		// cycle reads the data bus like a normal memory read; devices that
-		// need a distinct acknowledge line should install their own
-		// InterruptAcknowledge function.
-		b.InterruptAcknowledge = bus.Read
+	// The Z80 I/O space is memory-mapped on many systems; without a dedicated
+	// In/Out hook, route port accesses to the bound bus too.
+	if b.In == nil {
+		b.In = bus.Read
+	}
+	if b.Out == nil {
+		b.Out = func(addr uint16, value uint8) { bus.Write(addr, value) }
 	}
 	return nil
 }

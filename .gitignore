@@ -1,6 +1,10 @@
 /vendor/
 /build/
 
+test_data/
+testdata/sst/
+testdata/zex/
+
 .DS_Store
 
 games_list.txt
