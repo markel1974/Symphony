@@ -4,9 +4,17 @@ This package provides a **cycle-accurate** emulator for the Zilog Z80 8-bit CPU,
 
 ## Architecture
 
-The emulator uses a **micro-op chain** model where each micro-op represents one T-state. Each opcode is a chain of closures stored in `cpu.next`; `Emulate()` executes exactly one closure (one T-state) per call. 
+The emulator uses a **micro-op chain** model where each micro-op represents one T-state. Each opcode is a chain of closures stored in `cpu.next`; `Emulate()` executes exactly one closure (one T-state) per call.
 
-**Current implementation status:** The emulator uses bulk T-state accounting via `cpu.cycleCost -= N` at instruction boundaries as a transitional approach while the full per-T-state micro-op chain infrastructure is being built out. This maintains correct total T-state counts for the SST test harness.
+### Execution model invariants
+
+The core is a **temporal machine** (a finite state machine over micro-ops), not an instruction interpreter. `Emulate()` is not `Step()` — it corresponds to a single clock impulse, and the meaning of an instruction is distributed across the chain of micro-ops it triggers. Three invariants define the model:
+
+1. **`Emulate()` = one clock impulse (one T-state).** No cycle counting, no bulk accounting: there is no `cycleCost` in this package.
+2. **`cpu.next` = the next micro-op.** Reading a single function tells you *what* a micro-op does; the instruction's behavior and its total T-state count emerge from composing the chain and are observable only at runtime (`S(t+1) = F(S(t), E(t))`).
+3. **Every micro-op preserves temporal progression.** It models exactly one T-state of bus activity or internal wait, and always leaves `cpu.next` set to a valid micro-op, so the machine can be suspended and resumed at any T-state boundary.
+
+When modifying this package, do not "simplify" `Emulate()` into an instruction loop or reintroduce per-instruction cycle costs: that would destroy the temporal model the whole architecture is built on.
 
 ### Core files
 
@@ -16,10 +24,11 @@ The emulator uses a **micro-op chain** model where each micro-op represents one 
 | `control_unit.go` | `ControlUnit` struct with mode tables, op-id registry, accessor methods (`GetInstOp*`), instruction dispatch (`ReturnToDispatcher`) |
 | `accessors.go` | Typed closure wrappers for `*ControlUnit` methods |
 | `inst.go` | Main instruction implementations: `InstOpINI` (dispatcher), `InstOpNOP`, `InstOpHalt`, `InstOpCBPrefix`, `InstOpEDPrefix`, `InstOpIXPrefix`, `InstOpFDPrefix` |
-| `alu.go`, `alu_extra.go`, `arith16.go`, `load.go`, `shift.go`, `jump.go`, `block.go`, `edops.go` | Instruction implementations by category |
+| `alu_extra.go`, `arith16.go`, `load.go`, `shift.go`, `jump.go`, `block.go`, `edops.go` | Instruction implementations by category |
+| `chains.go`, `chains_accessors.go` | Shared idle-padding chains `T<N>Chain<i>` (N=1..30) and their typed accessors; the final op of every chain calls `ReturnToDispatcher` |
 | `interrupts.go` | NMI/IRQ request lines (`TriggerNMI`/`TriggerIRQ`/`ClearIRQ`), interrupt sampling (`compute()`), acknowledge sequences, stack operations |
 | `microops.go` | Helper functions: `fetchByte`, `fetchWord`, `indexReg`, `readEffHL`, `writeEffHL`, ALU helpers, flag helpers. Deprecated executors (`execCBDeprecated`, `execEDDeprecated`) |
-| `instops_stubs.go`, `instops_missing.go` | Remaining instruction implementations (TODOs) |
+| `instops_split.go`, `instops_stubs.go`, `instops_missing.go` | Remaining instruction implementations |
 
 ### Register layout
 

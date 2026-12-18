@@ -24,7 +24,37 @@ const (
 	REG_HLP = 14
 )
 
-// Z80 emulates the Zilog Z80 8-bit CPU.
+// Z80 emulates the Zilog Z80 8-bit CPU as a clock-driven temporal machine,
+// not an instruction interpreter. The core is a finite state machine over
+// micro-operations (threaded code, same model as mos6510_rev1).
+//
+// Three invariants define the execution model — every change to this package
+// must preserve all of them:
+//
+//  1. Emulate() corresponds to a single clock impulse (one T-state). It never
+//     runs a whole instruction and never counts cycles internally: there is
+//     no cycleCost and no bulk timing accounting anywhere.
+//
+//  2. cpu.next identifies the next micro-op. The meaning of "executing" an
+//     instruction is not contained in any single function — it is distributed
+//     across the network of micro-ops linked by assignments to cpu.next.
+//     Emulate() executes exactly the micro-op cpu.next points to; the
+//     micro-op decides what comes next (another micro-op of the chain, a
+//     padding chain op, or ReturnToDispatcher).
+//
+//  3. Every micro-op must preserve the correct temporal progression: it
+//     models the bus activity (or internal wait) of exactly one T-state and
+//     always leaves cpu.next set to a valid micro-op, so the machine can be
+//     suspended and resumed at any T-state boundary (external devices take
+//     over between Emulate() calls).
+//
+// The state transition is S(t+1) = F(S(t), E(t)): the next state depends on
+// the current register/memory state, the selected micro-op, and external
+// events (bus wait states, NMI/IRQ lines). Reading a single function tells
+// you what a micro-op does, but the instruction's behavior — and its total
+// T-state count — only emerges from composing the chain, and its T-state
+// assignment only exists at runtime. Do not "simplify" Emulate() into an
+// instruction loop: that would destroy the temporal model.
 type Z80 struct {
 	*component.BaseComponent
 	reflect     *Z80Reflect
@@ -421,8 +451,11 @@ func (cpu *Z80) SetWordReg(reg uint8, value uint16) {
 	}
 }
 
-// Emulate executes exactly one micro-op. Micro-ops chain by assigning cpu.next;
-// the decoder (instOpINI) samples interrupts once per instruction boundary.
+// Emulate executes exactly one micro-op — one T-state, one clock impulse.
+// It does NOT execute an instruction: the instruction's meaning is distributed
+// across the chain of micro-ops linked by cpu.next (see the Z80 type doc for
+// the three invariants). The decoder micro-op (InstOpINI) samples interrupts
+// once per instruction boundary.
 //
 // Emulate satisfies the references.IHardware interface (Emulate() with no return
 // value). Callers that need to know whether an interrupt was taken should use

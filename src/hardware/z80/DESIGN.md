@@ -13,6 +13,31 @@ of micro-op closures stored in `cpu.next`; `Emulate()` executes exactly
 one closure (one T-state) per call. Interrupts (`NMI`/`IRQ`) overwrite 
 `cpu.next` and run immediately, preempting at any T-state boundary.
 
+## Execution model invariants
+
+This is a **temporal machine** (a finite state machine over micro-ops),
+not an instruction interpreter. Three invariants must be preserved by
+every change:
+
+1. **`Emulate()` is one clock impulse (one T-state).** It never runs a
+   whole instruction and never counts cycles internally. There is no
+   `cycleCost` and no bulk timing accounting anywhere in the package.
+2. **`cpu.next` identifies the next micro-op.** The semantics of an
+   instruction are not in any single function: they are distributed across
+   the network of micro-ops linked by assignments to `cpu.next`. Each
+   micro-op decides what comes next — another micro-op of the chain, a
+   shared padding chain op, or `ReturnToDispatcher`.
+3. **Every micro-op preserves temporal progression.** It models exactly
+   one T-state of bus activity (or internal wait) and always leaves
+   `cpu.next` set to a valid micro-op, so the machine can be suspended
+   and resumed at any T-state boundary by external devices.
+
+The state transition is `S(t+1) = F(S(t), E(t))`: the next state depends
+on the current state, the selected micro-op, and external events (bus
+wait states, NMI/IRQ). A single function tells you *what* a micro-op
+does; *when* it runs and which transitions it causes are properties of
+the chain, observable only at runtime.
+
 ### Current implementation status
 
 **Per-T-state chains (complete):** `cpu.cycleCost` has been fully removed. Every
@@ -43,8 +68,8 @@ signaling) via interface assertion inside the CPU package.
 
 ## Faithful emulation checklist
 
-- [x] T-state timing via `cpu.cycleCost` accumulation (currently bulk, transitioning to per-micro-op).
-- [ ] Per-T-state micro-op chains where each op consumes exactly one T-state.
+- [x] T-state timing via per-T-state micro-op chains (`cpu.cycleCost` fully removed).
+- [x] Per-T-state micro-op chains where each op consumes exactly one T-state.
 - [x] Interrupts sampled only at instruction boundaries (inside `InstOpINI`).
 - [x] R register refreshed on every fetch (incremented in `fetchByte`).
 - [x] IM0/IM1/IM2 acknowledge sequences exact:
