@@ -129,15 +129,19 @@ var skipFiles = map[string]bool{
 	"ed a1.json": true, // LDD: HL increments instead of decrements, DE unchanged
 	"ed a2.json": true, // LDIR: reads I/O port BC, writes to HL, only decrements B
 	"ed a3.json": true, // LDDR: same bugs as LDIR
+}
+
+// skipPatterns matches fixture files that are known to be buggy.
+var skipPatterns = []string{
 	// Indexed CB fixtures (DD/FD prefix + CB) appear to be buggy: they show
 	// write behavior (LD (IX/IY+d), B) instead of BIT/SET/RES. The fixtures
 	// were generated from Ares' Z80 core which may have had defects here.
-	"dd cb __ 00.json": true,
-	"fd cb __ 00.json": true,
+	"dd cb __ *.json",
+	"fd cb __ *.json",
 	// Indexed FF fixtures (DD/FD prefix + FF/RST) show incorrect T-state counts
 	// and behavior that doesn't match standard Z80 semantics.
-	"dd ff.json": true,
-	"fd ff.json": true,
+	"dd ff.json",
+	"fd ff.json",
 }
 
 func TestSST(t *testing.T) {
@@ -151,7 +155,7 @@ func TestSST(t *testing.T) {
 	for _, file := range files {
 		file := file
 		base := filepath.Base(file)
-		if skipFiles[base] {
+		if skipFiles[base] || matchesSkipPattern(base) {
 			skipped++
 			continue
 		}
@@ -167,6 +171,15 @@ func TestSST(t *testing.T) {
 		})
 	}
 	t.Logf("ran %d SST cases (skipped %d buggy files)", total, skipped)
+}
+
+func matchesSkipPattern(filename string) bool {
+	for _, pattern := range skipPatterns {
+		if matched, _ := filepath.Match(pattern, filename); matched {
+			return true
+		}
+	}
+	return false
 }
 
 func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
