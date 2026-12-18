@@ -12,15 +12,22 @@ import (
 // ---------------------------------------------------------------------------
 
 type ControlUnit struct {
-	opContainer       map[reflect.Value]string
-	opReverseContainer map[string]reflect.Value
-	modeTable         []func(cpu *Z80) // Mode table for interrupt modes (IM0/IM1/IM2)
+	opContainer        map[uintptr]string
+	opReverseContainer map[string]uintptr
+	modeTable          []func(cpu *Z80) // Mode table for interrupt modes (IM0/IM1/IM2)
+	
+	// CB instruction table — dispatch for 0xCB-prefixed opcodes
+	cbTable [256]func(cpu *Z80)
+	
+	// Wrapper functions for each micro-op, registered for lookup
+	wrappers map[string]func(cpu *Z80)
 }
 
 func NewControlUnit() *ControlUnit {
 	er := &ControlUnit{
-		opContainer:        make(map[reflect.Value]string),
-		opReverseContainer: make(map[string]reflect.Value),
+		opContainer:        make(map[uintptr]string),
+		opReverseContainer: make(map[string]uintptr),
+		wrappers:           make(map[string]func(cpu *Z80)),
 	}
 
 	// Instruction fetch / decode
@@ -230,26 +237,29 @@ func NewControlUnit() *ControlUnit {
 // addOpId registers a micro-op method value with a short name.
 func (er *ControlUnit) addOpId(op interface{}, id string) {
 	v := reflect.ValueOf(op)
-	er.opContainer[v] = id
-	er.opReverseContainer[id] = v
+	ptr := v.Pointer()
+	er.opContainer[ptr] = id
+	er.opReverseContainer[id] = ptr
 }
 
-// GetOpFn returns the function corresponding to the given op id.
-func (er *ControlUnit) GetOpFn(id string) func(cpu *Z80) {
-	v, ok := er.opReverseContainer[id]
-	if !ok {
-		return nil
-	}
-	fn, ok := v.Interface().(func(cpu *Z80))
-	if !ok {
-		return nil
-	}
-	return fn
+// GetOpFn returns whether the given op id is registered. The mode table
+// stores the actual functions; the pointer registry is for id lookups only.
+func (er *ControlUnit) GetOpFn(id string) bool {
+	_, ok := er.opReverseContainer[id]
+	return ok
+}
+
+// ReturnToDispatcher sets the next micro-op to the dispatcher and marks
+// that we're at an instruction boundary. All instruction micro-ops should
+// call this instead of directly setting cpu.next.
+func (er *ControlUnit) ReturnToDispatcher(cpu *Z80) {
+	cpu.atInstructionBoundary = true
+	cpu.next = er.GetInstOpINI()
 }
 
 // GetOpId returns the id for the given micro-op function.
 func (er *ControlUnit) GetOpId(fn func(cpu *Z80)) string {
-	return er.opContainer[reflect.ValueOf(fn)]
+	return er.opContainer[reflect.ValueOf(fn).Pointer()]
 }
 
 // CreateOpTable builds the main opcode table: index is the opcode byte, value

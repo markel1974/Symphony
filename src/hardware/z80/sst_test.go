@@ -203,23 +203,20 @@ func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
 
 // runOneInstruction advances the micro-op chain for exactly one instruction.
 // In the micro-op model, each Emulate() call executes one micro-op (one machine
-// cycle). We run the dispatcher first, then run enough micro-ops to complete
-// the instruction. Most instructions complete in 1-3 micro-ops after dispatch.
+// cycle). We run the dispatcher first, then run micro-ops until the instruction
+// completes (detected by the atInstructionBoundary flag).
 func runOneInstruction(cpu *Z80, bus *sstBus) {
 	startCycles := -cpu.cycleCost
 	
-	// Run dispatcher (fetches opcode, sets up next micro-op)
+	// Clear the boundary flag and run the dispatcher
+	cpu.atInstructionBoundary = false
 	cpu.Emulate()
 	
-	// Run micro-ops until we're back at the dispatcher (instruction complete)
-	// or hit a reasonable limit. We use a counter since func values can't be compared.
-	dispatcherID := cpu.cu.GetOpId(cpu.cu.InstOpINI)
-	for i := 0; i < 50; i++ {
+	// Run micro-ops until the instruction completes. The dispatcher sets
+	// atInstructionBoundary = true when an instruction micro-op calls
+	// ReturnToDispatcher. Add a safety limit to prevent infinite loops.
+	for i := 0; i < 100 && !cpu.atInstructionBoundary; i++ {
 		cpu.Emulate()
-		// If next is the dispatcher again, instruction is complete
-		if cpu.cu.GetOpId(cpu.next) == dispatcherID {
-			break
-		}
 	}
 	
 	bus.cycles = -cpu.cycleCost - startCycles

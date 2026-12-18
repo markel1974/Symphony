@@ -14,17 +14,17 @@ func (er *ControlUnit) InstOpLD(cpu *Z80) {
 	if dst == 6 {
 		// LD (HL),r — store via HL
 		cpu.storeByteHL(val)
-		cpu.charge(5)
+		cpu.cycleCost -=(5)
 	} else if src == 6 {
 		// LD r,(HL) — load via HL
 		val = cpu.fetchByteHL()
 		cpu.SetByteReg(dst, val)
-		cpu.charge(5)
+		cpu.cycleCost -=(5)
 	} else {
 		cpu.SetByteReg(dst, val)
-		cpu.charge(4)
+		cpu.cycleCost -=(4)
 	}
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpLDA is the micro-op for LD A,(BC) / LD A,(DE) / LD (BC),A / LD (DE),A.
@@ -39,8 +39,8 @@ func (er *ControlUnit) InstOpLDA(cpu *Z80) {
 	case 0x12: // LD (DE),A
 		cpu.bus.Write(cpu.de, cpu.a)
 	}
-	cpu.charge(7)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(7)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpLDBCHL is the micro-op for LD BC,(nn) / LD DE,(nn) / LD HL,(nn).
@@ -48,15 +48,15 @@ func (er *ControlUnit) InstOpLDBCHL(cpu *Z80) {
 	lo := cpu.fetchByte()
 	hi := cpu.fetchByte()
 	cpu.SetWordReg((cpu.opReg>>4)&3, uint16(hi)<<8|uint16(lo))
-	cpu.charge(11)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(11)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpLDSPL is the micro-op for LD SP,HL.
 func (er *ControlUnit) InstOpLDSPL(cpu *Z80) {
 	cpu.sp = cpu.hl
-	cpu.charge(6)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(6)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpLDPCHL is the micro-op for LD (nn),HL / LD HL,(nn).
@@ -69,21 +69,21 @@ func (er *ControlUnit) InstOpLDPCHL(cpu *Z80) {
 		l := cpu.bus.Read(addr)
 		h := cpu.bus.Read(addr+1)
 		cpu.hl = uint16(l) | uint16(h)<<8
-		cpu.charge(16)
+		cpu.cycleCost -=(16)
 	} else {
 		// LD (nn),HL
 		cpu.bus.Write(addr, uint8(cpu.hl))
 		cpu.bus.Write(addr+1, uint8(cpu.hl>>8))
-		cpu.charge(13)
+		cpu.cycleCost -=(13)
 	}
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpLDSPHL is the micro-op for LD SP,HL.
 func (er *ControlUnit) InstOpLDSPHL(cpu *Z80) {
 	cpu.sp = cpu.hl
-	cpu.charge(6)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(6)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpLDAI1 is the micro-op for LD A,I / LD A,R.
@@ -94,8 +94,8 @@ func (er *ControlUnit) InstOpLDAI1(cpu *Z80) {
 		cpu.a = cpu.r
 	}
 	cpu.logicFlags(cpu.a)
-	cpu.charge(9)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(9)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpLDIAR is the micro-op for LD I,A / LD R,A.
@@ -105,8 +105,8 @@ func (er *ControlUnit) InstOpLDIAR(cpu *Z80) {
 	} else {
 		cpu.r = cpu.a & 0x7f
 	}
-	cpu.charge(9)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(9)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpLDAI2 is the micro-op for LD (BC),HL / LD (DE),HL.
@@ -118,8 +118,8 @@ func (er *ControlUnit) InstOpLDAI2(cpu *Z80) {
 		cpu.bus.Write(cpu.bc, uint8(cpu.hl))
 		cpu.bus.Write(cpu.bc+1, uint8(cpu.hl>>8))
 	}
-	cpu.charge(10)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(10)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpLDAI3 is the micro-op for LD HL,(BC) / LD HL,(DE).
@@ -133,6 +133,6 @@ func (er *ControlUnit) InstOpLDAI3(cpu *Z80) {
 		h := cpu.bus.Read(cpu.bc+1)
 		cpu.hl = uint16(l) | uint16(h)<<8
 	}
-	cpu.charge(10)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(10)
+	er.ReturnToDispatcher(cpu)
 }

@@ -55,7 +55,7 @@ func (er *ControlUnit) InstOpJMP(cpu *Z80) {
 	lo := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	cpu.addrReg = uint16(lo)
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpJMP1
 }
 
@@ -67,7 +67,7 @@ func (er *ControlUnit) InstOpJMP1(cpu *Z80) {
 	hi := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	cpu.addrReg = uint16(hi)<<8 | uint16(cpu.addrReg&0xff)
-	cpu.charge(2)
+	cpu.cycleCost -=(2)
 	cpu.pc = cpu.addrReg
 	cpu.next = er.InstOpINI
 }
@@ -78,7 +78,7 @@ func (er *ControlUnit) InstOpJMP1(cpu *Z80) {
 func (er *ControlUnit) InstOpJR(cpu *Z80) {
 	disp := int8(cpu.bus.Read(cpu.pc))
 	cpu.pc++
-	cpu.charge(5)
+	cpu.cycleCost -=(5)
 	cpu.pc = uint16(int32(cpu.pc) + int32(disp))
 	cpu.next = er.InstOpINI
 }
@@ -91,7 +91,7 @@ func (er *ControlUnit) InstOpJR(cpu *Z80) {
 func (er *ControlUnit) InstOpJRcc(cpu *Z80) {
 	if !er.condTest(cpu, er.condBits(cpu)) {
 		cpu.pc++
-		cpu.charge(3)
+		cpu.cycleCost -=(3)
 		cpu.next = er.InstOpINI
 		return
 	}
@@ -104,7 +104,7 @@ func (er *ControlUnit) InstOpJRcc(cpu *Z80) {
 func (er *ControlUnit) InstOpJRccFetch(cpu *Z80) {
 	disp := int8(cpu.bus.Read(cpu.pc))
 	cpu.pc++
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	cpu.pc = uint16(int32(cpu.pc) + int32(disp))
 	cpu.next = er.InstOpINI
 }
@@ -117,14 +117,14 @@ func (er *ControlUnit) InstOpJRccFetch(cpu *Z80) {
 func (er *ControlUnit) InstOpJPcc(cpu *Z80) {
 	if !er.condTest(cpu, er.condBits(cpu)) {
 		cpu.pc += 2
-		cpu.charge(3)
+		cpu.cycleCost -=(3)
 		cpu.next = er.InstOpINI
 		return
 	}
 	lo := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	cpu.addrReg = uint16(lo)
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpJPccFetch
 }
 
@@ -135,7 +135,7 @@ func (er *ControlUnit) InstOpJPccFetch(cpu *Z80) {
 	hi := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	cpu.addrReg = uint16(hi)<<8 | uint16(cpu.addrReg&0xff)
-	cpu.charge(2)
+	cpu.cycleCost -=(2)
 	cpu.pc = cpu.addrReg
 	cpu.next = er.InstOpINI
 }
@@ -145,7 +145,7 @@ func (er *ControlUnit) InstOpJPccFetch(cpu *Z80) {
 //go:nosplit
 func (er *ControlUnit) InstOpJPHL(cpu *Z80) {
 	cpu.pc = cpu.GetWordReg(REG_HL)
-	cpu.charge(1)
+	cpu.cycleCost -=(1)
 	cpu.next = er.InstOpINI
 }
 
@@ -160,7 +160,7 @@ func (er *ControlUnit) InstOpCALL(cpu *Z80) {
 	lo := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	cpu.addrReg = uint16(lo)
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpCALL1
 }
 
@@ -172,10 +172,10 @@ func (er *ControlUnit) InstOpCALL1(cpu *Z80) {
 	hi := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	cpu.addrReg = uint16(hi)<<8 | uint16(cpu.addrReg&0xff)
-	cpu.charge(2)
+	cpu.cycleCost -=(2)
 	// Push return address (PC now points past the 3-byte instruction).
 	cpu.pushWord(cpu.pc)
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.pc = cpu.addrReg
 	cpu.next = er.InstOpINI
 }
@@ -188,14 +188,14 @@ func (er *ControlUnit) InstOpCALL1(cpu *Z80) {
 func (er *ControlUnit) InstOpCALLcc(cpu *Z80) {
 	if !er.condTest(cpu, er.condBits(cpu)) {
 		cpu.pc += 2
-		cpu.charge(3)
+		cpu.cycleCost -=(3)
 		cpu.next = er.InstOpINI
 		return
 	}
 	lo := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	cpu.addrReg = uint16(lo)
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpCALLccFetch
 }
 
@@ -206,9 +206,9 @@ func (er *ControlUnit) InstOpCALLccFetch(cpu *Z80) {
 	hi := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	cpu.addrReg = uint16(hi)<<8 | uint16(cpu.addrReg&0xff)
-	cpu.charge(2)
+	cpu.cycleCost -=(2)
 	cpu.pushWord(cpu.pc)
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.pc = cpu.addrReg
 	cpu.next = er.InstOpINI
 }
@@ -222,7 +222,7 @@ func (er *ControlUnit) InstOpCALLccFetch(cpu *Z80) {
 //go:nosplit
 func (er *ControlUnit) InstOpRET(cpu *Z80) {
 	cpu.pc = cpu.popWord()
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpINI
 }
 
@@ -232,12 +232,12 @@ func (er *ControlUnit) InstOpRET(cpu *Z80) {
 //go:nosplit
 func (er *ControlUnit) InstOpRETcc(cpu *Z80) {
 	if !er.condTest(cpu, er.condBits(cpu)) {
-		cpu.charge(2)
+		cpu.cycleCost -=(2)
 		cpu.next = er.InstOpINI
 		return
 	}
 	cpu.pc = cpu.popWord()
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpINI
 }
 
@@ -246,7 +246,7 @@ func (er *ControlUnit) InstOpRETcc(cpu *Z80) {
 //go:nosplit
 func (er *ControlUnit) InstOpRETN(cpu *Z80) {
 	cpu.pc = cpu.popWord()
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	cpu.next = er.InstOpINI
 }
 
@@ -262,7 +262,7 @@ func (er *ControlUnit) InstOpRETN1(cpu *Z80) {
 //go:nosplit
 func (er *ControlUnit) InstOpRETRN(cpu *Z80) {
 	cpu.pc = cpu.popWord()
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	cpu.next = er.InstOpINI
 }
 
@@ -278,7 +278,7 @@ func (er *ControlUnit) InstOpRETRN1(cpu *Z80) {
 //go:nosplit
 func (er *ControlUnit) InstOpRETRNcc(cpu *Z80) {
 	cpu.pc = cpu.popWord()
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	cpu.next = er.InstOpINI
 }
 
@@ -293,9 +293,9 @@ func (er *ControlUnit) InstOpRETRNcc(cpu *Z80) {
 //go:nosplit
 func (er *ControlUnit) InstOpRST(cpu *Z80) {
 	cpu.pushWord(cpu.pc)
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.pc = uint16(cpu.opReg & 0x38)
-	cpu.charge(2)
+	cpu.cycleCost -=(2)
 	cpu.next = er.InstOpINI
 }
 

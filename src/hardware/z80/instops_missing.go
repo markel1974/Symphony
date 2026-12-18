@@ -33,8 +33,8 @@ func (er *ControlUnit) InstOpINC(cpu *Z80) {
 		cpu.SetByteReg(r, result)
 	}
 	
-	cpu.charge(4)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(4)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpDEC performs the register decrement: DEC r.
@@ -60,8 +60,8 @@ func (er *ControlUnit) InstOpDEC(cpu *Z80) {
 		cpu.SetByteReg(r, result)
 	}
 	
-	cpu.charge(4)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(4)
+	er.ReturnToDispatcher(cpu)
 }
 
 // ---- INC / DEC 16-bit ----
@@ -84,8 +84,8 @@ func (er *ControlUnit) InstOpPUSH(cpu *Z80) {
 		val = uint16(cpu.GetA())<<8 | uint16(cpu.GetF())
 	}
 	cpu.pushWord(val)
-	cpu.charge(11)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(11)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpPOP pops a 16-bit register from the stack.
@@ -103,8 +103,8 @@ func (er *ControlUnit) InstOpPOP(cpu *Z80) {
 		cpu.SetA(uint8(val >> 8))
 		cpu.SetF(uint8(val))
 	}
-	cpu.charge(10)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(10)
+	er.ReturnToDispatcher(cpu)
 }
 
 // ---- EX family ----
@@ -112,8 +112,8 @@ func (er *ControlUnit) InstOpPOP(cpu *Z80) {
 // InstOpEX exchanges DE and HL.
 func (er *ControlUnit) InstOpEX(cpu *Z80) {
 	cpu.de, cpu.hl = cpu.hl, cpu.de
-	cpu.charge(4)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(4)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpEX1 exchanges the CPU registers with the alternate set: EXX.
@@ -123,16 +123,16 @@ func (er *ControlUnit) InstOpEX1(cpu *Z80) {
 	cpu.bc, cpu.bcP = cpu.bcP, cpu.bc
 	cpu.de, cpu.deP = cpu.deP, cpu.de
 	cpu.hl, cpu.hlP = cpu.hlP, cpu.hl
-	cpu.charge(4)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(4)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpEXAF exchanges AF with the alternate AF.
 func (er *ControlUnit) InstOpEXAF(cpu *Z80) {
 	cpu.a, cpu.aP = cpu.aP, cpu.a
 	cpu.f, cpu.fP = cpu.fP, cpu.f
-	cpu.charge(4)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(4)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpEXAF1 is an alias of EXAF.
@@ -149,43 +149,43 @@ func (er *ControlUnit) InstOpEXAF1(cpu *Z80) {
 // InstOpLDDR1 performs one iteration of LDDR.
 func (er *ControlUnit) InstOpLDDR1(cpu *Z80) {
 	cpu.execBlockTransfer(false, true)
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpCPIR1 performs one iteration of CPIR.
 func (er *ControlUnit) InstOpCPIR1(cpu *Z80) {
 	cpu.execBlockCompare(true, false)
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpCPDR1 performs one iteration of CPDR.
 func (er *ControlUnit) InstOpCPDR1(cpu *Z80) {
 	cpu.execBlockCompare(false, true)
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpINIR1 performs one iteration of INIR.
 func (er *ControlUnit) InstOpINIR1(cpu *Z80) {
 	cpu.execBlockIn(true, false)
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpINDR1 performs one iteration of INDR.
 func (er *ControlUnit) InstOpINDR1(cpu *Z80) {
 	cpu.execBlockIn(false, true)
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpOTIR1 performs one iteration of OTIR.
 func (er *ControlUnit) InstOpOTIR1(cpu *Z80) {
 	cpu.execBlockOut(true, false)
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpOTDR1 performs one iteration of OTDR.
 func (er *ControlUnit) InstOpOTDR1(cpu *Z80) {
 	cpu.execBlockOut(false, true)
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // ---- ED misc ----
@@ -193,29 +193,29 @@ func (er *ControlUnit) InstOpOTDR1(cpu *Z80) {
 // InstOpRLD1 is the first half of the RLD chain.
 func (er *ControlUnit) InstOpRLD1(cpu *Z80) {
 	cpu.execRLD()
-	cpu.charge(18)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(18)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpRLD2 is the second half of the RLD chain.
 func (er *ControlUnit) InstOpRLD2(cpu *Z80) {
 	cpu.execRLD()
-	cpu.charge(18)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(18)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpRRD1 is the first half of the RRD chain.
 func (er *ControlUnit) InstOpRRD1(cpu *Z80) {
 	cpu.execRRD()
-	cpu.charge(18)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(18)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpRRD2 is the second half of the RRD chain.
 func (er *ControlUnit) InstOpRRD2(cpu *Z80) {
 	cpu.execRRD()
-	cpu.charge(18)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(18)
+	er.ReturnToDispatcher(cpu)
 }
 
 // ---- Interrupt mode ops ----
@@ -229,15 +229,15 @@ func (er *ControlUnit) InstOpDJNZ(cpu *Z80) {
 	// DJNZ uses the displacement byte as operand
 	operand := uint16(int8(cpu.dispByte()))
 	cpu.execDJNZ(operand)
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpJP performs JP nn.
 func (er *ControlUnit) InstOpJP(cpu *Z80) {
 	// JP nn: load PC from next 2 bytes
 	cpu.pc = uint16(cpu.opByte())<<8 | uint16(cpu.fetchByte())
-	cpu.charge(10)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(10)
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpJRNC is JR NC,e (jump if no carry).
@@ -245,5 +245,5 @@ func (er *ControlUnit) InstOpJRNC(cpu *Z80) {
 	// JR uses displacement from dispByte; condition code 3 = NC
 	operand := uint16(int8(cpu.dispByte()))
 	cpu.execJRCond(3, operand)
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }

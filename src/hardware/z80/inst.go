@@ -25,8 +25,8 @@ func (er *ControlUnit) InstOpHalt(cpu *Z80) {
 
 // InstOpNOP is a no-op instruction.
 func (er *ControlUnit) InstOpNOP(cpu *Z80) {
-	cpu.charge(4)
-	cpu.next = er.GetInstOpINI()
+	cpu.cycleCost -=(4)
+	er.ReturnToDispatcher(cpu)
 }
 
 // ---------------------------------------------------------------------------
@@ -42,20 +42,48 @@ func (er *ControlUnit) InstOpNOP(cpu *Z80) {
 
 // InstOpCBPrefix handles the CB prefix.
 func (er *ControlUnit) InstOpCBPrefix(cpu *Z80) {
-	cpu.execCB()
+	cpu.execCBDeprecated()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpEDPrefix handles the ED prefix.
 func (er *ControlUnit) InstOpEDPrefix(cpu *Z80) {
-	cpu.execED()
+	cpu.execEDDeprecated()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpIXPrefix handles the DD prefix (IX index register).
+// Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
-	cpu.execIndexPrefix(0xDD)
+	cpu.indexPrefix = 0xDD
+	cpu.cycleCost -=(4) // Prefix costs 4 T-states
+	
+	// Fetch the indexed opcode without incrementing R
+	op := cpu.fetchByteNoR()
+	cpu.opReg = op
+	
+	if er.modeTable[op] != nil {
+		cpu.next = er.modeTable[op]
+	} else {
+		// Undefined opcode - treat as NOP
+		cpu.next = er.GetInstOpNOP()
+	}
 }
 
 // InstOpFDPrefix handles the FD prefix (IY index register).
+// Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpFDPrefix(cpu *Z80) {
-	cpu.execIndexPrefix(0xFD)
+	cpu.indexPrefix = 0xFD
+	cpu.cycleCost -=(4) // Prefix costs 4 T-states
+	
+	// Fetch the indexed opcode without incrementing R
+	op := cpu.fetchByteNoR()
+	cpu.opReg = op
+	
+	if er.modeTable[op] != nil {
+		cpu.next = er.modeTable[op]
+	} else {
+		// Undefined opcode - treat as NOP
+		cpu.next = er.GetInstOpNOP()
+	}
 }

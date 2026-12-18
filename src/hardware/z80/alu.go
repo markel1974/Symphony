@@ -8,7 +8,7 @@ package z80
 
 // InstOpADD implements the ADD A,n and ADD A,r micro-op chains.
 func (er *ControlUnit) InstOpADD(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	op := cpu.opReg
 	
 	// Fetch source operand based on register code
@@ -36,13 +36,13 @@ func (er *ControlUnit) InstOpADD(cpu *Z80) {
 	// Use verified ALU operation
 	cpu.aluOp(0, src) // 0 = ADD A,v
 	
-	cpu.charge(3) // Additional cycles for operand fetch
+	cpu.cycleCost -=(3) // Additional cycles for operand fetch
 	cpu.next = er.InstOpINI
 }
 
 // InstOpADC implements the ADC A,n and ADC A,r micro-op chains.
 func (er *ControlUnit) InstOpADC(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	op := cpu.opReg
 	
 	// Fetch source operand
@@ -70,13 +70,13 @@ func (er *ControlUnit) InstOpADC(cpu *Z80) {
 	// Use verified ALU operation
 	cpu.aluOp(1, src) // 1 = ADC A,v
 	
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpINI
 }
 
 // InstOpSUB implements the SUB n and SUB r micro-op chains.
 func (er *ControlUnit) InstOpSUB(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	op := cpu.opReg
 	
 	// Fetch source operand
@@ -104,13 +104,13 @@ func (er *ControlUnit) InstOpSUB(cpu *Z80) {
 	// Use verified ALU operation
 	cpu.aluOp(2, src) // 2 = SUB v
 	
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpINI
 }
 
 // InstOpSBC implements the SBC A,n and SBC A,r micro-op chains.
 func (er *ControlUnit) InstOpSBC(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	op := cpu.opReg
 	
 	// Fetch source operand
@@ -138,13 +138,13 @@ func (er *ControlUnit) InstOpSBC(cpu *Z80) {
 	// Use verified ALU operation
 	cpu.aluOp(3, src) // 3 = SBC A,v
 	
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpINI
 }
 
 // InstOpAND implements the AND n and AND r micro-op chains.
 func (er *ControlUnit) InstOpAND(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	op := cpu.opReg
 	
 	// Fetch source operand
@@ -172,13 +172,13 @@ func (er *ControlUnit) InstOpAND(cpu *Z80) {
 	// Use verified ALU operation
 	cpu.aluOp(4, src) // 4 = AND v
 	
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpINI
 }
 
 // InstOpXOR implements the XOR n and XOR r micro-op chains.
 func (er *ControlUnit) InstOpXOR(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	op := cpu.opReg
 	
 	// Fetch source operand
@@ -206,13 +206,13 @@ func (er *ControlUnit) InstOpXOR(cpu *Z80) {
 	// Use verified ALU operation
 	cpu.aluOp(5, src) // 5 = XOR v
 	
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpINI
 }
 
 // InstOpOR implements the OR n and OR r micro-op chains.
 func (er *ControlUnit) InstOpOR(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	op := cpu.opReg
 	
 	// Fetch source operand
@@ -240,13 +240,13 @@ func (er *ControlUnit) InstOpOR(cpu *Z80) {
 	// Use verified ALU operation
 	cpu.aluOp(6, src) // 6 = OR v
 	
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpINI
 }
 
 // InstOpCP implements the CP n and CP r micro-op chains.
 func (er *ControlUnit) InstOpCP(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 	op := cpu.opReg
 	
 	// Fetch source operand
@@ -274,6 +274,6 @@ func (er *ControlUnit) InstOpCP(cpu *Z80) {
 	// Use verified ALU operation
 	cpu.aluOp(7, src) // 7 = CP v
 	
-	cpu.charge(3)
+	cpu.cycleCost -=(3)
 	cpu.next = er.InstOpINI
 }

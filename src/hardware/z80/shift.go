@@ -7,7 +7,7 @@ package z80
 
 // InstOpShift implements the CB shift/rotate instruction chains.
 func (er *ControlUnit) InstOpShift(cpu *Z80) {
-	cpu.charge(8) // 8 T-states for most CB ops
+	cpu.cycleCost -=(8) // 8 T-states for most CB ops
 	op := cpu.opReg
 	reg := op & 0x07
 	opType := (op >> 6) & 0x03
@@ -33,7 +33,7 @@ func (er *ControlUnit) InstOpShift(cpu *Z80) {
 			val = cpu.readEffHL()
 		} else {
 			val = cpu.bus.Read(uint16(cpu.indexPrefix) + uint16(cpu.opByte()))
-			cpu.charge(3)
+			cpu.cycleCost -=(3)
 		}
 	case 7:
 		val = cpu.a
@@ -113,16 +113,18 @@ func (er *ControlUnit) InstOpShift(cpu *Z80) {
 	case 5:
 		cpu.hl = cpu.hl&0xff00 | uint16(val)
 	case 6:
-		if cpu.indexPrefix == 0 {
+		idx := cpu.indexReg()
+		if idx == 0 {
 			cpu.writeEffHL(val)
 		} else {
-			cpu.bus.Write(uint16(cpu.indexPrefix)+uint16(cpu.opByte()), val)
+			disp := int8(cpu.bus.Read(cpu.pc - 1))
+			cpu.bus.Write(uint16(int16(idx)+int16(disp)), val)
 		}
 	case 7:
 		cpu.a = val
 	}
 
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpBIT implements BIT b,r micro-op chains specifically.
@@ -151,7 +153,7 @@ func (er *ControlUnit) InstOpBIT(cpu *Z80) {
 			val = cpu.readEffHL()
 		} else {
 			val = cpu.bus.Read(uint16(cpu.indexPrefix) + uint16(cpu.opByte()))
-			cpu.charge(3)
+			cpu.cycleCost -=(3)
 		}
 	case 7:
 		val = cpu.a
@@ -165,19 +167,19 @@ func (er *ControlUnit) InstOpBIT(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_P, result == 0)
 	cpu.setXY(cpu.a)
 
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpRLD implements the RLD (rotate left digit) instruction.
 func (er *ControlUnit) InstOpRLD(cpu *Z80) {
-	cpu.charge(8)
+	cpu.cycleCost -=(8)
 	cpu.execRLD()
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpDAA implements the DAA (decimal adjust accumulator) instruction.
 func (er *ControlUnit) InstOpDAA(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 
 	a := cpu.a
 	carry := cpu.GetFlag(FLAG_C)
@@ -199,12 +201,12 @@ func (er *ControlUnit) InstOpDAA(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_H, false)
 	cpu.setXY(cpu.a)
 
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpCPL implements the CPL (complement accumulator) instruction.
 func (er *ControlUnit) InstOpCPL(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 
 	// Complement A
 	cpu.a = ^cpu.a
@@ -213,24 +215,24 @@ func (er *ControlUnit) InstOpCPL(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_N, true)
 	cpu.SetFlagValue(FLAG_H, true)
 
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpSCF implements the SCF (set carry flag) instruction.
 func (er *ControlUnit) InstOpSCF(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 
 	// Set carry flag, clear N and H
 	cpu.SetFlagValue(FLAG_C, true)
 	cpu.SetFlagValue(FLAG_N, false)
 	cpu.SetFlagValue(FLAG_H, false)
 
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpCCF implements the CCF (complement carry flag) instruction.
 func (er *ControlUnit) InstOpCCF(cpu *Z80) {
-	cpu.charge(4)
+	cpu.cycleCost -=(4)
 
 	// Complement carry flag, clear N and H
 	carry := !cpu.GetFlag(FLAG_C)
@@ -238,5 +240,5 @@ func (er *ControlUnit) InstOpCCF(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_N, false)
 	cpu.SetFlagValue(FLAG_H, false)
 
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }

@@ -65,6 +65,8 @@ type Z80 struct {
 	// Micro-op chain temporary registers (mos6510-style)
 	opReg     uint8  // operand byte fetched during micro-op chain
 	wordReg   uint16 // 16-bit value (immediate, address, etc.)
+	
+	atInstructionBoundary bool // true when cpu.next is the dispatcher (instruction complete)
 	addrReg   uint16 // memory address for read/write micro-ops
 	dataReg   uint8  // data register for ALU operations
 	tmpReg    uint8  // temporary register for intermediate results

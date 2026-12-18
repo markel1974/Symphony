@@ -38,6 +38,14 @@ func (cpu *Z80) fetchByte() uint8 {
 	return v
 }
 
+// fetchByteNoR reads a byte from PC without incrementing the R register.
+// Used for fetching the opcode after an index prefix.
+func (cpu *Z80) fetchByteNoR() uint8 {
+	v := cpu.bus.Read(cpu.pc)
+	cpu.pc++
+	return v
+}
+
 // fetchWord reads a 16-bit immediate (low byte first) from PC.
 func (cpu *Z80) fetchWord() uint16 {
 	lo := uint16(cpu.fetchByte())
@@ -347,33 +355,16 @@ func (cpu *Z80) writeEffHL(v uint8) {
 	cpu.bus.Write(cpu.hl, v)
 }
 
-// execIndexPrefix consumes a DD/FD index prefix byte and dispatches the
-// following opcode with index substitution enabled. Prefixes chain (DD DD NOP
-// executes as NOP under the last prefix).
 
-// instOpHalt parks the CPU until an interrupt arrives, consuming 4 T-states per
-// poll cycle.
 
-// charge consumes n T-states from the running budget.
-func (cpu *Z80) charge(n int) { cpu.cycleCost -= n }
 
-// ---------------------------------------------------------------------------
-// execMain — dispatch and execute a main-set opcode (table 0).
-//
-// The opcode has already been fetched by instOpINI. opTables[0][op] gives the
-// base T-state cost and operand byte count. This executor charges the T-states
-// for the instruction, consumes any operand bytes, performs the operation, and
-// chains back to the decoder.
-// ---------------------------------------------------------------------------
-
-// execMain executes a main-table instruction (opcode already fetched).
 // Operand bytes are fetched through a helper that, when a DD/FD index prefix is
 // active, consumes the first byte via dispByte so the (IX+d)/(IY+d) effective
 // address is formed into cpu.effAddr for opcodes that reference (HL). Opcodes
 // that do not reference (HL) ignore the prefix entirely.
 
 // ---------------------------------------------------------------------------
-// Helper methods for execMain
+// Helper methods for the micro-op chains
 // ---------------------------------------------------------------------------
 
 // incReg increments or decrements an 8-bit register (0=B, 1=C, 2=D, 3=E, 4=H, 5=L, 6=A)
@@ -482,7 +473,7 @@ func (cpu *Z80) execLDRR(op uint8, opByte func() uint8) {
 		cpu.a = src
 	}
 
-	cpu.charge(opTables[0][op].tstates)
+	cpu.cycleCost -=(opTables[0][op].tstates)
 }
 
 // execALU executes ALU operations (0x80-0xBF): ADD/ADC/SUB/SBC/AND/XOR/OR/CP with registers.
@@ -512,7 +503,7 @@ func (cpu *Z80) execALU(op uint8, opByte func() uint8) {
 	}
 
 	cpu.aluOp(opCode, val)
-	cpu.charge(opTables[0][op].tstates)
+	cpu.cycleCost -=(opTables[0][op].tstates)
 }
 
 // execRLCA rotates A left circular, copying bit 7 to carry.
@@ -595,9 +586,9 @@ func (cpu *Z80) execDAA() {
 func (cpu *Z80) execJRCond(cond uint8, operand uint16) {
 	if cpu.condTrue(cond) {
 		cpu.pc = uint16(int16(int16(cpu.pc) + int16(int8(operand))))
-		cpu.charge(opTables[0][0x20+int(cond*8)].tstates + 1)
+		cpu.cycleCost -=(opTables[0][0x20+int(cond*8)].tstates + 1)
 	} else {
-		cpu.charge(opTables[0][0x20+int(cond*8)].tstates)
+		cpu.cycleCost -=(opTables[0][0x20+int(cond*8)].tstates)
 	}
 }
 
@@ -607,9 +598,9 @@ func (cpu *Z80) execDJNZ(operand uint16) {
 
 	if uint8(cpu.bc>>8) != 0 {
 		cpu.pc = uint16(int16(int16(cpu.pc) + int16(int8(operand))))
-		cpu.charge(13)
+		cpu.cycleCost -=(13)
 	} else {
-		cpu.charge(8)
+		cpu.cycleCost -=(8)
 	}
 }
 
@@ -622,26 +613,26 @@ func (cpu *Z80) execInchHL(isInc bool) {
 	cpu.writeEffHL(newVal)
 	// INC/DEC (HL) is 11 T-states; (IX+d)/(IY+d) is 23.
 	if cpu.indexPrefix != 0 {
-		cpu.charge(23)
+		cpu.cycleCost -=(23)
 	} else {
-		cpu.charge(11)
+		cpu.cycleCost -=(11)
 	}
 }
 
 // execRet executes unconditional RET.
 func (cpu *Z80) execRet() {
 	cpu.pc = cpu.popStack()
-	cpu.charge(10)
+	cpu.cycleCost -=(10)
 }
 
 // execRetCond executes conditional RET. Returns true if the return was taken.
 func (cpu *Z80) execRetCond(cond uint8) bool {
 	if cpu.condTrue(cond) {
 		cpu.pc = cpu.popStack()
-		cpu.charge(11) // RET taken is 11 T-states
+		cpu.cycleCost -=(11) // RET taken is 11 T-states
 		return true
 	}
-	cpu.charge(5) // RET not taken is 5 T-states
+	cpu.cycleCost -=(5) // RET not taken is 5 T-states
 	return false
 }
 
@@ -649,15 +640,18 @@ func (cpu *Z80) execRetCond(cond uint8) bool {
 func (cpu *Z80) execCall(target uint16) {
 	cpu.pushStack(cpu.pc)
 	cpu.pc = target
-	cpu.charge(17)
+	cpu.cycleCost -=(17)
 }
 
-// execRST executes a RST instruction.
+// execRST executes a RST instruction. The Z80 RST is a 5-cycle instruction:
+// 1. Fetch opcode (PC++)
+// 2-5. Push PC and jump to vector.
+// Total: 11 T-states.
 func (cpu *Z80) execRST(op uint8) {
 	vector := uint16(op & 0x38) // RST vectors are 0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38
 	cpu.pushStack(cpu.pc)
 	cpu.pc = vector
-	cpu.charge(11)
+	cpu.cycleCost -= 11
 }
 
 // execExSPHL exchanges HL (or IX/IY under an index prefix) with the 16-bit
@@ -679,9 +673,9 @@ func (cpu *Z80) execExSPHL() {
 	*dst = uint16(hi)<<8 | uint16(lo)
 	// EX (SP),HL is 19 T-states; (IX+d) form is 23.
 	if cpu.indexPrefix != 0 {
-		cpu.charge(23)
+		cpu.cycleCost -=(23)
 	} else {
-		cpu.charge(19)
+		cpu.cycleCost -=(19)
 	}
 }
 
@@ -694,11 +688,6 @@ func (cpu *Z80) pushWord(v uint16) {
 func (cpu *Z80) popWord() uint16 {
 	return cpu.popStack()
 }
-
-// execCB handles CB-prefixed opcodes. The index prefix state is consulted by
-// readEffHL/writeEffHL for the (IX+d)/(IY+d) forms. When a DD/FD prefix is
-// active the displacement byte follows the CB opcode byte and is consumed via
-// dispByte so the PC advances past it.
 
 // rotFlags applies the standard rotate/shift flag set: C from carry, N=0, H=0,
 // Z/S/P/V from the result.
@@ -851,7 +840,7 @@ func (cpu *Z80) execBlockTransfer(repeat, decrement bool) {
 		cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
 
 		if repeat && cpu.bc != 0 {
-			cpu.charge(5) // repeated iteration: 16 + 5 per extra pass
+			cpu.cycleCost -=(5) // repeated iteration: 16 + 5 per extra pass
 			continue
 		}
 		break
@@ -884,7 +873,7 @@ func (cpu *Z80) execBlockCompare(repeat, decrement bool) {
 		cpu.SetFlagValue(FLAG_X, diff&0x08 != 0)
 
 		if repeat && diff != 0 && cpu.bc != 0 {
-			cpu.charge(5)
+			cpu.cycleCost -=(5)
 			continue
 		}
 		break
@@ -911,7 +900,7 @@ func (cpu *Z80) execBlockIn(repeat, decrement bool) {
 		cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
 
 		if repeat && uint8(cpu.bc) != 0 {
-			cpu.charge(5)
+			cpu.cycleCost -=(5)
 			continue
 		}
 		break
@@ -936,22 +925,15 @@ func (cpu *Z80) execBlockOut(repeat, decrement bool) {
 		cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
 
 		if repeat && uint8(cpu.bc) != 0 {
-			cpu.charge(5)
+			cpu.cycleCost -=(5)
 			continue
 		}
 		break
 	}
 }
 
-// runChain executes a micro-op chain to completion. Each step performs one
-// bus cycle. The loop is bounded by a large guard so a malformed chain cannot
-// spin forever.
-
-
-// Verified helper functions restored
-
-func (cpu *Z80) execCB() {
-	op := cpu.fetchByte()
+func (cpu *Z80) execCBDeprecated() {
+	op := cpu.fetchByteNoR()
 
 	// CB instructions: rotates, shifts, BIT, RES, SET
 	reg := op & 0x07
@@ -1065,6 +1047,27 @@ func (cpu *Z80) execCB() {
 			cpu.SetFlagValue(FLAG_P, parityEven[val])
 			cpu.setXY(val)
 		}
+		// Store the result back to the target register or memory.
+		if reg < 6 {
+			switch reg {
+			case 0:
+				cpu.bc = uint16(val)<<8 | cpu.bc&0xff
+			case 1:
+				cpu.bc = cpu.bc&0xff00 | uint16(val)
+			case 2:
+				cpu.de = uint16(val)<<8 | cpu.de&0xff
+			case 3:
+				cpu.de = cpu.de&0xff00 | uint16(val)
+			case 4:
+				cpu.hl = uint16(val)<<8 | cpu.hl&0xff
+			case 5:
+				cpu.hl = cpu.hl&0xff00 | uint16(val)
+			}
+		} else if reg == 6 {
+			cpu.writeEffHL(val)
+		} else {
+			cpu.a = val
+		}
 	case 1: // BIT
 		result := val&(1<<bit) != 0
 		cpu.SetFlagValue(FLAG_Z, !result)
@@ -1076,54 +1079,16 @@ func (cpu *Z80) execCB() {
 		cpu.setXY(val)
 	case 2: // RES
 		val &^= 1 << bit
-		if reg < 6 {
-			switch reg {
-			case 0:
-				cpu.bc = uint16(val)<<8 | cpu.bc&0xff
-			case 1:
-				cpu.bc = cpu.bc&0xff00 | uint16(val)
-			case 2:
-				cpu.de = uint16(val)<<8 | cpu.de&0xff
-			case 3:
-				cpu.de = cpu.de&0xff00 | uint16(val)
-			case 4:
-				cpu.hl = uint16(val)<<8 | cpu.hl&0xff
-			case 5:
-				cpu.hl = cpu.hl&0xff00 | uint16(val)
-			}
-		} else if reg == 6 {
-			cpu.storeByteHL(val)
-		} else {
-			cpu.a = val
-		}
+		cpu.storeCBReg(reg, val)
 	case 3: // SET
 		val |= 1 << bit
-		if reg < 6 {
-			switch reg {
-			case 0:
-				cpu.bc = uint16(val)<<8 | cpu.bc&0xff
-			case 1:
-				cpu.bc = cpu.bc&0xff00 | uint16(val)
-			case 2:
-				cpu.de = uint16(val)<<8 | cpu.de&0xff
-			case 3:
-				cpu.de = cpu.de&0xff00 | uint16(val)
-			case 4:
-				cpu.hl = uint16(val)<<8 | cpu.hl&0xff
-			case 5:
-				cpu.hl = cpu.hl&0xff00 | uint16(val)
-			}
-		} else if reg == 6 {
-			cpu.storeByteHL(val)
-		} else {
-			cpu.a = val
-		}
+		cpu.storeCBReg(reg, val)
 	}
 
-	cpu.charge(opTables[1][op].tstates)
+	cpu.cycleCost -=(opTables[1][op].tstates)
 }
 
-func (cpu *Z80) execED() {
+func (cpu *Z80) execEDDeprecated() {
 	op := cpu.fetchByte()
 
 	switch op {
@@ -1325,7 +1290,7 @@ func (cpu *Z80) execED() {
 		// Undefined ED opcode: NOP
 	}
 
-	cpu.charge(opTables[2][op].tstates)
+	cpu.cycleCost -=(opTables[2][op].tstates)
 }
 
 
@@ -1369,7 +1334,4 @@ func (cpu *Z80) execADC16(v uint16, subtract bool) {
 	cpu.SetFlagValue(FLAG_S, cpu.hl&0x8000 != 0)
 }
 
-// execIndexPrefix handles DD/FD prefix by setting the index register and fetching the next opcode.
-func (cpu *Z80) execIndexPrefix(prefix uint8) {
-	cpu.indexPrefix = prefix
-}
+

@@ -7,7 +7,7 @@ package z80
 
 // InstOpADCHL implements ADC HL,rr (16-bit add with carry).
 func (er *ControlUnit) InstOpADCHL(cpu *Z80) {
-	cpu.charge(8)
+	cpu.cycleCost -=(8)
 	op := cpu.opReg
 
 	// Select source register based on op bits
@@ -26,12 +26,12 @@ func (er *ControlUnit) InstOpADCHL(cpu *Z80) {
 	// Use verified helper
 	cpu.execADC16(src, false) // false = ADC
 
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpSBC16 implements SBC HL,rr (16-bit subtract with carry).
 func (er *ControlUnit) InstOpSBC16(cpu *Z80) {
-	cpu.charge(8)
+	cpu.cycleCost -=(8)
 	op := cpu.opReg
 
 	// Select source register based on op bits
@@ -50,12 +50,12 @@ func (er *ControlUnit) InstOpSBC16(cpu *Z80) {
 	// Use verified helper
 	cpu.execADC16(src, true) // true = SBC
 
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpINC16 implements INC rr (16-bit increment).
 func (er *ControlUnit) InstOpINC16(cpu *Z80) {
-	cpu.charge(6)
+	cpu.cycleCost -=(6)
 	op := cpu.opReg
 
 	// Determine which register pair based on opcode
@@ -70,12 +70,12 @@ func (er *ControlUnit) InstOpINC16(cpu *Z80) {
 		cpu.sp++
 	}
 
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
 
 // InstOpDEC16 implements DEC rr (16-bit decrement).
 func (er *ControlUnit) InstOpDEC16(cpu *Z80) {
-	cpu.charge(6)
+	cpu.cycleCost -=(6)
 	op := cpu.opReg
 
 	// Determine which register pair based on opcode
@@ -90,5 +90,5 @@ func (er *ControlUnit) InstOpDEC16(cpu *Z80) {
 		cpu.sp--
 	}
 
-	cpu.next = er.GetInstOpINI()
+	er.ReturnToDispatcher(cpu)
 }
