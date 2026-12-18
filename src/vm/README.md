@@ -46,7 +46,7 @@ Instead of writing a compiler from Z80 assembly to the VM's bytecode, one could 
 2.  **1-to-1 Dispatch**: The sequencer's array would become a direct dispatch table mapping the Z80's binary opcodes (0x00 to 0xFF) to the corresponding executor.
 3.  **Native Execution**: The logic within each executor would operate directly on a data structure representing the Z80 CPU's registers and memory.
 
-In this scenario, the VM's execution loop is no longer interpreting a scripting language. It is, in effect, performing the **fetch-decode-execute cycle of an emulated Z80 CPU**, with the maximum efficiency afforded by direct function pointer dispatch. This ability to transform a high-level language VM into a high-performance, low-level CPU emulator—simply by "swapping the instruction disk"—is the ultimate testament to the robustness and brilliance of this architecture.
+In this scenario, the VM's execution loop is no longer interpreting a scripting language. It is, in effect, performing the **fetch-decode-execute cycle of an emulated Z80 CPU**, with the maximum efficiency afforded by direct function pointer dispatch. This ability to transform a high-level language VM into a high-performance, low-level CPU emulator—simply by "swapping the instruction disk"—is the ultimate testament to the robustness of this architecture.
 
 ##### The ISA as a Shared Object Plugin
 
