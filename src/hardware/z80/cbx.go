@@ -21,6 +21,8 @@ func (er *ControlUnit) InstOpIndexedCBPrefix(cpu *Z80) {
 	// the displacement byte (which forms the effective address) and then the
 	// CB operation byte.
 	disp := cpu.dispByte()
+	// MEMPTR rule: WZ = (IX+d)/(IY+d) effective address.
+	cpu.wz = cpu.effAddr
 	op := cpu.fetchByte()
 
 	cpu.cbPrefixOp = op
@@ -100,7 +102,8 @@ func (er *ControlUnit) CBX1(cpu *Z80) {
 		cpu.SetFlagValue(FLAG_H, true)
 		cpu.SetFlagValue(FLAG_S, masked&0x80 != 0)
 		cpu.SetFlagValue(FLAG_P, !result)
-		cpu.setXY(val)
+		// BIT b,(IX/IY+d): X/Y come from the high byte of WZ (= IX+d).
+		cpu.setXY(uint8(cpu.wz >> 8))
 		// BIT never writes back; jump straight to padding.
 		cpu.next = er.GetCBX4()
 	case 2: // RES

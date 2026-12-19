@@ -171,7 +171,8 @@ func (cpu *Z80) subFlags(a, op2 uint8) {
 	cpu.SetFlagValue(FLAG_Z, result == 0)
 	cpu.SetFlagValue(FLAG_S, result&0x80 != 0)
 	cpu.SetFlagValue(FLAG_P, ovf)
-	cpu.setXY(result)
+	// X/Y come from the operand in CP, not the subtraction result.
+	cpu.setXY(op2)
 }
 
 // incDecFlags computes flags for INC/DEC (8-bit). C is left unchanged; H and
@@ -669,6 +670,8 @@ func (cpu *Z80) execExSPHL() {
 	cpu.bus.Write(cpu.sp+1, uint8(base>>8))
 	cpu.bus.Write(cpu.sp, uint8(base))
 	*dst = uint16(hi)<<8 | uint16(lo)
+	// MEMPTR rule: WZ = the value loaded into the register.
+	cpu.wz = *dst
 }
 
 // pushWord pushes a 16-bit value onto the stack.
