@@ -6,20 +6,19 @@ import (
 )
 
 const (
-	REG_B  = 0
-	REG_C  = 1
-	REG_D  = 2
-	REG_E  = 3
-	REG_H  = 4
-	REG_L  = 5
-	REG_A  = 6
-	REG_BC = 7
-	REG_DE = 8
-	REG_HL = 9
-	REG_I  = 10
-	REG_R  = 11
-	// Alternate register pairs for EXX.
-	REG_BCP = 12
+	REG_B   = 0
+	REG_C   = 1
+	REG_D   = 2
+	REG_E   = 3
+	REG_H   = 4
+	REG_L   = 5
+	REG_A   = 6
+	REG_BC  = 7
+	REG_DE  = 8
+	REG_HL  = 9
+	REG_I   = 10
+	REG_R   = 11
+	REG_BCP = 12 // Alternate register pairs for EXX.
 	REG_DEP = 13
 	REG_HLP = 14
 )
@@ -77,19 +76,21 @@ const (
 // assignment only exists at runtime. Do not "simplify" Emulate() into an
 // instruction loop: that would destroy the temporal model.
 
-var parityEven = func() [256]bool {
-	var t [256]bool
-	for i := 0; i < 256; i++ {
-		p := true
-		v := i
-		for v != 0 {
-			p = !p
-			v &= v - 1
-		}
-		t[i] = p
-	}
-	return t
-}()
+// This file implements the interrupt subsystem for the cycle-accurate core,
+// modelled on the mos6510_rev1 interrupt design:
+//
+//   - NMI/IRQ request lines are latched by TriggerNMI/TriggerIRQ/ClearIRQ.
+//   - Interrupts are recognized at the instruction boundary, inside instOpINI,
+//     via compute(). NMI has top priority and preempts unconditionally; IRQ is
+//     taken only when iff1 is set.
+//   - NMI()/IRQ() provide the immediate-preempt entry points used by the
+//     mos6510-style model: NMI() swaps cpu.next to the NMI service chain and
+//     runs it.
+//   - EI is deferred: interrupts become enabled only after the instruction
+//     following EI completes (the eiDelay flop is applied in compute()).
+//
+// The acknowledge sequences (IM0/IM1/IM2) are implemented as micro-op chains so
+// that each bus cycle is individually observable to the bus.
 
 type Z80 struct {
 	*component.BaseComponent
@@ -229,8 +230,131 @@ func (cpu *Z80) Reset() {
 	cpu.q = 0
 	cpu.prevF = 0
 	cpu.fModified = false
-	cpu.next = cpu.cu.InstOpINI
+	cpu.next = cpu.cu.GetInstOpINI()
 	cpu.bus.Reset()
+}
+
+// TriggerNMI raises the non-maskable interrupt request line. NMI is
+// edge-triggered and latched; it is serviced at the next instruction boundary
+// regardless of iff1/iff2.
+func (cpu *Z80) TriggerNMI() {
+	cpu.nmiPending = true
+}
+
+// TriggerIRQ raises the maskable interrupt request line. IRQ is level
+// triggered and latched; it is serviced at the next instruction boundary only
+// when iff1 is set.
+func (cpu *Z80) TriggerIRQ() {
+	cpu.irqPending = true
+}
+
+// ClearIRQ deasserts the IRQ line, cancelling any pending request.
+func (cpu *Z80) ClearIRQ() {
+	cpu.irqPending = false
+}
+
+// compute evaluates pending interrupt requests at the instruction boundary. It
+// returns true if an interrupt was taken, in which case instOpINI must not
+// decode another opcode (the service micro-op chain is already installed in
+// cpu.next).
+//
+// NMI has strict top priority. IRQ is taken only when interrupts are globally
+// enabled (iff1) and not deferred: after EI, iff1/iff2 are set immediately but
+// eiDelay blocks IRQ acceptance for the instruction following EI.
+func (cpu *Z80) compute() bool {
+	// NMI: edge-triggered, highest priority, preempts unconditionally.
+	if cpu.nmiPending {
+		cpu.eiDelay = false
+		cpu.serviceNMI()
+		return true
+	}
+
+	// IRQ: level-triggered, only when globally enabled. The deferred-EI flop
+	// blocks acceptance for one instruction after EI; it is cleared here so
+	// the instruction after the EI-adjacent one can see interrupts.
+	if cpu.eiDelay {
+		cpu.eiDelay = false
+	} else if cpu.irqPending && cpu.iff1 {
+		cpu.serviceIRQ()
+		return true
+	}
+
+	return false
+}
+
+// NOTE (invariant 4): clearing eiDelay is a clock-semantic operation that
+// must happen exactly once per instruction, at the interrupt-sampling point
+// (this function, called from the INI micro-op only). It is deliberately
+// NOT done inside InstOpEI — a micro-op must not mutate the timing contract
+// as a side effect of its instruction's semantics.
+
+// pushStack writes a 16-bit value to the stack, decrementing SP twice and
+// performing one bus write cycle per byte. This is the low-level primitive used
+// by CALL/RST/PUSH and the interrupt acknowledge sequences.
+func (cpu *Z80) pushStack(v uint16) {
+	cpu.sp--
+	cpu.bus.Write(cpu.sp, uint8(v>>8))
+	cpu.sp--
+	cpu.bus.Write(cpu.sp, uint8(v&0xff))
+}
+
+// popStack reads a 16-bit value from the stack, incrementing SP twice and
+// performing one bus read cycle per byte.
+func (cpu *Z80) popStack() uint16 {
+	lo := cpu.bus.Read(cpu.sp)
+	cpu.sp++
+	hi := cpu.bus.Read(cpu.sp)
+	cpu.sp++
+	return uint16(hi)<<8 | uint16(lo)
+}
+
+// serviceNMI services a pending NMI by installing the NMI micro-op chain. The
+// Z80 pushes the current PC, jumps to the fixed vector 0x0066, and blocks
+// further interrupts during the ack by copying iff1 into iff2 and clearing iff1.
+func (cpu *Z80) serviceNMI() {
+	cpu.nmiPending = false
+	cpu.halted = false
+
+	cpu.iff2 = cpu.iff1
+	cpu.iff1 = false
+	cpu.eiDelay = false
+
+	// Install the NMI acknowledge chain: push PC, then jump to 0x0066.
+	cpu.next = cpu.cu.GetInstOpNMI()
+	cpu.nextName = "irq"
+}
+
+// serviceIRQ services a pending IRQ according to the active interrupt mode by
+// installing the appropriate micro-op chain.
+func (cpu *Z80) serviceIRQ() {
+	cpu.irqPending = false
+	cpu.halted = false
+
+	cpu.iff2 = cpu.iff1
+	cpu.iff1 = false
+	cpu.eiDelay = false
+
+	switch cpu.im {
+	case 0:
+		cpu.next = cpu.cu.GetInstOpIRQ0()
+	case 1:
+		cpu.next = cpu.cu.GetInstOpIRQ1()
+	default:
+		cpu.next = cpu.cu.GetInstOpIRQ2()
+	}
+	cpu.nextName = "irq"
+}
+
+// acknowledge performs a single interrupt-acknowledge read, returning the byte
+// presented by the peripheral. If the bus provides an InterruptAcknowledge hook
+// it is used so the peripheral can distinguish a real IORQ/M1 acknowledge from
+// an ordinary memory read; otherwise it falls back to a plain read from the
+// current PC.
+func (cpu *Z80) acknowledge() uint8 {
+	if cpu.bus.InterruptAcknowledge != nil {
+		return cpu.bus.InterruptAcknowledge(cpu.pc)
+	}
+	return cpu.bus.Read(cpu.pc)
 }
 
 // WriteMem writes a byte to memory through the CPU bus.
@@ -752,10 +876,10 @@ func (cpu *Z80) condTrue(cond uint8) bool {
 // ALU dispatch: op 0x80..0xBF (op = (code>>3)&7) operates on A and v.
 // ---------------------------------------------------------------------------
 
-// aluOp applies the arithmetic/logic operation selected by op (0=ADD,1=ADC,
+// ALUOp applies the arithmetic/logic operation selected by op (0=ADD,1=ADC,
 // 2=SUB,3=SBC,4=AND,5=XOR,6=OR,7=CP) to cpu.a and v. Flags are updated; A is
 // modified except for CP.
-func (cpu *Z80) aluOp(op uint8, v uint8) {
+func (cpu *Z80) ALUOp(op uint8, v uint8) {
 	var c uint8
 	if cpu.GetFlag(FLAG_C) {
 		c = 1
@@ -899,10 +1023,6 @@ func (cpu *Z80) writeEffHL(v uint8) {
 // address is formed into cpu.effAddr for opcodes that reference (HL). Opcodes
 // that do not reference (HL) ignore the prefix entirely.
 
-// ---------------------------------------------------------------------------
-// Helper methods for the micro-op chains
-// ---------------------------------------------------------------------------
-
 // incReg increments or decrements an 8-bit register (0=B, 1=C, 2=D, 3=E, 4=H, 5=L, 6=A)
 // and returns the new value with flags updated.
 func (cpu *Z80) incReg(reg uint8, isInc bool) uint8 {
@@ -1038,7 +1158,7 @@ func (cpu *Z80) execALU(op uint8, opByte func() uint8) {
 		val = cpu.a
 	}
 
-	cpu.aluOp(opCode, val)
+	cpu.ALUOp(opCode, val)
 }
 
 // execRLCA rotates A left circular, copying bit 7 to carry.
@@ -1065,7 +1185,7 @@ func (cpu *Z80) execRRCA() {
 func (cpu *Z80) execRLA() {
 	oldCarry := cpu.GetFlag(FLAG_C)
 	newCarry := cpu.a&0x80 != 0
-	cpu.a = (cpu.a << 1)
+	cpu.a = cpu.a << 1
 	if oldCarry {
 		cpu.a |= 1
 	}
@@ -1079,7 +1199,7 @@ func (cpu *Z80) execRLA() {
 func (cpu *Z80) execRRA() {
 	oldCarry := cpu.GetFlag(FLAG_C)
 	newCarry := cpu.a&0x01 != 0
-	cpu.a = (cpu.a >> 1)
+	cpu.a = cpu.a >> 1
 	if oldCarry {
 		cpu.a |= 0x80
 	}
@@ -1805,4 +1925,117 @@ func (cpu *Z80) setReg8Idx(reg uint8, val uint8) {
 		return
 	}
 	cpu.storeCBReg(reg, val)
+}
+
+// setInReg stores IN data into the register selected by bits 3-5.
+func (cpu *Z80) setInReg(reg uint8, val uint8) {
+	switch reg {
+	case 0:
+		cpu.SetByteReg(REG_B, val)
+	case 1:
+		cpu.SetByteReg(REG_C, val)
+	case 2:
+		cpu.SetByteReg(REG_D, val)
+	case 3:
+		cpu.SetByteReg(REG_E, val)
+	case 4:
+		cpu.SetByteReg(REG_H, val)
+	case 5:
+		cpu.SetByteReg(REG_L, val)
+	case 7:
+		cpu.a = val
+	}
+}
+
+// getInReg returns the register selected by bits 3-5.
+func (cpu *Z80) getInReg(reg uint8) uint8 {
+	switch reg {
+	case 0:
+		return cpu.GetByteReg(REG_B)
+	case 1:
+		return cpu.GetByteReg(REG_C)
+	case 2:
+		return cpu.GetByteReg(REG_D)
+	case 3:
+		return cpu.GetByteReg(REG_E)
+	case 4:
+		return cpu.GetByteReg(REG_H)
+	case 5:
+		return cpu.GetByteReg(REG_L)
+	case 7:
+		return cpu.a
+	}
+	return 0
+}
+
+// getCBReg returns the 8-bit CPU register selected by a CB opcode register field.
+// It maps 0=B, 1=C, 2=D, 3=E, 4=H, 5=L, and all other values to A.
+func (cpu *Z80) getCBReg(reg int) uint8 {
+	switch reg {
+	case 0:
+		return uint8(cpu.bc >> 8)
+	case 1:
+		return uint8(cpu.bc)
+	case 2:
+		return uint8(cpu.de >> 8)
+	case 3:
+		return uint8(cpu.de)
+	case 4:
+		return uint8(cpu.hl >> 8)
+	case 5:
+		return uint8(cpu.hl)
+	default:
+		return cpu.a
+	}
+}
+
+// setRotFlags updates Z80 flags after rotate or shift operations using val and carry.
+func (cpu *Z80) setRotFlags(val uint8, carry bool) {
+	cpu.SetFlagValue(FLAG_C, carry)
+	cpu.SetFlagValue(FLAG_N, false)
+	cpu.SetFlagValue(FLAG_H, false)
+	cpu.SetFlagValue(FLAG_Z, val == 0)
+	cpu.SetFlagValue(FLAG_S, val&0x80 != 0)
+	cpu.SetFlagValue(FLAG_P, parityEven[val])
+	cpu.setXY(val)
+}
+
+// readEffAddr16 returns the active 16-bit effective address, using the indexed address when prefixed.
+// readEffAddr16 returns HL when no index prefix is active.
+func (cpu *Z80) readEffAddr16() uint16 {
+	if cpu.indexPrefix != 0 {
+		return cpu.effAddr
+	}
+	return cpu.hl
+}
+
+// ALUSource fetches the source operand for an ALU operation. For reg-reg forms
+// (0x80-0xBF) the register code selects the operand; reg 6 reads (HL)/(IX+d).
+// For immediate forms (0xC6 etc.) the next byte is the operand.
+func (cpu *Z80) ALUSource(reg uint8, isImm bool) uint8 {
+	if isImm {
+		return cpu.fetchByte()
+	}
+	switch reg {
+	case 0: // B
+		return uint8(cpu.bc >> 8)
+	case 1: // C
+		return uint8(cpu.bc & 0xff)
+	case 2: // D
+		return uint8(cpu.de >> 8)
+	case 3: // E
+		return uint8(cpu.de & 0xff)
+	case 4: // H (or IXH/IYH with index prefix)
+		return uint8(cpu.effHL() >> 8)
+	case 5: // L (or IXL/IYL with index prefix)
+		return uint8(cpu.effHL() & 0xff)
+	case 6: // (HL) or (IX+d)
+		if cpu.indexPrefix != 0 {
+			cpu.dispByte() // compute effAddr from displacement
+		}
+		return cpu.readEffHL()
+	case 7: // A
+		return cpu.a
+	}
+	return 0
 }

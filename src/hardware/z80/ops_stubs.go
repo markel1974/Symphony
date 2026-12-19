@@ -1,9 +1,11 @@
 package z80
 
+// OpsStubs provides instruction operation stubs backed by a control unit.
 type OpsStubs struct {
 	cu *ControlUnit
 }
 
+// NewOpsStubs creates an OpsStubs instance bound to the provided control unit.
 func NewOpsStubs(cu *ControlUnit) *OpsStubs {
 	return &OpsStubs{
 		cu: cu,
@@ -124,10 +126,10 @@ func (er *OpsStubs) InstOpBITRegMem(cpu *Z80) {
 }
 
 // InstOpDI disables interrupts (IFF1 = IFF2 = 0) (4 T-states).
-func (er *ControlUnit) InstOpDI(cpu *Z80) {
+func (er *OpsStubs) InstOpDI(cpu *Z80) {
 	cpu.iff1 = false
 	cpu.iff2 = false
-	cpu.next = er.GetT2Chain0()
+	cpu.next = er.cu.GetT2Chain0()
 }
 
 // InstOpEI enables interrupts (IFF1 = 1, IFF2 = 1) and arms the EI delay flop (4 T-states).
@@ -147,9 +149,9 @@ func (er *OpsStubs) InstOpEXDEHL(cpu *Z80) {
 // InstOpEXSPHL exchanges HL (or IX/IY under DD/FD prefix) with (SP) (19 T-states).
 // Bus sequence: T1=M1 fetch (done by dispatcher), T2=this op (does all bus work),
 // then padding for remaining T-states.
-func (er *ControlUnit) InstOpEXSPHL(cpu *Z80) {
+func (er *OpsStubs) InstOpEXSPHL(cpu *Z80) {
 	cpu.execExSPHL()
-	cpu.next = er.GetT17Chain0()
+	cpu.next = er.cu.GetT17Chain0()
 }
 
 // InstOpEXX exchanges BC, DE, HL with their shadow counterparts (4 T-states).

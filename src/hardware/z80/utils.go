@@ -20,3 +20,17 @@ func ParityIsEven(a uint) bool {
 	return false
 	//return !((b + c)&1);
 }
+
+var parityEven = func() [256]bool {
+	var t [256]bool
+	for i := 0; i < 256; i++ {
+		p := true
+		v := i
+		for v != 0 {
+			p = !p
+			v &= v - 1
+		}
+		t[i] = p
+	}
+	return t
+}()

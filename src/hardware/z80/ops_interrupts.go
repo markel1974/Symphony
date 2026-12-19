@@ -1,9 +1,11 @@
 package z80
 
+// OpsInterrupts groups interrupt acknowledge micro-ops for the Z80 control unit.
 type OpsInterrupts struct {
 	cu *ControlUnit
 }
 
+// NewOpsInterrupts creates an OpsInterrupts instance bound to the provided control unit.
 func NewOpsInterrupts(cu *ControlUnit) *OpsInterrupts {
 	return &OpsInterrupts{
 		cu: cu,

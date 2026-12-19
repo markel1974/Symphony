@@ -1,15 +1,13 @@
 package z80
 
-// Thin *ControlUnit micro-op bodies for op names the accessors contract
-// requires but that had no definition. Each body performs exactly one step of
-// its instruction's machine-cycle chain and wires the next micro-op.
-
 // ---- INC / DEC (r) ----
 
+// OpsMissing implements Z80 operations not covered by the primary opcode handlers.
 type OpsMissing struct {
 	cu *ControlUnit
 }
 
+// NewOpsMissing creates an OpsMissing instruction handler bound to the given control unit.
 func NewOpsMissing(cu *ControlUnit) *OpsMissing {
 	return &OpsMissing{
 		cu: cu,
@@ -205,28 +203,4 @@ func (er *OpsMissing) InstOpOTIR1(cpu *Z80) {
 func (er *ControlUnit) InstOpOTDR1(cpu *Z80) {
 	cpu.execBlockOut(false, true)
 	er.ReturnToDispatcher(cpu)
-}
-
-// ---- ED misc ----
-
-// ---- Interrupt mode ops ----
-
-// ---- Flag ops ----
-
-// ---- Misc ----
-
-// InstOpDJNZ decrements B and jumps if non-zero: DJNZ e (13 taken, 8 not taken).
-func (er *OpsMissing) InstOpDJNZ(cpu *Z80) {
-	// DJNZ uses the displacement byte as operand. Use fetchByte, not dispByte:
-	// DJNZ never honors DD/FD prefixes, so it must not form an IX+d/IY+d
-	// effective address (and must not dirty WZ).
-	operand := uint16(int8(cpu.fetchByte()))
-	taken := cpu.execDJNZ(operand)
-	if taken {
-		// MEMPTR rule: WZ = jump destination when the jump is taken.
-		cpu.wz = cpu.pc
-		cpu.next = er.cu.GetT11Chain0() // 13 total
-	} else {
-		cpu.next = er.cu.GetT6Chain0() // 8 total
-	}
 }

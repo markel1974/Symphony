@@ -18,10 +18,12 @@ package z80
 // The index (opReg&0x03) encoding for register-pair ops matches the
 // legacy helpers: 0=BC, 1=DE, 2=HL, 3=SP.
 
+// OpsSplit groups split opcode handlers that execute Z80 instructions and schedule control-unit timing.
 type OpsSplit struct {
 	cu *ControlUnit
 }
 
+// NewOpsSplit creates an OpsSplit for the provided control unit.
 func NewOpsSplit(cu *ControlUnit) *OpsSplit {
 	return &OpsSplit{
 		cu: cu,
@@ -133,16 +135,16 @@ func (er *OpsSplit) InstOpLDABHL(cpu *Z80) {
 
 // InstOpLDAIX implements LD A,(IX+d) (19 T-states).
 // Reads the byte at the effective address.
-func (er *ControlUnit) InstOpLDAIX(cpu *Z80) {
+func (er *OpsSplit) InstOpLDAIX(cpu *Z80) {
 	cpu.SetA(cpu.readEffHL())
-	cpu.next = er.GetT18Chain0()
+	cpu.next = er.cu.GetT18Chain0()
 }
 
 // InstOpLDHLAIX implements LD (IX+d),A (19 T-states).
 // Writes A to the effective address.
-func (er *ControlUnit) InstOpLDHLAIX(cpu *Z80) {
+func (er *OpsSplit) InstOpLDHLAIX(cpu *Z80) {
 	cpu.writeEffHL(cpu.GetA())
-	cpu.next = er.GetT18Chain0()
+	cpu.next = er.cu.GetT18Chain0()
 }
 
 // InstOpLDnnA implements LD (nn),A (13 T-states).
@@ -298,11 +300,11 @@ func (er *OpsSplit) InstOpLDHLbc(cpu *Z80) {
 }
 
 // InstOpLDHLde handles LD DE,nn (0x11, 10 T-states).
-func (er *ControlUnit) InstOpLDHLde(cpu *Z80) {
+func (er *OpsSplit) InstOpLDHLde(cpu *Z80) {
 	lo := cpu.fetchByteNoR()
 	hi := cpu.fetchByteNoR()
 	cpu.SetWordReg(REG_DE, uint16(lo)|uint16(hi)<<8)
-	cpu.next = er.GetT8Chain0()
+	cpu.next = er.cu.GetT8Chain0()
 }
 
 // InstOpLDHLhl handles LD HL,nn (0x21, 10 T-states) or LD IX/IY,nn (14 T-states).

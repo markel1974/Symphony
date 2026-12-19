@@ -5,6 +5,10 @@ import (
 	"github.com/markel1974/symphony/src/registry"
 )
 
+func init() {
+	registry.RegisterComponentFactory(NewFactory())
+}
+
 // Identifier returns the string "z80", representing a unique identifier.
 func Identifier() string {
 	return "z80"
@@ -27,8 +31,4 @@ func (t *Factory) Identifier() string {
 // Create instantiates and returns a new IComponent of type Z80 with the specified parent, factory, and label.
 func (t *Factory) Create(parent references.IComponent, factory references.IComponentFactory, label string, instance int) references.IComponent {
 	return NewZ80(parent, factory, label, instance)
-}
-
-func init() {
-	registry.RegisterComponentFactory(NewFactory())
 }

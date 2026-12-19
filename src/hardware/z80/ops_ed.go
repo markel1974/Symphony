@@ -1,9 +1,22 @@
+package z80
+
 // ED-prefixed micro-op chains for Z80.
 //
 // Thin *ControlUnit wrappers over the verified helpers in microops.go:
 // IN r,(C) / OUT (C),r, NEG, RETN/RETI,
 // LD A,I / LD I,A / LD R,A / LD A,R, IM 0/1/2, RRD/RLD.
-package z80
+
+// OpsED handles ED-prefixed Z80 operations using the associated control unit.
+type OpsED struct {
+	cu *ControlUnit
+}
+
+// NewOpsED creates an OpsED instruction handler bound to cu.
+func NewOpsED(cu *ControlUnit) *OpsED {
+	return &OpsED{
+		cu: cu,
+	}
+}
 
 // InstOpIN implements IN r,(C) (ED 40-78).
 //
@@ -19,8 +32,9 @@ package z80
 // C unchanged. ED 0x70 (reg 6) reads the port but writes no register.
 // R advances by 1 here; the ED-prefix fetch adds the second increment.
 //
+
 //go:nosplit
-func (er *ControlUnit) InstOpIN(cpu *Z80) {
+func (er *OpsED) InstOpIN(cpu *Z80) {
 	reg := (cpu.opReg >> 3) & 0x07
 	port := (uint16(cpu.GetB()) << 8) | uint16(cpu.GetC())
 	// MEMPTR rule: WZ = port + 1, before the destination register is written
@@ -38,7 +52,7 @@ func (er *ControlUnit) InstOpIN(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_N, false)
 	cpu.SetFlagValue(FLAG_C, c)
 
-	cpu.next = er.GetT10Chain0()
+	cpu.next = er.cu.GetT10Chain0()
 }
 
 // InstOpOUT implements OUT (C),r (ED 41-79).
@@ -48,7 +62,7 @@ func (er *ControlUnit) InstOpIN(cpu *Z80) {
 // not increment it again here.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpOUT(cpu *Z80) {
+func (er *OpsED) InstOpOUT(cpu *Z80) {
 	reg := (cpu.opReg >> 3) & 0x07
 	port := (uint16(cpu.GetB()) << 8) | uint16(cpu.GetC())
 	// MEMPTR rule: WZ = port + 1, before the source register is read
@@ -63,128 +77,87 @@ func (er *ControlUnit) InstOpOUT(cpu *Z80) {
 	}
 	cpu.bus.Out(port, val)
 
-	cpu.next = er.GetT10Chain0()
-}
-
-// setInReg stores IN data into the register selected by bits 3-5.
-func (cpu *Z80) setInReg(reg uint8, val uint8) {
-	switch reg {
-	case 0:
-		cpu.SetByteReg(REG_B, val)
-	case 1:
-		cpu.SetByteReg(REG_C, val)
-	case 2:
-		cpu.SetByteReg(REG_D, val)
-	case 3:
-		cpu.SetByteReg(REG_E, val)
-	case 4:
-		cpu.SetByteReg(REG_H, val)
-	case 5:
-		cpu.SetByteReg(REG_L, val)
-	case 7:
-		cpu.a = val
-	}
-}
-
-// getInReg returns the register selected by bits 3-5.
-func (cpu *Z80) getInReg(reg uint8) uint8 {
-	switch reg {
-	case 0:
-		return cpu.GetByteReg(REG_B)
-	case 1:
-		return cpu.GetByteReg(REG_C)
-	case 2:
-		return cpu.GetByteReg(REG_D)
-	case 3:
-		return cpu.GetByteReg(REG_E)
-	case 4:
-		return cpu.GetByteReg(REG_H)
-	case 5:
-		return cpu.GetByteReg(REG_L)
-	case 7:
-		return cpu.a
-	}
-	return 0
+	cpu.next = er.cu.GetT10Chain0()
 }
 
 // InstOpIM0 implements IM 0: interrupt mode 0.
 // IM 0 is 8 T-states total: INI(1) + work(1) + 6 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpIM0(cpu *Z80) {
+func (er *OpsED) InstOpIM0(cpu *Z80) {
 	cpu.im = 0
-	cpu.next = er.GetT6Chain0()
+	cpu.next = er.cu.GetT6Chain0()
 }
 
 // InstOpIM1 implements IM 1: interrupt mode 1.
 // IM 1 is 8 T-states total: INI(1) + work(1) + 6 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpIM1(cpu *Z80) {
+func (er *OpsED) InstOpIM1(cpu *Z80) {
 	cpu.im = 1
-	cpu.next = er.GetT6Chain0()
+	cpu.next = er.cu.GetT6Chain0()
 }
 
 // InstOpIM2 implements IM 2: interrupt mode 2.
 // IM 2 is 8 T-states total: INI(1) + work(1) + 6 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpIM2(cpu *Z80) {
+func (er *OpsED) InstOpIM2(cpu *Z80) {
 	cpu.im = 2
-	cpu.next = er.GetT6Chain0()
+	cpu.next = er.cu.GetT6Chain0()
 }
 
 // InstOpNEG implements NEG: A = -A, update flags.
 // NEG is 8 T-states total: INI(1) + EDPrefix(1) + work(1) + 5 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpNEG(cpu *Z80) {
+func (er *OpsED) InstOpNEG(cpu *Z80) {
 	cpu.execNEG()
-	cpu.next = er.GetT6Chain0()
+	cpu.next = er.cu.GetT6Chain0()
 }
 
 // InstOpLDAI implements LD A,I (0x57) or LD A,R (0x5F) based on opReg bit 3.
 // LD A,I / LD A,R is 9 T-states total: INI(1) + EDPrefix(1) + work(1) + 6 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDAI(cpu *Z80) {
+func (er *OpsED) InstOpLDAI(cpu *Z80) {
 	if cpu.opReg&0x08 != 0 {
 		cpu.execLDARA() // 0x5F: LD A,R
 	} else {
 		cpu.execLDARI() // 0x57: LD A,I
 	}
-	cpu.next = er.GetT7Chain0()
+	cpu.next = er.cu.GetT7Chain0()
 }
 
 // InstOpLDIAR implements LD I,A (0x47) or LD R,A (0x4F) based on opReg bit 3.
 // LD I,A / LD R,A is 9 T-states total: INI(1) + work(1) + 7 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDIAR(cpu *Z80) {
+func (er *OpsED) InstOpLDIAR(cpu *Z80) {
 	if cpu.opReg&0x08 != 0 {
 		cpu.r = cpu.a & 0x7f
 	} else {
 		cpu.i = cpu.a
 	}
-	cpu.next = er.GetT7Chain0()
+	cpu.next = er.cu.GetT7Chain0()
 }
 
 // InstOpRRD implements RRD: rotate right digits through A and (HL).
 // RRD is 18 T-states total: INI(1) + work(1) + 16 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpRRD(cpu *Z80) {
+func (er *OpsED) InstOpRRD(cpu *Z80) {
 	cpu.execRRD()
-	cpu.next = er.GetT16Chain0()
+	cpu.next = er.cu.GetT16Chain0()
 }
 
 // InstOpRLDE implements RLD (ED prefix variant).
 // RLD is 18 T-states total: INI(1) + work(1) + 16 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpRLDE(cpu *Z80) {
+func (er *OpsED) InstOpRLDE(cpu *Z80) {
 	cpu.execRLD()
-	cpu.next = er.GetT16Chain0()
+	cpu.next = er.cu.GetT16Chain0()
 }
 
 // InstOpEDLDnnrr implements LD (nn),rr (ED 43/53/63/73).
@@ -193,7 +166,7 @@ func (er *ControlUnit) InstOpRLDE(cpu *Z80) {
 // 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpEDLDnnrr(cpu *Z80) {
+func (er *OpsED) InstOpEDLDnnrr(cpu *Z80) {
 	// Fetch the 16-bit address (little-endian)
 	addr := cpu.fetchWord()
 
@@ -219,7 +192,7 @@ func (er *ControlUnit) InstOpEDLDnnrr(cpu *Z80) {
 	cpu.wz = addr + 1
 
 	// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 via T18Chain0
-	cpu.next = er.GetT18Chain0()
+	cpu.next = er.cu.GetT18Chain0()
 }
 
 // InstOpEDLDrrnn implements LD rr,(nn) (ED 4B/5B/6B/7B).
@@ -228,7 +201,7 @@ func (er *ControlUnit) InstOpEDLDnnrr(cpu *Z80) {
 // 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpEDLDrrnn(cpu *Z80) {
+func (er *OpsED) InstOpEDLDrrnn(cpu *Z80) {
 	// Fetch the 16-bit address (little-endian)
 	addr := cpu.fetchWord()
 
@@ -252,5 +225,5 @@ func (er *ControlUnit) InstOpEDLDrrnn(cpu *Z80) {
 	}
 
 	// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 via T18Chain0
-	cpu.next = er.GetT18Chain0()
+	cpu.next = er.cu.GetT18Chain0()
 }

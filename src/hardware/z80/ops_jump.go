@@ -23,10 +23,12 @@ package z80
 // Helpers
 // ---------------------------------------------------------------------------
 
+// OpsJump groups Z80 jump and call operation handlers that update program flow through the control unit.
 type OpsJump struct {
 	cu *ControlUnit
 }
 
+// NewOpsJump creates an OpsJump instruction handler using the provided control unit.
 func NewOpsJump(cu *ControlUnit) *OpsJump {
 	return &OpsJump{
 		cu: cu,
@@ -235,4 +237,20 @@ func (er *OpsJump) InstOpRST(cpu *Z80) {
 	// MEMPTR rule: WZ = RST destination vector.
 	cpu.wz = uint16(vector)
 	cpu.next = er.cu.GetT9Chain0()
+}
+
+// InstOpDJNZ decrements B and jumps if non-zero: DJNZ e (13 taken, 8 not taken).
+func (er *OpsJump) InstOpDJNZ(cpu *Z80) {
+	// DJNZ uses the displacement byte as operand. Use fetchByte, not dispByte:
+	// DJNZ never honors DD/FD prefixes, so it must not form an IX+d/IY+d
+	// effective address (and must not dirty WZ).
+	operand := uint16(int8(cpu.fetchByte()))
+	taken := cpu.execDJNZ(operand)
+	if taken {
+		// MEMPTR rule: WZ = jump destination when the jump is taken.
+		cpu.wz = cpu.pc
+		cpu.next = er.cu.GetT11Chain0() // 13 total
+	} else {
+		cpu.next = er.cu.GetT6Chain0() // 8 total
+	}
 }

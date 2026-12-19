@@ -1,15 +1,17 @@
 // Shift and rotate micro-op chains for Z80 bit manipulation instructions.
 //
-// CB-prefixed shifts/rotates/BIT/RES/SET are implemented in cb.go/cbx.go.
+// CB-prefixed shifts/rotates/BIT/RES/SET are implemented in ops_cb.go/ops_cbx.go.
 // This file keeps the accumulator-only instructions the mode table uses:
 // DAA, CPL, SCF, CCF.
 
 package z80
 
+// OpsShift groups Z80 accumulator adjustment and carry flag instruction handlers.
 type OpsShift struct {
 	cu *ControlUnit
 }
 
+// NewOpsShift creates an OpsShift bound to the provided control unit.
 func NewOpsShift(cu *ControlUnit) *OpsShift {
 	return &OpsShift{
 		cu: cu,

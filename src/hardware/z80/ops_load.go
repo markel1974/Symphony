@@ -2,10 +2,12 @@ package z80
 
 // ops_load.go — ControlUnit micro-op implementations for load instructions.
 
+// OpsLoad provides Z80 load-instruction micro-operations and schedules their timing through the control unit.
 type OpsLoad struct {
 	cu *ControlUnit
 }
 
+// NewOpsLoad creates an OpsLoad instance using the provided control unit.
 func NewOpsLoad(cu *ControlUnit) *OpsLoad {
 	return &OpsLoad{
 		cu: cu,
