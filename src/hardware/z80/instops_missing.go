@@ -72,15 +72,21 @@ func (er *ControlUnit) InstOpDEC(cpu *Z80) {
 
 // InstOpPUSH pushes a 16-bit register onto the stack (11 T-states).
 func (er *ControlUnit) InstOpPUSH(cpu *Z80) {
-	// opReg encoding for PUSH: 0=BC, 1=DE, 2=HL, 3=AF
+	// The register pair is encoded in bits 4-5 of the opcode:
+	// 0xCx=BC, 0xDx=DE, 0Ex=HL, 0xFx=AF (opReg holds the full opcode).
+	// Under a DD/FD prefix the HL pair becomes IX/IY (DD E5 / FD E5).
 	var val uint16
-	switch cpu.opReg & 0x03 {
+	switch (cpu.opReg >> 4) & 0x03 {
 	case 0:
 		val = cpu.GetBC()
 	case 1:
 		val = cpu.GetDE()
 	case 2:
-		val = cpu.GetHL()
+		if cpu.indexPrefix != 0 {
+			val = cpu.indexReg()
+		} else {
+			val = cpu.GetHL()
+		}
 	case 3:
 		val = uint16(cpu.GetA())<<8 | uint16(cpu.GetF())
 	}
@@ -90,15 +96,22 @@ func (er *ControlUnit) InstOpPUSH(cpu *Z80) {
 
 // InstOpPOP pops a 16-bit register from the stack (10 T-states).
 func (er *ControlUnit) InstOpPOP(cpu *Z80) {
-	// opReg encoding for POP: 0=BC, 1=DE, 2=HL, 3=AF
+	// The register pair is encoded in bits 4-5 of the opcode (see InstOpPUSH).
+	// Under a DD/FD prefix the HL pair becomes IX/IY (DD E1 / FD E1).
 	val := cpu.popWord()
-	switch cpu.opReg & 0x03 {
+	switch (cpu.opReg >> 4) & 0x03 {
 	case 0:
 		cpu.SetBC(val)
 	case 1:
 		cpu.SetDE(val)
 	case 2:
-		cpu.SetHL(val)
+		if cpu.indexPrefix == 0xDD {
+			cpu.ix = val
+		} else if cpu.indexPrefix == 0xFD {
+			cpu.iy = val
+		} else {
+			cpu.SetHL(val)
+		}
 	case 3:
 		cpu.SetA(uint8(val >> 8))
 		cpu.SetF(uint8(val))

@@ -277,7 +277,7 @@ func (er *ControlUnit) CreateModeTable() {
 		}
 	}
 	er.modeTable[0xC0] = er.GetInstOpRETcc()
-	er.modeTable[0xC1] = er.GetInstOpPOP()
+	er.modeTable[0xC1] = er.GetInstOpPOP() // 0xC1 is POP BC (PUSH BC is 0xC5)
 	er.modeTable[0xC2] = er.GetInstOpJPcc()
 	er.modeTable[0xC3] = er.GetInstOpJP()
 	er.modeTable[0xC4] = er.GetInstOpCALLcc()
