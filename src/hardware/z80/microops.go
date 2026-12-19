@@ -828,12 +828,19 @@ func (cpu *Z80) execBlockTransfer(repeat, decrement bool) bool {
 
 	// Flags: N=0, H=0 (always cleared on real Z80 silicon for LDI/LDD/LDIR/LDDR);
 	// P/V = BC != 0 after decrement.
+	// X/Y from n = A + v: X = bit 3 of n, Y = bit 1 of n.
+	n := cpu.a + v
 	cpu.SetFlagValue(FLAG_N, false)
 	cpu.SetFlagValue(FLAG_H, false)
 	cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
+	cpu.SetFlagValue(FLAG_X, n&0x08 != 0)
+	cpu.SetFlagValue(FLAG_Y, n&0x02 != 0)
 
 	if repeat && cpu.bc != 0 {
 		cpu.pc -= 2 // rewind PC so ED B0/B8 is fetched again
+		cpu.wz = cpu.pc + 1
+		// When repeating, X/Y come from the high byte of the new PC
+		cpu.setXY(uint8(cpu.pc >> 8))
 		return true
 	}
 	return false
@@ -861,12 +868,25 @@ func (cpu *Z80) execBlockCompare(repeat, decrement bool) bool {
 	cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
 	cpu.SetFlagValue(FLAG_Z, diff == 0)
 	cpu.SetFlagValue(FLAG_S, diff&0x80 != 0)
-	cpu.SetFlagValue(FLAG_Y, diff&0x20 != 0)
-	cpu.SetFlagValue(FLAG_X, diff&0x08 != 0)
+	// X/Y from n = A - V - halfCarry: X = bit 3 of n, Y = bit 1 of n
+	n := diff
+	if half {
+		n--
+	}
+	cpu.SetFlagValue(FLAG_Y, n&0x02 != 0)
+	cpu.SetFlagValue(FLAG_X, n&0x08 != 0)
 
 	if repeat && diff != 0 && cpu.bc != 0 {
 		cpu.pc -= 2 // rewind PC so ED B1/B9 is fetched again
+		cpu.wz = cpu.pc + 1
+		// When repeating, X/Y come from the high byte of the new PC
+		cpu.setXY(uint8(cpu.pc >> 8))
 		return true
+	}
+	if decrement {
+		cpu.wz--
+	} else {
+		cpu.wz++
 	}
 	return false
 }
@@ -910,6 +930,9 @@ func (cpu *Z80) execBlockIn(repeat, decrement bool) bool {
 
 	if repeat && b != 0 {
 		cpu.pc -= 2 // rewind PC so ED A2/AA is fetched again
+		cpu.wz = cpu.pc + 1
+		// When repeating, X/Y come from the high byte of the new PC
+		cpu.setXY(uint8(cpu.pc >> 8))
 		pv := cpu.GetFlag(FLAG_P)
 		if k > 0xff {
 			if val&0x80 != 0 {
@@ -962,6 +985,9 @@ func (cpu *Z80) execBlockOut(repeat, decrement bool) bool {
 
 	if repeat && b != 0 {
 		cpu.pc -= 2 // rewind PC so ED A3/AB is fetched again
+		cpu.wz = cpu.pc + 1
+		// When repeating, X/Y come from the high byte of the new PC
+		cpu.setXY(uint8(cpu.pc >> 8))
 		pv := cpu.GetFlag(FLAG_P)
 		if k > 0xff {
 			if val&0x80 != 0 {
