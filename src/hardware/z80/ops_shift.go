@@ -19,7 +19,13 @@ func NewOpsShift(cu *ControlUnit) *OpsShift {
 }
 
 // InstOpDAA implements the DAA (decimal adjust accumulator) instruction (4 T-states).
+// Public entry point (T1): sets up the private numbered chain and executes T1.
 func (er *OpsShift) InstOpDAA(cpu *Z80) {
+	cpu.next = er.instOpDAA1
+	er.instOpDAA1(cpu)
+}
+
+func (er *OpsShift) instOpDAA1(cpu *Z80) {
 	a := cpu.a
 	orig := a // Keep original for flag computation
 	carry := cpu.GetFlag(FLAG_C)
@@ -68,7 +74,13 @@ func (er *OpsShift) InstOpDAA(cpu *Z80) {
 }
 
 // InstOpCPL implements the CPL (complement accumulator) instruction (4 T-states).
+// Public entry point (T1): sets up the private numbered chain and executes T1.
 func (er *OpsShift) InstOpCPL(cpu *Z80) {
+	cpu.next = er.instOpCPL1
+	er.instOpCPL1(cpu)
+}
+
+func (er *OpsShift) instOpCPL1(cpu *Z80) {
 	// Complement A
 	cpu.a = ^cpu.a
 
@@ -81,7 +93,13 @@ func (er *OpsShift) InstOpCPL(cpu *Z80) {
 }
 
 // InstOpSCF implements the SCF (set carry flag) instruction (4 T-states).
+// Public entry point (T1): sets up the private numbered chain and executes T1.
 func (er *OpsShift) InstOpSCF(cpu *Z80) {
+	cpu.next = er.instOpSCF1
+	er.instOpSCF1(cpu)
+}
+
+func (er *OpsShift) instOpSCF1(cpu *Z80) {
 	// Update X/Y bits: xy = (A | (F ^ Q)) & 0x28
 	// Note: with DD/FD prefix, cpu.q is cleared to 0 by the prefix handler,
 	// so this reduces to (A | F) & 0x28 automatically.
@@ -99,7 +117,13 @@ func (er *OpsShift) InstOpSCF(cpu *Z80) {
 }
 
 // InstOpCCF implements the CCF (complement carry flag) instruction (4 T-states).
+// Public entry point (T1): sets up the private numbered chain and executes T1.
 func (er *OpsShift) InstOpCCF(cpu *Z80) {
+	cpu.next = er.instOpCCF1
+	er.instOpCCF1(cpu)
+}
+
+func (er *OpsShift) instOpCCF1(cpu *Z80) {
 	oldCarry := cpu.GetFlag(FLAG_C)
 
 	// Update X/Y bits:
