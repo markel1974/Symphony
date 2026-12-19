@@ -29,14 +29,14 @@ func (er *OpsCB) InstOpCBPrefix(cpu *Z80) {
 	if cpu.cbPrefixType == 0 {
 		if cpu.cbPrefixReg == 6 {
 			// (HL) — read the byte at the effective address.
-			cpu.effAddr = cpu.readEffAddr16()
+			cpu.effAddr = cpu.ReadEffAddr16()
 			cpu.opVal = cpu.bus.Read(cpu.effAddr)
 		} else {
-			cpu.opVal = cpu.getCBReg(int(cpu.cbPrefixReg))
+			cpu.opVal = cpu.GetCBReg(int(cpu.cbPrefixReg))
 		}
 	} else if cpu.cbPrefixReg == 6 {
 		// BIT/RES/SET (HL) — compute the effective address.
-		cpu.effAddr = cpu.readEffAddr16()
+		cpu.effAddr = cpu.ReadEffAddr16()
 	}
 	cpu.next = er.cu.GetCB1()
 }
@@ -51,11 +51,11 @@ func (er *OpsCB) CB1(cpu *Z80) {
 		case 0: // RLC
 			carry := val&0x80 != 0
 			val = (val << 1) | (val >> 7)
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		case 1: // RRC
 			carry := val&0x01 != 0
 			val = (val >> 1) | (val << 7)
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		case 2: // RL
 			oldCarry := cpu.GetFlag(FLAG_C)
 			newCarry := val&0x80 != 0
@@ -63,7 +63,7 @@ func (er *OpsCB) CB1(cpu *Z80) {
 			if oldCarry {
 				val |= 1
 			}
-			cpu.setRotFlags(val, newCarry)
+			cpu.SetRotFlags(val, newCarry)
 		case 3: // RR
 			oldCarry := cpu.GetFlag(FLAG_C)
 			newCarry := val&0x01 != 0
@@ -71,24 +71,24 @@ func (er *OpsCB) CB1(cpu *Z80) {
 			if oldCarry {
 				val |= 0x80
 			}
-			cpu.setRotFlags(val, newCarry)
+			cpu.SetRotFlags(val, newCarry)
 		case 4: // SLA
 			carry := val&0x80 != 0
 			val <<= 1
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		case 5: // SRA
 			carry := val&0x01 != 0
 			sign := val & 0x80
 			val = (val >> 1) | sign
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		case 6: // SLL
 			carry := val&0x80 != 0
 			val = (val << 1) | 1
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		case 7: // SRL
 			carry := val&0x01 != 0
 			val >>= 1
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		}
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
@@ -105,7 +105,7 @@ func (er *OpsCB) CB1(cpu *Z80) {
 	case 1:
 		var val uint8
 		if cpu.cbPrefixReg < 6 {
-			val = cpu.getCBReg(reg)
+			val = cpu.GetCBReg(reg)
 		} else if cpu.cbPrefixReg == 6 {
 			val = cpu.bus.Read(cpu.effAddr)
 		} else {
@@ -134,7 +134,7 @@ func (er *OpsCB) CB1(cpu *Z80) {
 	case 2:
 		var val uint8
 		if cpu.cbPrefixReg < 6 {
-			val = cpu.getCBReg(reg)
+			val = cpu.GetCBReg(reg)
 		} else if cpu.cbPrefixReg == 6 {
 			val = cpu.bus.Read(cpu.effAddr)
 		} else {
@@ -151,7 +151,7 @@ func (er *OpsCB) CB1(cpu *Z80) {
 	case 3:
 		var val uint8
 		if cpu.cbPrefixReg < 6 {
-			val = cpu.getCBReg(reg)
+			val = cpu.GetCBReg(reg)
 		} else if cpu.cbPrefixReg == 6 {
 			val = cpu.bus.Read(cpu.effAddr)
 		} else {

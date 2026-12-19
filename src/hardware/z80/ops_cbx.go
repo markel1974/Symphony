@@ -62,11 +62,11 @@ func (er *OpsCBX) CBX1(cpu *Z80) {
 		case 0: // RLC
 			carry := val&0x80 != 0
 			val = (val << 1) | (val >> 7)
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		case 1: // RRC
 			carry := val&0x01 != 0
 			val = (val >> 1) | (val << 7)
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		case 2: // RL
 			oldCarry := cpu.GetFlag(FLAG_C)
 			newCarry := val&0x80 != 0
@@ -74,7 +74,7 @@ func (er *OpsCBX) CBX1(cpu *Z80) {
 			if oldCarry {
 				val |= 1
 			}
-			cpu.setRotFlags(val, newCarry)
+			cpu.SetRotFlags(val, newCarry)
 		case 3: // RR
 			oldCarry := cpu.GetFlag(FLAG_C)
 			newCarry := val&0x01 != 0
@@ -82,24 +82,24 @@ func (er *OpsCBX) CBX1(cpu *Z80) {
 			if oldCarry {
 				val |= 0x80
 			}
-			cpu.setRotFlags(val, newCarry)
+			cpu.SetRotFlags(val, newCarry)
 		case 4: // SLA
 			carry := val&0x80 != 0
 			val <<= 1
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		case 5: // SRA
 			carry := val&0x01 != 0
 			sign := val & 0x80
 			val = (val >> 1) | sign
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		case 6: // SLL
 			carry := val&0x80 != 0
 			val = (val << 1) | 1
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		case 7: // SRL
 			carry := val&0x01 != 0
 			val >>= 1
-			cpu.setRotFlags(val, carry)
+			cpu.SetRotFlags(val, carry)
 		}
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg

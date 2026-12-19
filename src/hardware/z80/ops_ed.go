@@ -43,7 +43,7 @@ func (er *OpsED) InstOpIN(cpu *Z80) {
 	data := cpu.bus.In(port)
 
 	if reg != 6 {
-		cpu.setInReg(reg, data)
+		cpu.SetInReg(reg, data)
 	}
 
 	c := cpu.GetFlag(FLAG_C)
@@ -73,7 +73,7 @@ func (er *OpsED) InstOpOUT(cpu *Z80) {
 	if reg == 6 {
 		val = 0 // ED 0x71: OUT (C),0
 	} else {
-		val = cpu.getInReg(reg)
+		val = cpu.GetInReg(reg)
 	}
 	cpu.bus.Out(port, val)
 

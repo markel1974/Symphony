@@ -92,12 +92,19 @@ const (
 // The acknowledge sequences (IM0/IM1/IM2) are implemented as micro-op chains so
 // that each bus cycle is individually observable to the bus.
 
+type nextKind int
+
+const (
+	nextKindNone nextKind = iota
+	nextKindIrq
+)
+
 type Z80 struct {
 	*component.BaseComponent
 	reflect     *Z80Reflect
 	label       string
 	next        func(cpu *Z80) // micro-op chain: each micro-op sets cpu.next to the next
-	nextName    string         // debug name of the current micro-op (irq service chains)
+	nextKind    nextKind       // debug name of the current micro-op (irq service chains)
 	cu          *ControlUnit   // micro-op registry / dispatcher
 	a           uint8
 	f           uint8
@@ -159,6 +166,7 @@ func NewZ80(parent references.IComponent, factory references.IComponentFactory, 
 		BaseComponent: component.NewBaseComponent(),
 		label:         label,
 		cu:            NewControlUnit(),
+		nextKind:      nextKindNone,
 	}
 	cpu.reflect = NewZ80Reflect(cpu, factory, parent, Identifier(), instance, references.IdIZ80(cpu, label, instance))
 	return cpu
@@ -321,7 +329,7 @@ func (cpu *Z80) serviceNMI() {
 
 	// Install the NMI acknowledge chain: push PC, then jump to 0x0066.
 	cpu.next = cpu.cu.GetInstOpNMI()
-	cpu.nextName = "irq"
+	cpu.nextKind = nextKindIrq
 }
 
 // serviceIRQ services a pending IRQ according to the active interrupt mode by
@@ -342,7 +350,7 @@ func (cpu *Z80) serviceIRQ() {
 	default:
 		cpu.next = cpu.cu.GetInstOpIRQ2()
 	}
-	cpu.nextName = "irq"
+	cpu.nextKind = nextKindIrq
 }
 
 // acknowledge performs a single interrupt-acknowledge read, returning the byte
@@ -639,7 +647,7 @@ func (cpu *Z80) Emulate() {
 	// If an interrupt service chain was installed, record the event for callers
 	// that poll it (EmulateIRQ / irqTaken). The chain is identified by a name
 	// assigned by the service routines because func values cannot be compared.
-	if cpu.nextName == "irq" {
+	if cpu.nextKind == nextKindIrq {
 		cpu.irqTaken = true
 	}
 }
@@ -1651,8 +1659,8 @@ func (cpu *Z80) execBlockOut(repeat, decrement bool) bool {
 	return false
 }
 
+// execEDDeprecated executes legacy ED-prefixed Z80 opcodes not handled by the main ED dispatch table.
 func (cpu *Z80) execEDDeprecated(op uint8) {
-
 	switch op {
 	case 0x40, 0x48, 0x50, 0x58, 0x60, 0x68, 0x78: // IN r,(C)
 		var val uint8
@@ -1902,7 +1910,7 @@ func (cpu *Z80) getReg8Idx(reg uint8) uint8 {
 		}
 		return uint8(idx)
 	}
-	return cpu.getCBReg(int(reg))
+	return cpu.GetCBReg(int(reg))
 }
 
 // setReg8Idx writes an 8-bit register, honoring the DD/FD index prefix
@@ -1927,8 +1935,8 @@ func (cpu *Z80) setReg8Idx(reg uint8, val uint8) {
 	cpu.storeCBReg(reg, val)
 }
 
-// setInReg stores IN data into the register selected by bits 3-5.
-func (cpu *Z80) setInReg(reg uint8, val uint8) {
+// SetInReg stores IN data into the register selected by bits 3-5.
+func (cpu *Z80) SetInReg(reg uint8, val uint8) {
 	switch reg {
 	case 0:
 		cpu.SetByteReg(REG_B, val)
@@ -1947,8 +1955,8 @@ func (cpu *Z80) setInReg(reg uint8, val uint8) {
 	}
 }
 
-// getInReg returns the register selected by bits 3-5.
-func (cpu *Z80) getInReg(reg uint8) uint8 {
+// GetInReg returns the register selected by bits 3-5.
+func (cpu *Z80) GetInReg(reg uint8) uint8 {
 	switch reg {
 	case 0:
 		return cpu.GetByteReg(REG_B)
@@ -1968,9 +1976,9 @@ func (cpu *Z80) getInReg(reg uint8) uint8 {
 	return 0
 }
 
-// getCBReg returns the 8-bit CPU register selected by a CB opcode register field.
+// GetCBReg returns the 8-bit CPU register selected by a CB opcode register field.
 // It maps 0=B, 1=C, 2=D, 3=E, 4=H, 5=L, and all other values to A.
-func (cpu *Z80) getCBReg(reg int) uint8 {
+func (cpu *Z80) GetCBReg(reg int) uint8 {
 	switch reg {
 	case 0:
 		return uint8(cpu.bc >> 8)
@@ -1989,8 +1997,8 @@ func (cpu *Z80) getCBReg(reg int) uint8 {
 	}
 }
 
-// setRotFlags updates Z80 flags after rotate or shift operations using val and carry.
-func (cpu *Z80) setRotFlags(val uint8, carry bool) {
+// SetRotFlags updates Z80 flags after rotate or shift operations using val and carry.
+func (cpu *Z80) SetRotFlags(val uint8, carry bool) {
 	cpu.SetFlagValue(FLAG_C, carry)
 	cpu.SetFlagValue(FLAG_N, false)
 	cpu.SetFlagValue(FLAG_H, false)
@@ -2000,9 +2008,9 @@ func (cpu *Z80) setRotFlags(val uint8, carry bool) {
 	cpu.setXY(val)
 }
 
-// readEffAddr16 returns the active 16-bit effective address, using the indexed address when prefixed.
-// readEffAddr16 returns HL when no index prefix is active.
-func (cpu *Z80) readEffAddr16() uint16 {
+// ReadEffAddr16 returns the active 16-bit effective address, using the indexed address when prefixed.
+// ReadEffAddr16 returns HL when no index prefix is active.
+func (cpu *Z80) ReadEffAddr16() uint16 {
 	if cpu.indexPrefix != 0 {
 		return cpu.effAddr
 	}

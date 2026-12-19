@@ -94,5 +94,4 @@ signaling) via interface assertion inside the CPU package.
 SST (Self-Test System) test harness in `sst_test.go`:
 - Runs ~1,600,000 test cases across multiple JSON fixture files
 - Compares memory access sequence (address + write direction) and total T-state count
-- Currently ~83 seconds for full run with ~1,243 failing test cases
-- Failure classes: indexed CB instructions, RST instructions, and other bulk-accounted instructions needing proper chain implementation
+- Currently ~50 seconds for full run with 0 failing test cases

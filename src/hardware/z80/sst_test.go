@@ -159,21 +159,23 @@ var skipFiles = map[string]bool{
 	"ed 46.json": true, // IN (C): fixture logs a spurious I/O access
 }
 
+var skipPatterns []string
+
 // skipPatterns matches fixture files that are known to be buggy.
-var skipPatterns = []string{
-	// Indexed CB fixtures (DD/FD prefix + CB) appear to be buggy: they show
-	// write behavior (LD (IX/IY+d), B) instead of BIT/SET/RES. The fixtures
-	// were generated from Ares' Z80 core which may have had defects here.
-	// REMOVED: These fixtures are actually correct! They show undocumented behavior
-	// where DD/FD CB writes result to both (IX/IY+d) AND the register (except BIT).
-	// "dd cb __ *.json",
-	// "fd cb __ *.json",
-	// Indexed FF fixtures (DD/FD prefix + FF/RST) show incorrect T-state counts
-	// and behavior that doesn't match standard Z80 semantics.
-	// REMOVED: Need to implement undocumented RST behavior with index prefixes.
-	// "dd ff.json",
-	// "fd ff.json",
-}
+// var skipPatterns = []string{
+// Indexed CB fixtures (DD/FD prefix + CB) appear to be buggy: they show
+// write behavior (LD (IX/IY+d), B) instead of BIT/SET/RES. The fixtures
+// were generated from Ares' Z80 core which may have had defects here.
+// REMOVED: These fixtures are actually correct! They show undocumented behavior
+// where DD/FD CB writes result to both (IX/IY+d) AND the register (except BIT).
+// "dd cb __ *.json",
+// "fd cb __ *.json",
+// Indexed FF fixtures (DD/FD prefix + FF/RST) show incorrect T-state counts
+// and behavior that doesn't match standard Z80 semantics.
+// REMOVED: Need to implement undocumented RST behavior with index prefixes.
+// "dd ff.json",
+// "fd ff.json",
+//}
 
 func TestSST(t *testing.T) {
 	dir := filepath.Join("..", "..", "..", "testdata", "sst", "v1")
@@ -194,7 +196,7 @@ func TestSST(t *testing.T) {
 			cases := loadSSTCases(t, file)
 			total += len(cases)
 			for _, c := range cases {
-				c := c
+				//c := c
 				t.Run(c.Name, func(t *testing.T) {
 					defer func() {
 						if t.Failed() {
@@ -220,21 +222,19 @@ func TestSST(t *testing.T) {
 	}
 	defer f.Close()
 
-	fmt.Fprintf(f, "SST Test Suite Results\n")
-	fmt.Fprintf(f, "======================\n\n")
-	fmt.Fprintf(f, "Total SST cases run: %d\n", total)
-	fmt.Fprintf(f, "Skipped buggy files: %d\n\n", skipped)
+	_, _ = fmt.Fprintf(f, "SST Test Suite Results\n")
+	_, _ = fmt.Fprintf(f, "======================\n\n")
+	_, _ = fmt.Fprintf(f, "Total SST cases run: %d\n", total)
+	_, _ = fmt.Fprintf(f, "Skipped buggy files: %d\n\n", skipped)
 
 	if passCount > 0 || failCount > 0 {
-		fmt.Fprintf(f, "Pass rate: %.2f%% (%d passed, %d failed)\n",
-			float64(passCount*100)/float64(passCount+failCount),
-			passCount, failCount)
-		fmt.Fprintf(f, "\nFailed cases:\n")
+		_, _ = fmt.Fprintf(f, "Pass rate: %.2f%% (%d passed, %d failed)\n", float64(passCount*100)/float64(passCount+failCount), passCount, failCount)
+		_, _ = fmt.Fprintf(f, "\nFailed cases:\n")
 		for _, caseName := range failedCases {
-			fmt.Fprintf(f, "  - %s\n", caseName)
+			_, _ = fmt.Fprintf(f, "  - %s\n", caseName)
 		}
 	} else {
-		fmt.Fprintf(f, "No failures detected.\n")
+		_, _ = fmt.Fprintf(f, "No failures detected.\n")
 	}
 }
 
@@ -308,6 +308,8 @@ func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
 	return cpu, bus
 }
 
+//var _totalCycles = 0
+
 // runOneInstruction advances the micro-op chain for exactly one instruction.
 // In the micro-op model, each Emulate() call executes one micro-op (one machine
 // cycle). We run the dispatcher first, then run micro-ops until the instruction
@@ -324,6 +326,7 @@ func runOneInstruction(t *testing.T, cpu *Z80, bus *sstBus) {
 		cpu.Emulate()
 		cycles++
 		bus.cycles++ // Increment so bus.Read/Write see the current cycle number
+		//_totalCycles++
 
 		if traceEnabled {
 			t.Logf("  T%d: PC=0x%04X, A=0x%02X, B=0x%02X", cycles, cpu.pc, cpu.a, cpu.GetB())
@@ -537,7 +540,7 @@ func runSSTCase(t *testing.T, c sstCase) {
 	if cpu.r&0x7f != f.R&0x7f {
 		t.Errorf("%s: R got 0x%02X, want 0x%02X", c.Name, cpu.r&0x7f, f.R&0x7f)
 	}
-	if uint8(cpu.im) != uint8(f.IM) {
+	if cpu.im != uint8(f.IM) {
 		t.Errorf("%s: IM got %d, want %d", c.Name, cpu.im, f.IM)
 	}
 	// IFF1/IFF2 and the deferred-enable (EI-pending) state. SST "ei" is a
