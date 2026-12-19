@@ -818,19 +818,10 @@ func (cpu *Z80) execBlockTransfer(repeat, decrement bool) bool {
 	}
 	cpu.bc--
 
-	// Flags: N=0; H = bit 4 of (HL)+1 (LDI/LDI...) or (HL)-1 (LDD/LDDR...);
+	// Flags: N=0, H=0 (always cleared on real Z80 silicon for LDI/LDD/LDIR/LDDR);
 	// P/V = BC != 0 after decrement.
 	cpu.SetFlagValue(FLAG_N, false)
-	// H reflects the half-carry from bit 3 to bit 4 of (HL) after the
-	// HL adjustment (+1 for LDI/LDI..., -1 for LDD/LDDR...), computed as
-	// the XOR of bit 4 before and after.
-	var after uint8
-	if decrement {
-		after = v - 1
-	} else {
-		after = v + 1
-	}
-	cpu.SetFlagValue(FLAG_H, (v^after)&0x10 != 0)
+	cpu.SetFlagValue(FLAG_H, false)
 	cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
 
 	if repeat && cpu.bc != 0 {

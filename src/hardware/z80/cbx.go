@@ -89,13 +89,7 @@ func (er *ControlUnit) CBX1(cpu *Z80) {
 		}
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
-		if cpu.cbPrefixReg == 6 {
-			cpu.next = er.GetCBX2()
-		} else {
-			// Register form: result goes to A (reg 7) or stays in opVal;
-			// store happens in CBX2.
-			cpu.next = er.GetCBX2()
-		}
+		cpu.next = er.GetCBX2()
 	case 1: // BIT
 		// BIT always operates on (IX+d), never on a register.
 		val := cpu.opVal
@@ -145,12 +139,8 @@ func (er *ControlUnit) CBX2(cpu *Z80) {
 		}
 	}
 
-	// Memory-form ops use CBX3 for an extra T-state; register form goes directly to CBX4
-	if cpu.cbPrefixReg == 6 {
-		cpu.next = er.GetCBX3()
-	} else {
-		cpu.next = er.GetCBX4()
-	}
+	// All non-BIT ops go directly to CBX4 (skip CBX3 entirely)
+	cpu.next = er.GetCBX4()
 }
 
 // CBX3 is a single idle T-state that separates the write-back from the padding
@@ -162,21 +152,16 @@ func (er *ControlUnit) CBX3(cpu *Z80) {
 // CBX4 dispatches to the reusable padding chain that completes the T-state
 // budget. It is reached either directly (BIT, no write-back) or via CBX2/CBX3.
 //
-// The padding amount is fixed per op form; since the chain structure above is
-// identical for all indexed CB ops, we compute the remaining T-states here and
-// dispatch to a chain of the right length.
+// Timing:
 //
-// Count so far:
-//
-//	INI(1) + IndexedCBPrefix(1) + CBX1(1) = 3
-//	reg form adds CBX2(1)  -> 4  => need 16 more  => T16Chain0
-//	mem form adds CBX2(1)+CBX3(1) -> 5 => need 18 more => T18Chain0
+//	BIT: INI(1) + IXPrefix(1) + IndexedCBPrefix(1) + CBX1(1) + CBX4(1) + T16Chain0(15) = 20 T-states
+//	RLC/RES/SET: INI(1) + IXPrefix(1) + IndexedCBPrefix(1) + CBX1(1) + CBX2(1) + CBX3(1) + CBX4(1) + T17Chain0(17) = 23 T-states
 func (er *ControlUnit) CBX4(cpu *Z80) {
-	if cpu.cbPrefixReg == 6 {
-		// memory form: 23 total, 5 used, 18 padding
-		cpu.next = er.GetT18Chain0()
+	if cpu.cbPrefixType == 1 {
+		// BIT: 20 T-states total (INI + IXPrefix + IndexedCBPrefix + CBX1 + CBX4 + T15Chain0 = 5 + 15 = 20)
+		cpu.next = er.GetT15Chain0()
 		return
 	}
-	// register form: 20 total, 4 used, 16 padding
-	cpu.next = er.GetT16Chain0()
+	// All other ops (rotate/shift, RES, SET): 23 T-states total
+	cpu.next = er.GetT17Chain0()
 }
