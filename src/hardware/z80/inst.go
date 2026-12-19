@@ -17,9 +17,10 @@ package z80
 // the verified execMain dispatcher. This file only contains other micro-ops.
 
 // InstOpHalt halts the CPU until an interrupt occurs.
+// HALT is 4 T-states: INI(1) + HALT(1) + 2 padding = 4.
 func (er *ControlUnit) InstOpHalt(cpu *Z80) {
-	cpu.pc-- // re-execute the HALT instruction
 	cpu.halted = true
+	cpu.next = er.GetT2Chain0()
 }
 
 // InstOpNOP implements the NOP instruction (4 T-states total).

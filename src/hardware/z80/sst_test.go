@@ -22,9 +22,12 @@ import (
 )
 
 // sstBus records every bus access during the run and counts T-states.
+// sstBus logs memory and I/O accesses separately so we can compare against
+// the SST fixture which only records MREQ (memory) accesses in its cycle list.
 type sstBus struct {
 	mem    map[uint16]uint8
-	log    []sstAccess
+	log    []sstAccess // memory accesses only (MREQ)
+	ioLog  []sstAccess // I/O accesses (IORQ)
 	cycles int
 }
 
@@ -44,6 +47,17 @@ func (b *sstBus) Read(addr uint16) uint8 {
 func (b *sstBus) Write(addr uint16, v uint8) {
 	b.mem[addr] = v
 	b.log = append(b.log, sstAccess{Cycle: b.cycles, Addr: addr, Data: v, Write: true})
+}
+
+// inRead handles I/O read: logs to ioLog, returns 0 (no real I/O devices).
+func (b *sstBus) inRead(addr uint16) uint8 {
+	b.ioLog = append(b.ioLog, sstAccess{Cycle: b.cycles, Addr: addr, Data: 0})
+	return 0
+}
+
+// outWrite handles I/O write: logs to ioLog.
+func (b *sstBus) outWrite(addr uint16, v uint8) {
+	b.ioLog = append(b.ioLog, sstAccess{Cycle: b.cycles, Addr: addr, Data: v, Write: true})
 }
 
 type sstCase struct {
@@ -214,8 +228,8 @@ func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
 			BaseComponent: component.NewBaseComponent(),
 			Read:          bus.Read,
 			Write:         bus.Write,
-			In:            bus.Read,
-			Out:           bus.Write,
+			In:            bus.inRead,
+			Out:           bus.outWrite,
 		},
 		cu: NewControlUnit(),
 	}
@@ -368,14 +382,14 @@ func runSSTCase(t *testing.T, c sstCase) {
 	if cpu.iy != f.IY {
 		t.Errorf("%s: IY got 0x%04X, want 0x%04X", c.Name, cpu.iy, f.IY)
 	}
-	if cpu.bcP != c.Initial.BCP {
-		t.Errorf("%s: BC' got 0x%04X, want 0x%04X", c.Name, cpu.bcP, c.Initial.BCP)
+	if cpu.bcP != f.BCP {
+		t.Errorf("%s: BC' got 0x%04X, want 0x%04X", c.Name, cpu.bcP, f.BCP)
 	}
-	if cpu.deP != c.Initial.DEP {
-		t.Errorf("%s: DE' got 0x%04X, want 0x%04X", c.Name, cpu.deP, c.Initial.DEP)
+	if cpu.deP != f.DEP {
+		t.Errorf("%s: DE' got 0x%04X, want 0x%04X", c.Name, cpu.deP, f.DEP)
 	}
-	if cpu.hlP != c.Initial.HLP {
-		t.Errorf("%s: HL' got 0x%04X, want 0x%04X", c.Name, cpu.hlP, c.Initial.HLP)
+	if cpu.hlP != f.HLP {
+		t.Errorf("%s: HL' got 0x%04X, want 0x%04X", c.Name, cpu.hlP, f.HLP)
 	}
 	if cpu.sp != f.SP {
 		t.Errorf("%s: SP got 0x%04X, want 0x%04X", c.Name, cpu.sp, f.SP)

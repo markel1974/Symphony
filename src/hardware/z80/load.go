@@ -101,6 +101,17 @@ func (er *ControlUnit) InstOpLDSPHL(cpu *Z80) {
 	cpu.next = er.GetT4Chain0()
 }
 
+// InstOpLDSPnn is the micro-op for LD SP,nn (opcode 0x31).
+// 10 T-states total: INI(1) + work(1) + 8 padding.
+//
+//go:nosplit
+func (er *ControlUnit) InstOpLDSPnn(cpu *Z80) {
+	lo := cpu.fetchByte()
+	hi := cpu.fetchByte()
+	cpu.sp = uint16(lo) | uint16(hi)<<8
+	cpu.next = er.GetT8Chain0()
+}
+
 // InstOpLDAI1 is the micro-op for LD A,I / LD A,R.
 // 9 T-states total: INI(1) + work(1) + 7 padding.
 //

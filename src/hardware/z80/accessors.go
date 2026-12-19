@@ -76,6 +76,10 @@ func (er *ControlUnit) GetInstOpLDSPHL() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpLDSPHL(cpu) }
 }
 
+func (er *ControlUnit) GetInstOpLDSPnn() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDSPnn(cpu) }
+}
+
 func (er *ControlUnit) GetInstOpLDAI() func(cpu *Z80) {
 	return er.InstOpLDAI
 }
@@ -190,6 +194,14 @@ func (er *ControlUnit) GetInstOpIN() func(cpu *Z80) {
 
 func (er *ControlUnit) GetInstOpOUT() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpOUT(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpOUTn() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpOUTn(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpINn() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpINn(cpu) }
 }
 
 func (er *ControlUnit) GetInstOpIM0() func(cpu *Z80) {
