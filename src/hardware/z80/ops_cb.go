@@ -17,7 +17,7 @@ func NewOpsCB(cu *ControlUnit) *OpsCB {
 // InstOpCBPrefix fetches and decodes a CB-prefixed opcode, prepares operands or effective address,
 // and advances execution to the next CB micro-operation.
 func (er *OpsCB) InstOpCBPrefix(cpu *Z80) {
-	op := cpu.fetchByteR()
+	op := cpu.FetchByteR()
 	// op < 0x40: op is the CB opcode itself; it is already in opReg from the
 	// dispatcher fetch. op >= 0x40: op encodes the register/bit/type directly
 	// and the operand must be fetched.
@@ -35,7 +35,7 @@ func (er *OpsCB) InstOpCBPrefix(cpu *Z80) {
 			cpu.opVal = cpu.GetCBReg(int(cpu.cbPrefixReg))
 		}
 	} else if cpu.cbPrefixReg == 6 {
-		// BIT/RES/SET (HL) — compute the effective address.
+		// BIT/RES/SET (HL) — Compute the effective address.
 		cpu.effAddr = cpu.ReadEffAddr16()
 	}
 	cpu.next = er.cu.GetCB1()
@@ -121,12 +121,12 @@ func (er *OpsCB) CB1(cpu *Z80) {
 		cpu.opReg = cpu.cbPrefixReg
 		if cpu.cbPrefixReg == 6 {
 			// BIT b,(HL): X/Y come from the high byte of WZ, not the operand.
-			cpu.setXY(uint8(cpu.wz >> 8))
+			cpu.SetXY(uint8(cpu.wz >> 8))
 			// BIT b,(HL) = 12 T-states total. INI(1)+CBPrefix(1)+CB1(1) = 3,
 			// need 9 more padding T-states.
 			cpu.next = er.cu.GetT9Chain0()
 		} else {
-			cpu.setXY(val) // BIT b,r: X/Y from the original operand
+			cpu.SetXY(val) // BIT b,r: X/Y from the original operand
 			// BIT b,r = 8 T-states total. INI(1)+CBPrefix(1)+CB1(1) = 3,
 			// need 5 more padding T-states.
 			cpu.next = er.cu.GetT5Chain0()
@@ -178,6 +178,6 @@ func (er *OpsCB) CB2Mem(cpu *Z80) {
 
 // CB2Reg stores the completed CB operation result in its target register and schedules final timing padding.
 func (er *OpsCB) CB2Reg(cpu *Z80) {
-	cpu.storeCBReg(cpu.opReg, cpu.opVal)
+	cpu.StoreCBReg(cpu.opReg, cpu.opVal)
 	cpu.next = er.cu.GetT4Chain0()
 }

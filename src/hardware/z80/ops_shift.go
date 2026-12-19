@@ -37,7 +37,7 @@ func (er *OpsShift) InstOpDAA(cpu *Z80) {
 		correction += 0x60
 	}
 
-	// Apply correction and compute new flags
+	// Apply correction and Compute new flags
 	var newH, newC bool
 	if nFlag {
 		// After subtraction: subtract correction
@@ -62,7 +62,7 @@ func (er *OpsShift) InstOpDAA(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_Z, a == 0)
 	cpu.SetFlagValue(FLAG_S, a&0x80 != 0)
 	cpu.SetFlagValue(FLAG_P, parityEven[a])
-	cpu.setXY(a)
+	cpu.SetXY(a)
 
 	cpu.next = er.cu.GetT2Chain0() // 4 total
 }
@@ -75,7 +75,7 @@ func (er *OpsShift) InstOpCPL(cpu *Z80) {
 	// Set flags
 	cpu.SetFlagValue(FLAG_N, true)
 	cpu.SetFlagValue(FLAG_H, true)
-	cpu.setXY(cpu.a)
+	cpu.SetXY(cpu.a)
 
 	cpu.next = er.cu.GetT2Chain0() // 4 total
 }

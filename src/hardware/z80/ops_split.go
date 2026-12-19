@@ -32,13 +32,13 @@ func NewOpsSplit(cu *ControlUnit) *OpsSplit {
 
 // InstOpLD8RegReg implements LD r,r' (4 T-states).
 func (er *OpsSplit) InstOpLD8RegReg(cpu *Z80) {
-	cpu.setReg8Idx((cpu.opReg>>3)&7, cpu.getReg8Idx(cpu.opReg&7))
+	cpu.SetReg8Idx((cpu.opReg>>3)&7, cpu.GetReg8Idx(cpu.opReg&7))
 	cpu.next = er.cu.GetT2Chain0()
 }
 
 // InstOpLD8ImmA implements LD A,n (7 T-states).
 func (er *OpsSplit) InstOpLD8ImmA(cpu *Z80) {
-	cpu.SetA(cpu.fetchByte())
+	cpu.SetA(cpu.FetchByte())
 	cpu.next = er.cu.GetT5Chain0()
 }
 
@@ -46,16 +46,16 @@ func (er *OpsSplit) InstOpLD8ImmA(cpu *Z80) {
 func (er *OpsSplit) InstOpLD8ImmReg(cpu *Z80) {
 	// The register is encoded in bits 3-5 of the opcode: (op >> 3) & 0x07
 	reg := (cpu.opReg >> 3) & 0x07
-	cpu.setReg8Idx(reg, cpu.fetchByte())
+	cpu.SetReg8Idx(reg, cpu.FetchByte())
 	cpu.next = er.cu.GetT5Chain0()
 }
 
 // InstOpLD8HL implements LD r,(HL) (7 T-states; 19 with DD/FD prefix).
 func (er *OpsSplit) InstOpLD8HL(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
-		cpu.dispByte() // compute effAddr from displacement
+		cpu.DispByte() // Compute effAddr from displacement
 	}
-	cpu.SetByteReg((cpu.opReg>>3)&7, cpu.readEffHL())
+	cpu.SetByteReg((cpu.opReg>>3)&7, cpu.ReadEffHL())
 	if cpu.indexPrefix != 0 {
 		cpu.next = er.cu.GetT13Chain0() // 4 prefix + 1 INI + 1 work + 13 padding = 19T
 	} else {
@@ -66,9 +66,9 @@ func (er *OpsSplit) InstOpLD8HL(cpu *Z80) {
 // InstOpLD8RegHL implements LD (HL),r (7 T-states; 19 with DD/FD prefix).
 func (er *OpsSplit) InstOpLD8RegHL(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
-		cpu.dispByte() // compute effAddr from displacement
+		cpu.DispByte() // Compute effAddr from displacement
 	}
-	cpu.writeEffHL(cpu.GetByteReg(cpu.opReg & 7))
+	cpu.WriteEffHL(cpu.GetByteReg(cpu.opReg & 7))
 	if cpu.indexPrefix != 0 {
 		cpu.next = er.cu.GetT13Chain0() // 4 prefix + 1 INI + 1 work + 13 padding = 19T
 	} else {
@@ -79,9 +79,9 @@ func (er *OpsSplit) InstOpLD8RegHL(cpu *Z80) {
 // InstOpLD8ImmHL implements LD (HL),n (10 T-states; 19 with DD/FD prefix).
 func (er *OpsSplit) InstOpLD8ImmHL(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
-		cpu.dispByte() // compute effAddr from displacement
+		cpu.DispByte() // Compute effAddr from displacement
 	}
-	cpu.writeEffHL(cpu.fetchByte())
+	cpu.WriteEffHL(cpu.FetchByte())
 	if cpu.indexPrefix != 0 {
 		cpu.next = er.cu.GetT13Chain0() // 4 prefix + 1 INI + 1 work + 13 padding = 19T (disp+imm combined)
 	} else {
@@ -123,34 +123,34 @@ func (er *OpsSplit) InstOpLDHLA(cpu *Z80) {
 
 // InstOpLDAIHL implements LD A,(HL) (7 T-states).
 func (er *OpsSplit) InstOpLDAIHL(cpu *Z80) {
-	cpu.SetA(cpu.readEffHL())
+	cpu.SetA(cpu.ReadEffHL())
 	cpu.next = er.cu.GetT5Chain0()
 }
 
 // InstOpLDABHL implements LD (HL),A (7 T-states).
 func (er *OpsSplit) InstOpLDABHL(cpu *Z80) {
-	cpu.writeEffHL(cpu.GetA())
+	cpu.WriteEffHL(cpu.GetA())
 	cpu.next = er.cu.GetT5Chain0()
 }
 
 // InstOpLDAIX implements LD A,(IX+d) (19 T-states).
 // Reads the byte at the effective address.
 func (er *OpsSplit) InstOpLDAIX(cpu *Z80) {
-	cpu.SetA(cpu.readEffHL())
+	cpu.SetA(cpu.ReadEffHL())
 	cpu.next = er.cu.GetT18Chain0()
 }
 
 // InstOpLDHLAIX implements LD (IX+d),A (19 T-states).
 // Writes A to the effective address.
 func (er *OpsSplit) InstOpLDHLAIX(cpu *Z80) {
-	cpu.writeEffHL(cpu.GetA())
+	cpu.WriteEffHL(cpu.GetA())
 	cpu.next = er.cu.GetT18Chain0()
 }
 
 // InstOpLDnnA implements LD (nn),A (13 T-states).
 func (er *OpsSplit) InstOpLDnnA(cpu *Z80) {
-	lo := cpu.fetchByte()
-	hi := cpu.fetchByte()
+	lo := cpu.FetchByte()
+	hi := cpu.FetchByte()
 	addr := uint16(lo) | uint16(hi)<<8
 	cpu.bus.Write(addr, cpu.GetA())
 	// MEMPTR rule: low byte = (addr+1) with 8-bit wrap, high byte = A.
@@ -163,9 +163,9 @@ func (er *OpsSplit) InstOpLDnnHL(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
 		// Indexed form: LD (nn),IX/IY — 20 T-states total
 		// Prefix flow: 6 T before work op, Chain: 14 T
-		idx := cpu.indexReg()
-		lo := cpu.fetchByte()
-		hi := cpu.fetchByte()
+		idx := cpu.IndexReg()
+		lo := cpu.FetchByte()
+		hi := cpu.FetchByte()
 		addr := uint16(lo) | uint16(hi)<<8
 		cpu.bus.Write(addr, uint8(idx))
 		cpu.bus.Write(addr+1, uint8(idx>>8))
@@ -175,8 +175,8 @@ func (er *OpsSplit) InstOpLDnnHL(cpu *Z80) {
 	} else {
 		// Plain form: LD (nn),HL — 16 T-states total
 		// Op: 1 T (fetch lo, hi, write), Chain: 14 T
-		lo := cpu.fetchByte()
-		hi := cpu.fetchByte()
+		lo := cpu.FetchByte()
+		hi := cpu.FetchByte()
 		addr := uint16(lo) | uint16(hi)<<8
 		cpu.bus.Write(addr, uint8(cpu.hl))
 		cpu.bus.Write(addr+1, uint8(cpu.hl>>8))
@@ -191,8 +191,8 @@ func (er *OpsSplit) InstOpLDHLnn(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
 		// Indexed form: LD IX/IY,(nn) — 20 T-states total
 		// Prefix flow: 6 T before work op, Chain: 14 T
-		lo := cpu.fetchByte()
-		hi := cpu.fetchByte()
+		lo := cpu.FetchByte()
+		hi := cpu.FetchByte()
 		addr := uint16(lo) | uint16(hi)<<8
 		l := cpu.bus.Read(addr)
 		h := cpu.bus.Read(addr + 1)
@@ -208,8 +208,8 @@ func (er *OpsSplit) InstOpLDHLnn(cpu *Z80) {
 	} else {
 		// Plain form: LD HL,(nn) — 16 T-states total
 		// Op: 1 T (fetch lo, hi, read), Chain: 14 T
-		lo := cpu.fetchByte()
-		hi := cpu.fetchByte()
+		lo := cpu.FetchByte()
+		hi := cpu.FetchByte()
 		addr := uint16(lo) | uint16(hi)<<8
 		l := cpu.bus.Read(addr)
 		h := cpu.bus.Read(addr + 1)
@@ -234,8 +234,8 @@ func (er *OpsSplit) InstOpLDnnA2(cpu *Z80) {
 // 8-bit load form is 0x7E (LD A,(IX+d)), not 0x3A.
 func (er *OpsSplit) InstOpLDAIX2(cpu *Z80) {
 	// Op: 1 T (fetch nn, read), Chain: 11 T
-	lo := cpu.fetchByte()
-	hi := cpu.fetchByte()
+	lo := cpu.FetchByte()
+	hi := cpu.FetchByte()
 	addr := uint16(lo) | uint16(hi)<<8
 	cpu.SetA(cpu.bus.Read(addr))
 	// MEMPTR rule: WZ = addr + 1.
@@ -246,27 +246,27 @@ func (er *OpsSplit) InstOpLDAIX2(cpu *Z80) {
 // InstOpINC8Reg implements INC r (4 T-states).
 func (er *OpsSplit) InstOpINC8Reg(cpu *Z80) {
 	reg := (cpu.opReg >> 3) & 0x07
-	v := cpu.incDecFlags(cpu.getReg8Idx(reg), true)
-	cpu.setReg8Idx(reg, v)
+	v := cpu.IncDecFlags(cpu.GetReg8Idx(reg), true)
+	cpu.SetReg8Idx(reg, v)
 	cpu.next = er.cu.GetT2Chain0()
 }
 
 // InstOpDEC8Reg implements DEC r (4 T-states).
 func (er *OpsSplit) InstOpDEC8Reg(cpu *Z80) {
 	reg := (cpu.opReg >> 3) & 0x07
-	v := cpu.incDecFlags(cpu.getReg8Idx(reg), false)
-	cpu.setReg8Idx(reg, v)
+	v := cpu.IncDecFlags(cpu.GetReg8Idx(reg), false)
+	cpu.SetReg8Idx(reg, v)
 	cpu.next = er.cu.GetT2Chain0()
 }
 
 // InstOpINC8HL implements INC (HL) (11 T-states; 23 with DD/FD prefix).
 func (er *OpsSplit) InstOpINC8HL(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
-		cpu.dispByte() // compute effAddr from displacement
+		cpu.DispByte() // Compute effAddr from displacement
 	}
-	v := cpu.incReg(6, true)
+	v := cpu.IncReg(6, true)
 	_ = v
-	cpu.writeEffHL(v)
+	cpu.WriteEffHL(v)
 	if cpu.indexPrefix != 0 {
 		cpu.next = er.cu.GetT17Chain0() // 4 prefix + 1 INI + 1 work + 17 padding = 23T
 	} else {
@@ -277,11 +277,11 @@ func (er *OpsSplit) InstOpINC8HL(cpu *Z80) {
 // InstOpDEC8HL implements DEC (HL) (11 T-states; 23 with DD/FD prefix).
 func (er *OpsSplit) InstOpDEC8HL(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
-		cpu.dispByte() // compute effAddr from displacement
+		cpu.DispByte() // Compute effAddr from displacement
 	}
-	v := cpu.incReg(6, false)
+	v := cpu.IncReg(6, false)
 	_ = v
-	cpu.writeEffHL(v)
+	cpu.WriteEffHL(v)
 	if cpu.indexPrefix != 0 {
 		cpu.next = er.cu.GetT17Chain0() // 4 prefix + 1 INI + 1 work + 17 padding = 23T
 	} else {
@@ -291,18 +291,18 @@ func (er *OpsSplit) InstOpDEC8HL(cpu *Z80) {
 
 // InstOpLDHLbc handles LD BC,nn (0x01, 10 T-states).
 // The opcode fetch already incremented R; additional byte fetches use
-// fetchByteNoR to avoid extra increments.
+// FetchByteNoR to avoid extra increments.
 func (er *OpsSplit) InstOpLDHLbc(cpu *Z80) {
-	lo := cpu.fetchByteNoR()
-	hi := cpu.fetchByteNoR()
+	lo := cpu.FetchByteNoR()
+	hi := cpu.FetchByteNoR()
 	cpu.SetWordReg(REG_BC, uint16(lo)|uint16(hi)<<8)
 	cpu.next = er.cu.GetT8Chain0()
 }
 
 // InstOpLDHLde handles LD DE,nn (0x11, 10 T-states).
 func (er *OpsSplit) InstOpLDHLde(cpu *Z80) {
-	lo := cpu.fetchByteNoR()
-	hi := cpu.fetchByteNoR()
+	lo := cpu.FetchByteNoR()
+	hi := cpu.FetchByteNoR()
 	cpu.SetWordReg(REG_DE, uint16(lo)|uint16(hi)<<8)
 	cpu.next = er.cu.GetT8Chain0()
 }
@@ -311,10 +311,10 @@ func (er *OpsSplit) InstOpLDHLde(cpu *Z80) {
 // The prefix handler already accounts for the extra 4 T-states, so the chain
 // length is the same in both cases: LD IX,nn = 4 (prefix) + 10 (LD HL,nn) = 14T.
 func (er *OpsSplit) InstOpLDHLhl(cpu *Z80) {
-	lo := cpu.fetchByteNoR()
-	hi := cpu.fetchByteNoR()
+	lo := cpu.FetchByteNoR()
+	hi := cpu.FetchByteNoR()
 	if cpu.indexPrefix != 0 {
-		cpu.setEffHL(uint16(lo) | uint16(hi)<<8)
+		cpu.SetEffHL(uint16(lo) | uint16(hi)<<8)
 	} else {
 		cpu.SetWordReg(REG_HL, uint16(lo)|uint16(hi)<<8)
 	}

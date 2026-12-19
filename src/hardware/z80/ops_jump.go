@@ -67,8 +67,8 @@ func (er *OpsJump) condTest(cpu *Z80, cc uint8) bool {
 // fetchNN reads the 16-bit operand that follows the opcode (low byte first,
 // high byte second) and advances PC past it.
 func (er *OpsJump) fetchNN(cpu *Z80) uint16 {
-	low := uint16(cpu.fetchByte())
-	high := uint16(cpu.fetchByte())
+	low := uint16(cpu.FetchByte())
+	high := uint16(cpu.FetchByte())
 	return high<<8 | low
 }
 
@@ -89,7 +89,7 @@ func (er *OpsJump) InstOpJP(cpu *Z80) {
 // InstOpJR implements JR nn (opcode 0x18).
 // INI(1) + JR(1) + 10 padding = 12.
 func (er *OpsJump) InstOpJR(cpu *Z80) {
-	offset := int8(cpu.fetchByte())
+	offset := int8(cpu.FetchByte())
 	cpu.pc = uint16(int32(cpu.pc) + int32(offset))
 	// MEMPTR rule: WZ = jump destination (JR is always taken).
 	cpu.wz = cpu.pc
@@ -104,7 +104,7 @@ func (er *OpsJump) InstOpJR(cpu *Z80) {
 // Taken:     INI(1) + JRcc(1) + 10 padding = 12.
 // Not taken: INI(1) + JRcc(1) + 5 padding = 7.
 func (er *OpsJump) InstOpJRcc(cpu *Z80) {
-	offset := int8(cpu.fetchByte())
+	offset := int8(cpu.FetchByte())
 	taken := false
 	switch (cpu.opReg >> 3) & 3 {
 	case 0: // NZ
@@ -165,7 +165,7 @@ func (er *OpsJump) InstOpCALL(cpu *Z80) {
 	target := er.fetchNN(cpu)
 	// MEMPTR rule: WZ = call target.
 	cpu.wz = target
-	cpu.execCall(target)
+	cpu.ExecCall(target)
 	cpu.next = er.cu.GetT15Chain0()
 }
 
@@ -177,7 +177,7 @@ func (er *OpsJump) InstOpCALLcc(cpu *Z80) {
 	// MEMPTR rule: WZ = nn regardless of whether the call is taken.
 	cpu.wz = target
 	if er.condTest(cpu, er.condBits(cpu)) {
-		cpu.execCall(target)
+		cpu.ExecCall(target)
 		cpu.next = er.cu.GetT15Chain0()
 	} else {
 		cpu.next = er.cu.GetT8Chain0()
@@ -191,7 +191,7 @@ func (er *OpsJump) InstOpCALLcc(cpu *Z80) {
 // InstOpRET implements RET (opcode 0xC9).
 // INI(1) + RET(1) + 8 padding = 10.
 func (er *OpsJump) InstOpRET(cpu *Z80) {
-	cpu.execRet()
+	cpu.ExecRet()
 	// MEMPTR rule: WZ = new PC popped from the stack.
 	cpu.wz = cpu.pc
 	cpu.next = er.cu.GetT8Chain0()
@@ -202,7 +202,7 @@ func (er *OpsJump) InstOpRET(cpu *Z80) {
 // Not taken: INI(1) + RETcc(1) + 3 padding = 5.
 func (er *OpsJump) InstOpRETcc(cpu *Z80) {
 	if er.condTest(cpu, er.condBits(cpu)) {
-		cpu.execRet()
+		cpu.ExecRet()
 		// MEMPTR rule: WZ = new PC popped from the stack (when taken).
 		cpu.wz = cpu.pc
 		cpu.next = er.cu.GetT9Chain0()
@@ -214,7 +214,7 @@ func (er *OpsJump) InstOpRETcc(cpu *Z80) {
 // InstOpRETN implements RETN (opcode 0xED 0x45).
 // INI(1) + RETN(1) + 12 padding = 14.
 func (er *OpsJump) InstOpRETN(cpu *Z80) {
-	cpu.execRETN()
+	cpu.ExecRETN()
 	// MEMPTR rule: WZ = new PC popped from the stack.
 	cpu.wz = cpu.pc
 	cpu.next = er.cu.GetT12Chain0()
@@ -223,7 +223,7 @@ func (er *OpsJump) InstOpRETN(cpu *Z80) {
 // InstOpRETI implements RETI (opcode 0xED 0x4D).
 // INI(1) + RETI(1) + 12 padding = 14.
 func (er *OpsJump) InstOpRETI(cpu *Z80) {
-	cpu.execRETI()
+	cpu.ExecRETI()
 	// MEMPTR rule: WZ = new PC popped from the stack.
 	cpu.wz = cpu.pc
 	cpu.next = er.cu.GetT12Chain0()
@@ -233,7 +233,7 @@ func (er *OpsJump) InstOpRETI(cpu *Z80) {
 // INI(1) + RST(1) + 9 padding = 11.
 func (er *OpsJump) InstOpRST(cpu *Z80) {
 	vector := cpu.opReg & 0x38
-	cpu.execRST(vector)
+	cpu.ExecRST(vector)
 	// MEMPTR rule: WZ = RST destination vector.
 	cpu.wz = uint16(vector)
 	cpu.next = er.cu.GetT9Chain0()
@@ -241,11 +241,11 @@ func (er *OpsJump) InstOpRST(cpu *Z80) {
 
 // InstOpDJNZ decrements B and jumps if non-zero: DJNZ e (13 taken, 8 not taken).
 func (er *OpsJump) InstOpDJNZ(cpu *Z80) {
-	// DJNZ uses the displacement byte as operand. Use fetchByte, not dispByte:
+	// DJNZ uses the displacement byte as operand. Use FetchByte, not DispByte:
 	// DJNZ never honors DD/FD prefixes, so it must not form an IX+d/IY+d
 	// effective address (and must not dirty WZ).
-	operand := uint16(int8(cpu.fetchByte()))
-	taken := cpu.execDJNZ(operand)
+	operand := uint16(int8(cpu.FetchByte()))
+	taken := cpu.ExecDJNZ(operand)
 	if taken {
 		// MEMPTR rule: WZ = jump destination when the jump is taken.
 		cpu.wz = cpu.pc

@@ -47,7 +47,7 @@ func (er *OpsED) InstOpIN(cpu *Z80) {
 	}
 
 	c := cpu.GetFlag(FLAG_C)
-	cpu.logicFlags(data)
+	cpu.LogicFlags(data)
 	cpu.SetFlagValue(FLAG_H, false)
 	cpu.SetFlagValue(FLAG_N, false)
 	cpu.SetFlagValue(FLAG_C, c)
@@ -112,7 +112,7 @@ func (er *OpsED) InstOpIM2(cpu *Z80) {
 //
 //go:nosplit
 func (er *OpsED) InstOpNEG(cpu *Z80) {
-	cpu.execNEG()
+	cpu.ExecNEG()
 	cpu.next = er.cu.GetT6Chain0()
 }
 
@@ -122,9 +122,9 @@ func (er *OpsED) InstOpNEG(cpu *Z80) {
 //go:nosplit
 func (er *OpsED) InstOpLDAI(cpu *Z80) {
 	if cpu.opReg&0x08 != 0 {
-		cpu.execLDARA() // 0x5F: LD A,R
+		cpu.ExecLDARA() // 0x5F: LD A,R
 	} else {
-		cpu.execLDARI() // 0x57: LD A,I
+		cpu.ExecLDARI() // 0x57: LD A,I
 	}
 	cpu.next = er.cu.GetT7Chain0()
 }
@@ -147,7 +147,7 @@ func (er *OpsED) InstOpLDIAR(cpu *Z80) {
 //
 //go:nosplit
 func (er *OpsED) InstOpRRD(cpu *Z80) {
-	cpu.execRRD()
+	cpu.ExecRRD()
 	cpu.next = er.cu.GetT16Chain0()
 }
 
@@ -156,7 +156,7 @@ func (er *OpsED) InstOpRRD(cpu *Z80) {
 //
 //go:nosplit
 func (er *OpsED) InstOpRLDE(cpu *Z80) {
-	cpu.execRLD()
+	cpu.ExecRLD()
 	cpu.next = er.cu.GetT16Chain0()
 }
 
@@ -206,7 +206,7 @@ func (er *OpsED) InstOpEDLDrrnn(cpu *Z80) {
 	addr := cpu.fetchWord()
 
 	// Load the 16-bit value from memory (low byte first)
-	val := cpu.fetchWordAt(addr)
+	val := cpu.FetchWordAt(addr)
 
 	// MEMPTR rule: WZ = addr + 1.
 	cpu.wz = addr + 1

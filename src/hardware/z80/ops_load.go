@@ -29,12 +29,12 @@ func (er *OpsLoad) InstOpLD(cpu *Z80) {
 	val := cpu.GetByteReg(src)
 	if dst == 6 {
 		// LD (HL),r — store via HL
-		cpu.storeByteHL(val)
+		cpu.StoreByteHL(val)
 		cpu.next = er.cu.GetT5Chain0()
 		return
 	} else if src == 6 {
 		// LD r,(HL) — load via HL
-		val = cpu.fetchByteHL()
+		val = cpu.FetchByteHL()
 		cpu.SetByteReg(dst, val)
 		cpu.next = er.cu.GetT5Chain0()
 		return
@@ -66,8 +66,8 @@ func (er *OpsLoad) InstOpLDA(cpu *Z80) {
 //
 //go:nosplit
 func (er *OpsLoad) InstOpLDBCHL(cpu *Z80) {
-	lo := cpu.fetchByte()
-	hi := cpu.fetchByte()
+	lo := cpu.FetchByte()
+	hi := cpu.FetchByte()
 	cpu.SetWordReg((cpu.opReg>>4)&3, uint16(hi)<<8|uint16(lo))
 	cpu.next = er.cu.GetT9Chain0()
 }
@@ -87,8 +87,8 @@ func (er *OpsLoad) InstOpLDSPL(cpu *Z80) {
 //
 //go:nosplit
 func (er *OpsLoad) InstOpLDPCHL(cpu *Z80) {
-	lo := cpu.fetchByte()
-	hi := cpu.fetchByte()
+	lo := cpu.FetchByte()
+	hi := cpu.FetchByte()
 	addr := uint16(lo) | uint16(hi)<<8
 	if cpu.opReg&0x10 != 0 {
 		// LD HL,(nn)
@@ -125,8 +125,8 @@ func (er *OpsLoad) InstOpLDSPHL(cpu *Z80) {
 //
 //go:nosplit
 func (er *OpsLoad) InstOpLDSPnn(cpu *Z80) {
-	lo := cpu.fetchByte()
-	hi := cpu.fetchByte()
+	lo := cpu.FetchByte()
+	hi := cpu.FetchByte()
 	cpu.sp = uint16(lo) | uint16(hi)<<8
 	cpu.next = er.cu.GetT8Chain0()
 }
@@ -141,7 +141,7 @@ func (er *OpsLoad) InstOpLDAI1(cpu *Z80) {
 	} else {
 		cpu.a = cpu.r
 	}
-	cpu.logicFlags(cpu.a)
+	cpu.LogicFlags(cpu.a)
 	cpu.next = er.cu.GetT7Chain0()
 }
 

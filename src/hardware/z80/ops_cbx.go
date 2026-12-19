@@ -32,10 +32,10 @@ func (er *OpsCBX) InstOpIndexedCBPrefix(cpu *Z80) {
 	// The DD/FD prefix op already consumed the CB opcode byte; here we fetch
 	// the displacement byte (which forms the effective address) and then the
 	// CB operation byte.
-	db := cpu.dispByte()
+	db := cpu.DispByte()
 	// MEMPTR rule: WZ = (IX+d)/(IY+d) effective address.
 	cpu.wz = cpu.effAddr
-	op := cpu.fetchByte()
+	op := cpu.FetchByte()
 
 	cpu.cbPrefixOp = op
 	cpu.cbPrefixBit = (op >> 3) & 7
@@ -47,7 +47,7 @@ func (er *OpsCBX) InstOpIndexedCBPrefix(cpu *Z80) {
 	_ = db
 	cpu.opVal = cpu.bus.Read(cpu.effAddr)
 
-	// Keep the index prefix active so readEffHL/writeEffHL resolve correctly.
+	// Keep the index prefix active so ReadEffHL/WriteEffHL resolve correctly.
 	// Dispatch to the first indexed CB phase.
 	cpu.next = er.cu.GetCBX1()
 }
@@ -115,7 +115,7 @@ func (er *OpsCBX) CBX1(cpu *Z80) {
 		cpu.SetFlagValue(FLAG_S, masked&0x80 != 0)
 		cpu.SetFlagValue(FLAG_P, !result)
 		// BIT b,(IX/IY+d): X/Y come from the high byte of WZ (= IX+d).
-		cpu.setXY(uint8(cpu.wz >> 8))
+		cpu.SetXY(uint8(cpu.wz >> 8))
 		// BIT never writes back; jump straight to padding.
 		cpu.next = er.cu.GetCBX4()
 	case 2: // RES
@@ -150,7 +150,7 @@ func (er *OpsCBX) CBX2(cpu *Z80) {
 		if cpu.cbPrefixReg == 7 {
 			cpu.a = cpu.opVal
 		} else {
-			cpu.storeCBReg(cpu.cbPrefixReg, cpu.opVal)
+			cpu.StoreCBReg(cpu.cbPrefixReg, cpu.opVal)
 		}
 	}
 

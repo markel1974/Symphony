@@ -22,7 +22,7 @@ import (
 //  4. A micro-op must not alter clock semantics arbitrarily: instruction
 //     semantics may not add, consume, or skip clock impulses beyond the chain
 //     structure the micro-op itself declares. Timing mutations happen only at
-//     designated sampling points (interrupt sampling in compute(), the chain
+//     designated sampling points (interrupt sampling in Compute(), the chain
 //     structure), never as side effects of instruction semantics.
 //
 // These tests are deliberately written against the public-ish surface (chain
@@ -162,11 +162,11 @@ func TestInvariant3_SuspendResumeLosesNoTStates(t *testing.T) {
 // must take exactly the documented number of Emulate() calls.
 func TestInvariant4_NoExtraClockFromSemantics(t *testing.T) {
 	cases := []struct {
-		name     string
-		prefix   []uint8
-		want     int
-		mem      map[uint16]uint8
-		pc       uint16
+		name   string
+		prefix []uint8
+		want   int
+		mem    map[uint16]uint8
+		pc     uint16
 	}{
 		// NOP: 4 T (fetch 1 + chain of 3).
 		{"nop", []uint8{0x00}, 4, nil, 0x1000},
@@ -228,7 +228,7 @@ func TestInvariant4_NoExtraClockFromSemantics(t *testing.T) {
 
 // TestInvariant4_EIDoesNotAffectSampling verifies that the EI micro-op does
 // not alter the interrupt sampling point: EI sets iff1/iff2 and eiDelay, but
-// the actual IRQ suppression happens in compute() at the instruction boundary.
+// the actual IRQ suppression happens in Compute() at the instruction boundary.
 // Running EI followed by an IRQ trigger must not change the number of T-states
 // the EI instruction itself takes.
 func TestInvariant4_EIDoesNotAffectSampling(t *testing.T) {
@@ -253,7 +253,7 @@ func TestInvariant4_EIDoesNotAffectSampling(t *testing.T) {
 		t.Fatalf("EI: expected 4 clock impulses, got %d", steps)
 	}
 	// EI sets both iff1 and iff2, and arms the eiDelay flop. The deferred-EI
-	// flop is cleared at the sampling point (compute(), called by the dispatcher
+	// flop is cleared at the sampling point (Compute(), called by the dispatcher
 	// on the NEXT instruction), never inside InstOpEI — a micro-op must not
 	// mutate the timing contract as a side effect of instruction semantics.
 	if !cpu.iff1 {
