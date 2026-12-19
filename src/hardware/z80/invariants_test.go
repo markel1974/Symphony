@@ -252,20 +252,18 @@ func TestInvariant4_EIDoesNotAffectSampling(t *testing.T) {
 	if steps != 4 {
 		t.Fatalf("EI: expected 4 clock impulses, got %d", steps)
 	}
-	// EI sets iff1 and arms the eiDelay flop. The deferred-EI flop is cleared
-	// at the sampling point (compute(), called by the dispatcher on the NEXT
-	// instruction), never inside InstOpEI — a micro-op must not mutate the
-	// timing contract as a side effect of instruction semantics.
+	// EI sets both iff1 and iff2, and arms the eiDelay flop. The deferred-EI
+	// flop is cleared at the sampling point (compute(), called by the dispatcher
+	// on the NEXT instruction), never inside InstOpEI — a micro-op must not
+	// mutate the timing contract as a side effect of instruction semantics.
 	if !cpu.iff1 {
 		t.Error("EI did not set iff1")
 	}
+	if !cpu.iff2 {
+		t.Error("EI did not set iff2")
+	}
 	if !cpu.eiDelay {
 		t.Error("EI should arm eiDelay; it is cleared at the next instruction boundary")
-	}
-	// iff2 tracks iff1 while no interrupt has been taken yet; EI does not
-	// touch iff2, so it remains false from reset.
-	if cpu.iff2 {
-		t.Error("EI disturbed iff2")
 	}
 }
 

@@ -29,19 +29,26 @@ const (
 // ---------------------------------------------------------------------------
 
 // fetchByte reads a byte from PC, advancing PC. R is NOT incremented here;
-// the caller (instOpINI) increments R once per instruction at the boundary.
+// only M1 cycles (opcode fetches) increment R.
 func (cpu *Z80) fetchByte() uint8 {
 	v := cpu.bus.Read(cpu.pc)
 	cpu.pc++
 	return v
 }
 
-// fetchByteNoR reads a byte from PC without incrementing the R register.
-// Used for fetching the opcode after an index prefix.
-func (cpu *Z80) fetchByteNoR() uint8 {
+// fetchByteR reads a byte from PC, advancing PC, and increments R.
+// Used for M1 cycles (opcode fetches).
+func (cpu *Z80) fetchByteR() uint8 {
 	v := cpu.bus.Read(cpu.pc)
 	cpu.pc++
+	cpu.r = (cpu.r + 1) & 0x7F
 	return v
+}
+
+// fetchByteNoR reads a byte from PC without incrementing R.
+// Alias for fetchByte (which also doesn't increment R).
+func (cpu *Z80) fetchByteNoR() uint8 {
+	return cpu.fetchByte()
 }
 
 // fetchWord reads a 16-bit immediate (low byte first) from PC.
@@ -164,7 +171,8 @@ func (cpu *Z80) subFlags(a, op2 uint8) {
 	cpu.SetFlagValue(FLAG_Z, result == 0)
 	cpu.SetFlagValue(FLAG_S, result&0x80 != 0)
 	cpu.SetFlagValue(FLAG_P, ovf)
-	cpu.setXY(result)
+	// X/Y come from the operand in CP, not the subtraction result.
+	cpu.setXY(op2)
 }
 
 // incDecFlags computes flags for INC/DEC (8-bit). C is left unchanged; H and
@@ -244,6 +252,7 @@ func (cpu *Z80) aluOp(op uint8, v uint8) {
 	case 4: // AND v
 		cpu.a &= v
 		cpu.logicFlags(cpu.a)
+		cpu.SetFlagValue(FLAG_H, true)
 	case 5: // XOR v
 		cpu.a ^= v
 		cpu.logicFlags(cpu.a)
@@ -265,6 +274,52 @@ func (cpu *Z80) aluOp(op uint8, v uint8) {
 
 // indexReg returns the index register selected by the last DD/FD prefix:
 // cpu.ix for DD, cpu.iy for FD, 0 when no index prefix is active.
+// effHL returns the effective HL register: IX when DD prefix is active,
+// IY when FD prefix is active, HL otherwise. Used for H/L register access
+// in instructions that don't involve (HL) memory.
+func (cpu *Z80) effHL() uint16 {
+	switch cpu.indexPrefix {
+	case 0xDD:
+		return cpu.ix
+	case 0xFD:
+		return cpu.iy
+	default:
+		return cpu.hl
+	}
+}
+
+// setEffHL sets the effective HL register (IX, IY, or HL depending on prefix).
+func (cpu *Z80) setEffHL(v uint16) {
+	switch cpu.indexPrefix {
+	case 0xDD:
+		cpu.ix = v
+	case 0xFD:
+		cpu.iy = v
+	default:
+		cpu.hl = v
+	}
+}
+
+// incIndex increments the index register (IX or IY) selected by the last prefix.
+func (cpu *Z80) incIndex() {
+	switch cpu.indexPrefix {
+	case 0xDD:
+		cpu.ix++
+	case 0xFD:
+		cpu.iy++
+	}
+}
+
+// decIndex decrements the index register (IX or IY) selected by the last prefix.
+func (cpu *Z80) decIndex() {
+	switch cpu.indexPrefix {
+	case 0xDD:
+		cpu.ix--
+	case 0xFD:
+		cpu.iy--
+	}
+}
+
 func (cpu *Z80) indexReg() uint16 {
 	switch cpu.indexPrefix {
 	case 0xDD:
@@ -290,6 +345,8 @@ func (cpu *Z80) dispByte() uint8 {
 	b := cpu.fetchByte()
 	if cpu.indexPrefix != 0 {
 		cpu.effAddr = cpu.indexReg() + uint16(int8(b))
+		// MEMPTR rule: every computed (IX+d)/(IY+d) effective address feeds WZ.
+		cpu.wz = cpu.effAddr
 	}
 	return b
 }
@@ -358,6 +415,8 @@ func (cpu *Z80) addHL(v uint16) {
 		}
 	}
 	base := *dst
+	// MEMPTR rule: WZ = base + 1 (16-bit sum of HL/IX/IY before the add).
+	cpu.wz = base + 1
 	result := uint32(base) + uint32(v)
 	carry := result > 0xFFFF
 	half := (base&0x0FFF)+(v&0x0FFF) > 0x0FFF
@@ -366,11 +425,10 @@ func (cpu *Z80) addHL(v uint16) {
 	cpu.SetFlagValue(FLAG_C, carry)
 	cpu.SetFlagValue(FLAG_H, half)
 	// ADD HL,rr clears the N flag. The undocumented X (bit 3) and Y (bit 5)
-	// flags are loaded from bits 3 and 5 of the operand (the rr being added).
+	// flags are loaded from bits 3 and 5 of the high byte of the RESULT.
 	// S, Z and P/V are unaffected.
 	cpu.ResetFlag(FLAG_N)
-	cpu.SetFlagValue(FLAG_X, v&0x08 != 0)
-	cpu.SetFlagValue(FLAG_Y, v&0x20 != 0)
+	cpu.setXY(uint8(result >> 8))
 }
 
 // fetchWordAt reads a 16-bit word from an absolute address (low byte first).
@@ -614,6 +672,8 @@ func (cpu *Z80) execExSPHL() {
 	cpu.bus.Write(cpu.sp+1, uint8(base>>8))
 	cpu.bus.Write(cpu.sp, uint8(base))
 	*dst = uint16(hi)<<8 | uint16(lo)
+	// MEMPTR rule: WZ = the value loaded into the register.
+	cpu.wz = *dst
 }
 
 // pushWord pushes a 16-bit value onto the stack.
@@ -689,15 +749,18 @@ func (cpu *Z80) execRETN() {
 	cpu.iff1 = cpu.iff2
 }
 
-// execRETI implements RETI: pop PC (interrupt disable restored by hardware). R
-// is advanced once per instruction by the caller (instOpINI).
+// execRETI implements RETI: pop PC and restore interrupt enable from IFF2.
+// R is advanced once per instruction by the caller (instOpINI).
 func (cpu *Z80) execRETI() {
 	cpu.pc = cpu.popStack()
+	cpu.iff1 = cpu.iff2
 }
 
 // execLDARI implements LD A,I: A = I, flags from I with P/V = IFF2.
 func (cpu *Z80) execLDARI() {
 	cpu.a = cpu.i
+	cpu.ResetFlag(FLAG_N)
+	cpu.ResetFlag(FLAG_H)
 	cpu.SetFlagValue(FLAG_Z, cpu.a == 0)
 	cpu.SetFlagValue(FLAG_S, cpu.a&0x80 != 0)
 	cpu.SetFlagValue(FLAG_P, cpu.iff2)
@@ -707,6 +770,8 @@ func (cpu *Z80) execLDARI() {
 // execLDARA implements LD A,R: A = R, flags from R with P/V = IFF2.
 func (cpu *Z80) execLDARA() {
 	cpu.a = cpu.r
+	cpu.ResetFlag(FLAG_N)
+	cpu.ResetFlag(FLAG_H)
 	cpu.SetFlagValue(FLAG_Z, cpu.a == 0)
 	cpu.SetFlagValue(FLAG_S, cpu.a&0x80 != 0)
 	cpu.SetFlagValue(FLAG_P, cpu.iff2)
@@ -718,6 +783,7 @@ func (cpu *Z80) execLDARA() {
 func (cpu *Z80) execRRD() {
 	v := cpu.readEffHL()
 	// RRD: A(3:0) <- (HL)(3:0); (HL)(7:4) <- A(3:0); (HL)(3:0) <- (HL)(7:4)
+	cpu.wz = cpu.hl + 1
 	cpu.writeEffHL((cpu.a&0x0F)<<4 | v>>4)
 	cpu.a = cpu.a&0xF0 | v&0x0F
 	cpu.rotateFlags(cpu.a)
@@ -727,6 +793,7 @@ func (cpu *Z80) execRRD() {
 // A(3:0) <- (HL)(7:4); (HL)(7:4) <- (HL)(3:0); (HL)(3:0) <- A(3:0)
 func (cpu *Z80) execRLD() {
 	v := cpu.readEffHL()
+	cpu.wz = cpu.hl + 1
 	cpu.writeEffHL(v&0x0F<<4 | cpu.a&0x0F)
 	cpu.a = cpu.a&0xF0 | v>>4
 	cpu.rotateFlags(cpu.a)
@@ -743,128 +810,204 @@ func (cpu *Z80) rotateFlags(v uint8) {
 	cpu.setXY(v)
 }
 
-// execBlockTransfer executes LDI/LDD/LDIR/LDDR.
-func (cpu *Z80) execBlockTransfer(repeat, decrement bool) {
-	for {
-		// Transfer (HL) -> (DE)
-		v := cpu.readEffHL()
-		cpu.bus.Write(cpu.de, v)
+// execBlockTransfer executes a single LDI/LDD/LDIR/LDDR step.
+// Returns true if the instruction should repeat (PC rewound by 2), false if done.
+func (cpu *Z80) execBlockTransfer(repeat, decrement bool) bool {
+	// Transfer (HL) -> (DE)
+	v := cpu.readEffHL()
+	cpu.bus.Write(cpu.de, v)
 
-		if decrement {
-			cpu.hl--
-			cpu.de--
-		} else {
-			cpu.hl++
-			cpu.de++
-		}
-		cpu.bc--
-
-		// Flags: N=0; H = bit 4 of (HL)+1 (LDI/LDI...) or (HL)-1 (LDD/LDDR...);
-		// P/V = BC != 0 after decrement.
-		cpu.SetFlagValue(FLAG_N, false)
-		// H reflects the half-carry from bit 3 to bit 4 of (HL) after the
-		// HL adjustment (+1 for LDI/LDI..., -1 for LDD/LDDR...), computed as
-		// the XOR of bit 4 before and after.
-		var after uint8
-		if decrement {
-			after = v - 1
-		} else {
-			after = v + 1
-		}
-		cpu.SetFlagValue(FLAG_H, (v^after)&0x10 != 0)
-		cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
-
-		if repeat && cpu.bc != 0 {
-			continue
-		}
-		break
+	if decrement {
+		cpu.hl--
+		cpu.de--
+	} else {
+		cpu.hl++
+		cpu.de++
 	}
+	cpu.bc--
+
+	// Flags: N=0, H=0 (always cleared on real Z80 silicon for LDI/LDD/LDIR/LDDR);
+	// P/V = BC != 0 after decrement.
+	// X/Y from n = A + v: X = bit 3 of n, Y = bit 1 of n.
+	n := cpu.a + v
+	cpu.SetFlagValue(FLAG_N, false)
+	cpu.SetFlagValue(FLAG_H, false)
+	cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
+	cpu.SetFlagValue(FLAG_X, n&0x08 != 0)
+	cpu.SetFlagValue(FLAG_Y, n&0x02 != 0)
+
+	if repeat && cpu.bc != 0 {
+		cpu.pc -= 2 // rewind PC so ED B0/B8 is fetched again
+		cpu.wz = cpu.pc + 1
+		// When repeating, X/Y come from the high byte of the new PC
+		cpu.setXY(uint8(cpu.pc >> 8))
+		return true
+	}
+	return false
 }
 
-// execBlockCompare executes CPI/CPD/CPIR/CPDR.
-func (cpu *Z80) execBlockCompare(repeat, decrement bool) {
-	for {
-		v := cpu.readEffHL()
-		if decrement {
-			cpu.hl--
-		} else {
-			cpu.hl++
-		}
-		cpu.bc--
-
-		a := cpu.a
-		diff := a - v
-		half := (a & 0x0F) < (v & 0x0F) // borrow from bit 4
-
-		// Flags: N=1 always, H = half borrow, P/V = BC != 0, Z = match,
-		// S/Y/X from diff bit 7/5/3.
-		cpu.SetFlagValue(FLAG_N, true)
-		cpu.SetFlagValue(FLAG_H, half)
-		cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
-		cpu.SetFlagValue(FLAG_Z, diff == 0)
-		cpu.SetFlagValue(FLAG_S, diff&0x80 != 0)
-		cpu.SetFlagValue(FLAG_Y, diff&0x20 != 0)
-		cpu.SetFlagValue(FLAG_X, diff&0x08 != 0)
-
-		if repeat && diff != 0 && cpu.bc != 0 {
-			continue
-		}
-		break
+// execBlockCompare executes a single CPI/CPD/CPIR/CPDR step.
+// Returns true if the instruction should repeat (PC rewound by 2), false if done.
+func (cpu *Z80) execBlockCompare(repeat, decrement bool) bool {
+	v := cpu.readEffHL()
+	if decrement {
+		cpu.hl--
+	} else {
+		cpu.hl++
 	}
+	cpu.bc--
+
+	a := cpu.a
+	diff := a - v
+	half := (a & 0x0F) < (v & 0x0F) // borrow from bit 4
+
+	// Flags: N=1 always, H = half borrow, P/V = BC != 0, Z = match,
+	// S/Y/X from diff bit 7/5/3.
+	cpu.SetFlagValue(FLAG_N, true)
+	cpu.SetFlagValue(FLAG_H, half)
+	cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
+	cpu.SetFlagValue(FLAG_Z, diff == 0)
+	cpu.SetFlagValue(FLAG_S, diff&0x80 != 0)
+	// X/Y from n = A - V - halfCarry: X = bit 3 of n, Y = bit 1 of n
+	n := diff
+	if half {
+		n--
+	}
+	cpu.SetFlagValue(FLAG_Y, n&0x02 != 0)
+	cpu.SetFlagValue(FLAG_X, n&0x08 != 0)
+
+	if repeat && diff != 0 && cpu.bc != 0 {
+		cpu.pc -= 2 // rewind PC so ED B1/B9 is fetched again
+		cpu.wz = cpu.pc + 1
+		// When repeating, X/Y come from the high byte of the new PC
+		cpu.setXY(uint8(cpu.pc >> 8))
+		return true
+	}
+	if decrement {
+		cpu.wz--
+	} else {
+		cpu.wz++
+	}
+	return false
 }
 
-// execBlockIn executes INI/IND/INIR/INDR.
-func (cpu *Z80) execBlockIn(repeat, decrement bool) {
-	for {
-		val := cpu.bus.Read(cpu.bc)
-		if decrement {
-			cpu.hl--
-		} else {
-			cpu.hl++
-		}
-		cpu.bus.Write(cpu.hl, val)
-		cpu.bc = cpu.bc&0xff00 | uint16(uint8(cpu.bc)-1) // C--
+// execBlockIn executes a single INI/IND/INIR/INDR step.
+// Returns true if the instruction should repeat (PC rewound by 2), false if done.
+func (cpu *Z80) execBlockIn(repeat, decrement bool) bool {
+	// Port address is (B << 8) | C; read from port first
+	val := cpu.bus.In(cpu.bc)
+	// Write to memory at (HL), then increment/decrement HL
+	cpu.bus.Write(cpu.hl, val)
 
-		// Flags: N=0; H = bit 4 of the input byte; Z = C==0 after decrement;
-		// P/V = BC != 0 after decrement.
-		cpu.SetFlagValue(FLAG_N, false)
-		cpu.SetFlagValue(FLAG_H, val&0x10 != 0)
-		cpu.SetFlagValue(FLAG_Z, uint8(cpu.bc) == 0)
-		cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
-
-		if repeat && uint8(cpu.bc) != 0 {
-			continue
-		}
-		break
+	// MEMPTR rule: WZ = BC + 1 (INIR) or BC - 1 (INDR) computed on the BC
+	// value before the B decrement.
+	if decrement {
+		cpu.wz = cpu.bc - 1
+	} else {
+		cpu.wz = cpu.bc + 1
 	}
+
+	b := uint8(cpu.bc>>8) - 1
+	cpu.bc = uint16(b)<<8 | (cpu.bc & 0x00ff)
+
+	c := uint8(cpu.bc)
+	var k uint16
+	if decrement {
+		cpu.hl--
+		k = uint16(val) + uint16(uint8(c-1))
+	} else {
+		cpu.hl++
+		k = uint16(val) + uint16(uint8(c+1))
+	}
+
+	cpu.SetFlagValue(FLAG_Z, b == 0)
+	cpu.SetFlagValue(FLAG_S, b&0x80 != 0)
+	cpu.SetFlagValue(FLAG_N, val&0x80 != 0)
+	cpu.SetFlagValue(FLAG_C, k > 0xff)
+	cpu.SetFlagValue(FLAG_H, k > 0xff)
+	cpu.SetFlagValue(FLAG_P, parityEven[(uint8(k)&0x07)^b])
+	cpu.setXY(b)
+
+	if repeat && b != 0 {
+		cpu.pc -= 2 // rewind PC so ED A2/AA is fetched again
+		cpu.wz = cpu.pc + 1
+		// When repeating, X/Y come from the high byte of the new PC
+		cpu.setXY(uint8(cpu.pc >> 8))
+		pv := cpu.GetFlag(FLAG_P)
+		if k > 0xff {
+			if val&0x80 != 0 {
+				pv = pv == parityEven[(b-1)&0x07]
+				cpu.SetFlagValue(FLAG_H, (b&0x0f) == 0x00)
+			} else {
+				pv = pv == parityEven[(b+1)&0x07]
+				cpu.SetFlagValue(FLAG_H, (b&0x0f) == 0x0f)
+			}
+		} else {
+			pv = pv == parityEven[b&0x07]
+			cpu.SetFlagValue(FLAG_H, false)
+		}
+		cpu.SetFlagValue(FLAG_P, pv)
+		return true
+	}
+	return false
 }
 
-// execBlockOut executes OUTI/OUTD/OTIR/OTDR.
-func (cpu *Z80) execBlockOut(repeat, decrement bool) {
-	for {
-		val := cpu.bus.Read(cpu.hl)
-		cpu.bc = cpu.bc&0xff00 | uint16(uint8(cpu.bc)-1) // C--
-		if decrement {
-			cpu.hl--
-		} else {
-			cpu.hl++
-		}
-		cpu.bus.Write(cpu.bc, val)
+// execBlockOut executes a single OUTI/OUTD/OTIR/OTDR step.
+// Returns true if the instruction should repeat (PC rewound by 2), false if done.
+func (cpu *Z80) execBlockOut(repeat, decrement bool) bool {
+	val := cpu.bus.Read(cpu.hl)
 
-		// Flags: N=0; Z = C==0 after decrement; P/V = BC != 0 after decrement.
-		cpu.SetFlagValue(FLAG_N, false)
-		cpu.SetFlagValue(FLAG_Z, uint8(cpu.bc) == 0)
-		cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
-
-		if repeat && uint8(cpu.bc) != 0 {
-			continue
-		}
-		break
+	b := uint8(cpu.bc>>8) - 1
+	cpu.bc = uint16(b)<<8 | (cpu.bc & 0x00ff)
+	// MEMPTR rule: WZ = BC ± 1 computed on the already-decremented BC used
+	// for the I/O access (+1 for OTIR, -1 for OTDR).
+	if decrement {
+		cpu.wz = cpu.bc - 1
+	} else {
+		cpu.wz = cpu.bc + 1
 	}
+	cpu.bus.Out(cpu.bc, val)
+
+	if decrement {
+		cpu.hl--
+	} else {
+		cpu.hl++
+	}
+
+	k := uint16(val) + uint16(uint8(cpu.hl))
+	cpu.SetFlagValue(FLAG_Z, b == 0)
+	cpu.SetFlagValue(FLAG_S, b&0x80 != 0)
+	cpu.SetFlagValue(FLAG_N, val&0x80 != 0)
+	cpu.SetFlagValue(FLAG_C, k > 0xff)
+	cpu.SetFlagValue(FLAG_H, k > 0xff)
+	cpu.SetFlagValue(FLAG_P, parityEven[(uint8(k)&0x07)^b])
+	cpu.setXY(b)
+
+	if repeat && b != 0 {
+		cpu.pc -= 2 // rewind PC so ED A3/AB is fetched again
+		cpu.wz = cpu.pc + 1
+		// When repeating, X/Y come from the high byte of the new PC
+		cpu.setXY(uint8(cpu.pc >> 8))
+		pv := cpu.GetFlag(FLAG_P)
+		if k > 0xff {
+			if val&0x80 != 0 {
+				pv = pv == parityEven[(b-1)&0x07]
+				cpu.SetFlagValue(FLAG_H, (b&0x0f) == 0x00)
+			} else {
+				pv = pv == parityEven[(b+1)&0x07]
+				cpu.SetFlagValue(FLAG_H, (b&0x0f) == 0x0f)
+			}
+		} else {
+			pv = pv == parityEven[b&0x07]
+			cpu.SetFlagValue(FLAG_H, false)
+		}
+		cpu.SetFlagValue(FLAG_P, pv)
+		return true
+	}
+	return false
 }
 
-func (cpu *Z80) execEDDeprecated() {
-	op := cpu.fetchByte()
+func (cpu *Z80) execEDDeprecated(op uint8) {
 
 	switch op {
 	case 0x40, 0x48, 0x50, 0x58, 0x60, 0x68, 0x78: // IN r,(C)
@@ -1069,39 +1212,36 @@ func (cpu *Z80) execEDDeprecated() {
 // execADC16 performs 16-bit ADC or SBC with HL as destination.
 // If subtract is false, performs ADC; if true, performs SBC.
 func (cpu *Z80) execADC16(v uint16, subtract bool) {
-	carryIn := uint16(0)
+	carryIn := uint32(0)
 	if cpu.FlagIsSet(FLAG_C) {
 		carryIn = 1
 	}
 
+	oldHL := cpu.hl
+	// MEMPTR rule: WZ = HL + 1 (16-bit sum before the ADC/SBC).
+	cpu.wz = oldHL + 1
+	var res uint32
+	var ovf, half, carry bool
+
 	if subtract {
-		carryIn = 1 - carryIn // SBC uses ~carry
+		res = uint32(oldHL) - uint32(v) - carryIn
+		carry = res > 0xFFFF // borrow
+		half = (oldHL & 0x0FFF) < (v&0x0FFF)+uint16(carryIn)
+		ovf = ((oldHL ^ v) & (oldHL ^ uint16(res)) & 0x8000) != 0
+	} else {
+		res = uint32(oldHL) + uint32(v) + carryIn
+		carry = res > 0xFFFF
+		half = (oldHL&0x0FFF)+(v&0x0FFF)+uint16(carryIn) > 0x0FFF
+		ovf = (^(oldHL ^ v) & (oldHL ^ uint16(res)) & 0x8000) != 0
 	}
 
-	// Add/SBC the 16-bit value
-	oldHL := cpu.hl
-	cpu.hl += v + carryIn
-
-	// Calculate flags
+	cpu.hl = uint16(res)
 	cpu.SetFlagValue(FLAG_N, subtract)
-
-	// Overflow: both operands had same sign, result has different sign
-	ovf := (oldHL^v)&0x8000 == 0 && (oldHL^cpu.hl)&0x8000 != 0
 	cpu.SetFlagValue(FLAG_P, ovf)
-
-	// Half carry from bit 11
-	cpu.SetFlagValue(FLAG_H, ((oldHL&0x0FFF)+(v&0x0FFF)+carryIn) > 0x0FFF)
-
-	// Carry out from bit 15
-	cpu.SetFlagValue(FLAG_C, cpu.hl < oldHL) // if result < old, we borrowed (SBC) or overflowed (ADC)
-
-	// Copy bits from result to X/Y flags
+	cpu.SetFlagValue(FLAG_H, half)
+	cpu.SetFlagValue(FLAG_C, carry)
 	cpu.SetFlagValue(FLAG_X, cpu.hl&0x0800 != 0)
 	cpu.SetFlagValue(FLAG_Y, cpu.hl&0x2000 != 0)
-
-	// Zero flag
 	cpu.SetFlagValue(FLAG_Z, cpu.hl == 0)
-
-	// Sign flag
 	cpu.SetFlagValue(FLAG_S, cpu.hl&0x8000 != 0)
 }

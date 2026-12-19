@@ -1,1864 +1,1865 @@
 package z80
 
 // GetT<N>Chain<i>() returns the i-th micro-op of the shared T<N> padding chain.
-// Chains are generated in chains.go; the last op of each chain calls ReturnToDispatcher.
+// The closures are built once in NewControlUnit and stored in ControlUnit
+// properties; accessors only release them.
 
 func (er *ControlUnit) GetT1Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T1Chain0(cpu) }
+	return er.getT1Chain0
 }
 
 func (er *ControlUnit) GetT2Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T2Chain0(cpu) }
+	return er.getT2Chain0
 }
 
 func (er *ControlUnit) GetT2Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T2Chain1(cpu) }
+	return er.getT2Chain1
 }
 
 func (er *ControlUnit) GetT3Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T3Chain0(cpu) }
+	return er.getT3Chain0
 }
 
 func (er *ControlUnit) GetT3Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T3Chain1(cpu) }
+	return er.getT3Chain1
 }
 
 func (er *ControlUnit) GetT3Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T3Chain2(cpu) }
+	return er.getT3Chain2
 }
 
 func (er *ControlUnit) GetT4Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T4Chain0(cpu) }
+	return er.getT4Chain0
 }
 
 func (er *ControlUnit) GetT4Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T4Chain1(cpu) }
+	return er.getT4Chain1
 }
 
 func (er *ControlUnit) GetT4Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T4Chain2(cpu) }
+	return er.getT4Chain2
 }
 
 func (er *ControlUnit) GetT4Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T4Chain3(cpu) }
+	return er.getT4Chain3
 }
 
 func (er *ControlUnit) GetT5Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T5Chain0(cpu) }
+	return er.getT5Chain0
 }
 
 func (er *ControlUnit) GetT5Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T5Chain1(cpu) }
+	return er.getT5Chain1
 }
 
 func (er *ControlUnit) GetT5Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T5Chain2(cpu) }
+	return er.getT5Chain2
 }
 
 func (er *ControlUnit) GetT5Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T5Chain3(cpu) }
+	return er.getT5Chain3
 }
 
 func (er *ControlUnit) GetT5Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T5Chain4(cpu) }
+	return er.getT5Chain4
 }
 
 func (er *ControlUnit) GetT6Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T6Chain0(cpu) }
+	return er.getT6Chain0
 }
 
 func (er *ControlUnit) GetT6Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T6Chain1(cpu) }
+	return er.getT6Chain1
 }
 
 func (er *ControlUnit) GetT6Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T6Chain2(cpu) }
+	return er.getT6Chain2
 }
 
 func (er *ControlUnit) GetT6Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T6Chain3(cpu) }
+	return er.getT6Chain3
 }
 
 func (er *ControlUnit) GetT6Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T6Chain4(cpu) }
+	return er.getT6Chain4
 }
 
 func (er *ControlUnit) GetT6Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T6Chain5(cpu) }
+	return er.getT6Chain5
 }
 
 func (er *ControlUnit) GetT7Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T7Chain0(cpu) }
+	return er.getT7Chain0
 }
 
 func (er *ControlUnit) GetT7Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T7Chain1(cpu) }
+	return er.getT7Chain1
 }
 
 func (er *ControlUnit) GetT7Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T7Chain2(cpu) }
+	return er.getT7Chain2
 }
 
 func (er *ControlUnit) GetT7Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T7Chain3(cpu) }
+	return er.getT7Chain3
 }
 
 func (er *ControlUnit) GetT7Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T7Chain4(cpu) }
+	return er.getT7Chain4
 }
 
 func (er *ControlUnit) GetT7Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T7Chain5(cpu) }
+	return er.getT7Chain5
 }
 
 func (er *ControlUnit) GetT7Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T7Chain6(cpu) }
+	return er.getT7Chain6
 }
 
 func (er *ControlUnit) GetT8Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T8Chain0(cpu) }
+	return er.getT8Chain0
 }
 
 func (er *ControlUnit) GetT8Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T8Chain1(cpu) }
+	return er.getT8Chain1
 }
 
 func (er *ControlUnit) GetT8Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T8Chain2(cpu) }
+	return er.getT8Chain2
 }
 
 func (er *ControlUnit) GetT8Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T8Chain3(cpu) }
+	return er.getT8Chain3
 }
 
 func (er *ControlUnit) GetT8Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T8Chain4(cpu) }
+	return er.getT8Chain4
 }
 
 func (er *ControlUnit) GetT8Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T8Chain5(cpu) }
+	return er.getT8Chain5
 }
 
 func (er *ControlUnit) GetT8Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T8Chain6(cpu) }
+	return er.getT8Chain6
 }
 
 func (er *ControlUnit) GetT8Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T8Chain7(cpu) }
+	return er.getT8Chain7
 }
 
 func (er *ControlUnit) GetT9Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T9Chain0(cpu) }
+	return er.getT9Chain0
 }
 
 func (er *ControlUnit) GetT9Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T9Chain1(cpu) }
+	return er.getT9Chain1
 }
 
 func (er *ControlUnit) GetT9Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T9Chain2(cpu) }
+	return er.getT9Chain2
 }
 
 func (er *ControlUnit) GetT9Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T9Chain3(cpu) }
+	return er.getT9Chain3
 }
 
 func (er *ControlUnit) GetT9Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T9Chain4(cpu) }
+	return er.getT9Chain4
 }
 
 func (er *ControlUnit) GetT9Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T9Chain5(cpu) }
+	return er.getT9Chain5
 }
 
 func (er *ControlUnit) GetT9Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T9Chain6(cpu) }
+	return er.getT9Chain6
 }
 
 func (er *ControlUnit) GetT9Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T9Chain7(cpu) }
+	return er.getT9Chain7
 }
 
 func (er *ControlUnit) GetT9Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T9Chain8(cpu) }
+	return er.getT9Chain8
 }
 
 func (er *ControlUnit) GetT10Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T10Chain0(cpu) }
+	return er.getT10Chain0
 }
 
 func (er *ControlUnit) GetT10Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T10Chain1(cpu) }
+	return er.getT10Chain1
 }
 
 func (er *ControlUnit) GetT10Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T10Chain2(cpu) }
+	return er.getT10Chain2
 }
 
 func (er *ControlUnit) GetT10Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T10Chain3(cpu) }
+	return er.getT10Chain3
 }
 
 func (er *ControlUnit) GetT10Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T10Chain4(cpu) }
+	return er.getT10Chain4
 }
 
 func (er *ControlUnit) GetT10Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T10Chain5(cpu) }
+	return er.getT10Chain5
 }
 
 func (er *ControlUnit) GetT10Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T10Chain6(cpu) }
+	return er.getT10Chain6
 }
 
 func (er *ControlUnit) GetT10Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T10Chain7(cpu) }
+	return er.getT10Chain7
 }
 
 func (er *ControlUnit) GetT10Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T10Chain8(cpu) }
+	return er.getT10Chain8
 }
 
 func (er *ControlUnit) GetT10Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T10Chain9(cpu) }
+	return er.getT10Chain9
 }
 
 func (er *ControlUnit) GetT11Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T11Chain0(cpu) }
+	return er.getT11Chain0
 }
 
 func (er *ControlUnit) GetT11Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T11Chain1(cpu) }
+	return er.getT11Chain1
 }
 
 func (er *ControlUnit) GetT11Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T11Chain2(cpu) }
+	return er.getT11Chain2
 }
 
 func (er *ControlUnit) GetT11Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T11Chain3(cpu) }
+	return er.getT11Chain3
 }
 
 func (er *ControlUnit) GetT11Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T11Chain4(cpu) }
+	return er.getT11Chain4
 }
 
 func (er *ControlUnit) GetT11Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T11Chain5(cpu) }
+	return er.getT11Chain5
 }
 
 func (er *ControlUnit) GetT11Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T11Chain6(cpu) }
+	return er.getT11Chain6
 }
 
 func (er *ControlUnit) GetT11Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T11Chain7(cpu) }
+	return er.getT11Chain7
 }
 
 func (er *ControlUnit) GetT11Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T11Chain8(cpu) }
+	return er.getT11Chain8
 }
 
 func (er *ControlUnit) GetT11Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T11Chain9(cpu) }
+	return er.getT11Chain9
 }
 
 func (er *ControlUnit) GetT11Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T11Chain10(cpu) }
+	return er.getT11Chain10
 }
 
 func (er *ControlUnit) GetT12Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain0(cpu) }
+	return er.getT12Chain0
 }
 
 func (er *ControlUnit) GetT12Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain1(cpu) }
+	return er.getT12Chain1
 }
 
 func (er *ControlUnit) GetT12Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain2(cpu) }
+	return er.getT12Chain2
 }
 
 func (er *ControlUnit) GetT12Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain3(cpu) }
+	return er.getT12Chain3
 }
 
 func (er *ControlUnit) GetT12Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain4(cpu) }
+	return er.getT12Chain4
 }
 
 func (er *ControlUnit) GetT12Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain5(cpu) }
+	return er.getT12Chain5
 }
 
 func (er *ControlUnit) GetT12Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain6(cpu) }
+	return er.getT12Chain6
 }
 
 func (er *ControlUnit) GetT12Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain7(cpu) }
+	return er.getT12Chain7
 }
 
 func (er *ControlUnit) GetT12Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain8(cpu) }
+	return er.getT12Chain8
 }
 
 func (er *ControlUnit) GetT12Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain9(cpu) }
+	return er.getT12Chain9
 }
 
 func (er *ControlUnit) GetT12Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain10(cpu) }
+	return er.getT12Chain10
 }
 
 func (er *ControlUnit) GetT12Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T12Chain11(cpu) }
+	return er.getT12Chain11
 }
 
 func (er *ControlUnit) GetT13Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain0(cpu) }
+	return er.getT13Chain0
 }
 
 func (er *ControlUnit) GetT13Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain1(cpu) }
+	return er.getT13Chain1
 }
 
 func (er *ControlUnit) GetT13Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain2(cpu) }
+	return er.getT13Chain2
 }
 
 func (er *ControlUnit) GetT13Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain3(cpu) }
+	return er.getT13Chain3
 }
 
 func (er *ControlUnit) GetT13Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain4(cpu) }
+	return er.getT13Chain4
 }
 
 func (er *ControlUnit) GetT13Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain5(cpu) }
+	return er.getT13Chain5
 }
 
 func (er *ControlUnit) GetT13Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain6(cpu) }
+	return er.getT13Chain6
 }
 
 func (er *ControlUnit) GetT13Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain7(cpu) }
+	return er.getT13Chain7
 }
 
 func (er *ControlUnit) GetT13Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain8(cpu) }
+	return er.getT13Chain8
 }
 
 func (er *ControlUnit) GetT13Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain9(cpu) }
+	return er.getT13Chain9
 }
 
 func (er *ControlUnit) GetT13Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain10(cpu) }
+	return er.getT13Chain10
 }
 
 func (er *ControlUnit) GetT13Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain11(cpu) }
+	return er.getT13Chain11
 }
 
 func (er *ControlUnit) GetT13Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T13Chain12(cpu) }
+	return er.getT13Chain12
 }
 
 func (er *ControlUnit) GetT14Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain0(cpu) }
+	return er.getT14Chain0
 }
 
 func (er *ControlUnit) GetT14Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain1(cpu) }
+	return er.getT14Chain1
 }
 
 func (er *ControlUnit) GetT14Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain2(cpu) }
+	return er.getT14Chain2
 }
 
 func (er *ControlUnit) GetT14Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain3(cpu) }
+	return er.getT14Chain3
 }
 
 func (er *ControlUnit) GetT14Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain4(cpu) }
+	return er.getT14Chain4
 }
 
 func (er *ControlUnit) GetT14Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain5(cpu) }
+	return er.getT14Chain5
 }
 
 func (er *ControlUnit) GetT14Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain6(cpu) }
+	return er.getT14Chain6
 }
 
 func (er *ControlUnit) GetT14Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain7(cpu) }
+	return er.getT14Chain7
 }
 
 func (er *ControlUnit) GetT14Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain8(cpu) }
+	return er.getT14Chain8
 }
 
 func (er *ControlUnit) GetT14Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain9(cpu) }
+	return er.getT14Chain9
 }
 
 func (er *ControlUnit) GetT14Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain10(cpu) }
+	return er.getT14Chain10
 }
 
 func (er *ControlUnit) GetT14Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain11(cpu) }
+	return er.getT14Chain11
 }
 
 func (er *ControlUnit) GetT14Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain12(cpu) }
+	return er.getT14Chain12
 }
 
 func (er *ControlUnit) GetT14Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T14Chain13(cpu) }
+	return er.getT14Chain13
 }
 
 func (er *ControlUnit) GetT15Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain0(cpu) }
+	return er.getT15Chain0
 }
 
 func (er *ControlUnit) GetT15Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain1(cpu) }
+	return er.getT15Chain1
 }
 
 func (er *ControlUnit) GetT15Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain2(cpu) }
+	return er.getT15Chain2
 }
 
 func (er *ControlUnit) GetT15Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain3(cpu) }
+	return er.getT15Chain3
 }
 
 func (er *ControlUnit) GetT15Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain4(cpu) }
+	return er.getT15Chain4
 }
 
 func (er *ControlUnit) GetT15Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain5(cpu) }
+	return er.getT15Chain5
 }
 
 func (er *ControlUnit) GetT15Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain6(cpu) }
+	return er.getT15Chain6
 }
 
 func (er *ControlUnit) GetT15Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain7(cpu) }
+	return er.getT15Chain7
 }
 
 func (er *ControlUnit) GetT15Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain8(cpu) }
+	return er.getT15Chain8
 }
 
 func (er *ControlUnit) GetT15Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain9(cpu) }
+	return er.getT15Chain9
 }
 
 func (er *ControlUnit) GetT15Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain10(cpu) }
+	return er.getT15Chain10
 }
 
 func (er *ControlUnit) GetT15Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain11(cpu) }
+	return er.getT15Chain11
 }
 
 func (er *ControlUnit) GetT15Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain12(cpu) }
+	return er.getT15Chain12
 }
 
 func (er *ControlUnit) GetT15Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain13(cpu) }
+	return er.getT15Chain13
 }
 
 func (er *ControlUnit) GetT15Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T15Chain14(cpu) }
+	return er.getT15Chain14
 }
 
 func (er *ControlUnit) GetT16Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain0(cpu) }
+	return er.getT16Chain0
 }
 
 func (er *ControlUnit) GetT16Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain1(cpu) }
+	return er.getT16Chain1
 }
 
 func (er *ControlUnit) GetT16Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain2(cpu) }
+	return er.getT16Chain2
 }
 
 func (er *ControlUnit) GetT16Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain3(cpu) }
+	return er.getT16Chain3
 }
 
 func (er *ControlUnit) GetT16Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain4(cpu) }
+	return er.getT16Chain4
 }
 
 func (er *ControlUnit) GetT16Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain5(cpu) }
+	return er.getT16Chain5
 }
 
 func (er *ControlUnit) GetT16Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain6(cpu) }
+	return er.getT16Chain6
 }
 
 func (er *ControlUnit) GetT16Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain7(cpu) }
+	return er.getT16Chain7
 }
 
 func (er *ControlUnit) GetT16Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain8(cpu) }
+	return er.getT16Chain8
 }
 
 func (er *ControlUnit) GetT16Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain9(cpu) }
+	return er.getT16Chain9
 }
 
 func (er *ControlUnit) GetT16Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain10(cpu) }
+	return er.getT16Chain10
 }
 
 func (er *ControlUnit) GetT16Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain11(cpu) }
+	return er.getT16Chain11
 }
 
 func (er *ControlUnit) GetT16Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain12(cpu) }
+	return er.getT16Chain12
 }
 
 func (er *ControlUnit) GetT16Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain13(cpu) }
+	return er.getT16Chain13
 }
 
 func (er *ControlUnit) GetT16Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain14(cpu) }
+	return er.getT16Chain14
 }
 
 func (er *ControlUnit) GetT16Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T16Chain15(cpu) }
+	return er.getT16Chain15
 }
 
 func (er *ControlUnit) GetT17Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain0(cpu) }
+	return er.getT17Chain0
 }
 
 func (er *ControlUnit) GetT17Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain1(cpu) }
+	return er.getT17Chain1
 }
 
 func (er *ControlUnit) GetT17Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain2(cpu) }
+	return er.getT17Chain2
 }
 
 func (er *ControlUnit) GetT17Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain3(cpu) }
+	return er.getT17Chain3
 }
 
 func (er *ControlUnit) GetT17Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain4(cpu) }
+	return er.getT17Chain4
 }
 
 func (er *ControlUnit) GetT17Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain5(cpu) }
+	return er.getT17Chain5
 }
 
 func (er *ControlUnit) GetT17Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain6(cpu) }
+	return er.getT17Chain6
 }
 
 func (er *ControlUnit) GetT17Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain7(cpu) }
+	return er.getT17Chain7
 }
 
 func (er *ControlUnit) GetT17Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain8(cpu) }
+	return er.getT17Chain8
 }
 
 func (er *ControlUnit) GetT17Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain9(cpu) }
+	return er.getT17Chain9
 }
 
 func (er *ControlUnit) GetT17Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain10(cpu) }
+	return er.getT17Chain10
 }
 
 func (er *ControlUnit) GetT17Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain11(cpu) }
+	return er.getT17Chain11
 }
 
 func (er *ControlUnit) GetT17Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain12(cpu) }
+	return er.getT17Chain12
 }
 
 func (er *ControlUnit) GetT17Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain13(cpu) }
+	return er.getT17Chain13
 }
 
 func (er *ControlUnit) GetT17Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain14(cpu) }
+	return er.getT17Chain14
 }
 
 func (er *ControlUnit) GetT17Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain15(cpu) }
+	return er.getT17Chain15
 }
 
 func (er *ControlUnit) GetT17Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T17Chain16(cpu) }
+	return er.getT17Chain16
 }
 
 func (er *ControlUnit) GetT18Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain0(cpu) }
+	return er.getT18Chain0
 }
 
 func (er *ControlUnit) GetT18Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain1(cpu) }
+	return er.getT18Chain1
 }
 
 func (er *ControlUnit) GetT18Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain2(cpu) }
+	return er.getT18Chain2
 }
 
 func (er *ControlUnit) GetT18Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain3(cpu) }
+	return er.getT18Chain3
 }
 
 func (er *ControlUnit) GetT18Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain4(cpu) }
+	return er.getT18Chain4
 }
 
 func (er *ControlUnit) GetT18Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain5(cpu) }
+	return er.getT18Chain5
 }
 
 func (er *ControlUnit) GetT18Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain6(cpu) }
+	return er.getT18Chain6
 }
 
 func (er *ControlUnit) GetT18Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain7(cpu) }
+	return er.getT18Chain7
 }
 
 func (er *ControlUnit) GetT18Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain8(cpu) }
+	return er.getT18Chain8
 }
 
 func (er *ControlUnit) GetT18Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain9(cpu) }
+	return er.getT18Chain9
 }
 
 func (er *ControlUnit) GetT18Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain10(cpu) }
+	return er.getT18Chain10
 }
 
 func (er *ControlUnit) GetT18Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain11(cpu) }
+	return er.getT18Chain11
 }
 
 func (er *ControlUnit) GetT18Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain12(cpu) }
+	return er.getT18Chain12
 }
 
 func (er *ControlUnit) GetT18Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain13(cpu) }
+	return er.getT18Chain13
 }
 
 func (er *ControlUnit) GetT18Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain14(cpu) }
+	return er.getT18Chain14
 }
 
 func (er *ControlUnit) GetT18Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain15(cpu) }
+	return er.getT18Chain15
 }
 
 func (er *ControlUnit) GetT18Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain16(cpu) }
+	return er.getT18Chain16
 }
 
 func (er *ControlUnit) GetT18Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T18Chain17(cpu) }
+	return er.getT18Chain17
 }
 
 func (er *ControlUnit) GetT19Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain0(cpu) }
+	return er.getT19Chain0
 }
 
 func (er *ControlUnit) GetT19Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain1(cpu) }
+	return er.getT19Chain1
 }
 
 func (er *ControlUnit) GetT19Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain2(cpu) }
+	return er.getT19Chain2
 }
 
 func (er *ControlUnit) GetT19Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain3(cpu) }
+	return er.getT19Chain3
 }
 
 func (er *ControlUnit) GetT19Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain4(cpu) }
+	return er.getT19Chain4
 }
 
 func (er *ControlUnit) GetT19Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain5(cpu) }
+	return er.getT19Chain5
 }
 
 func (er *ControlUnit) GetT19Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain6(cpu) }
+	return er.getT19Chain6
 }
 
 func (er *ControlUnit) GetT19Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain7(cpu) }
+	return er.getT19Chain7
 }
 
 func (er *ControlUnit) GetT19Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain8(cpu) }
+	return er.getT19Chain8
 }
 
 func (er *ControlUnit) GetT19Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain9(cpu) }
+	return er.getT19Chain9
 }
 
 func (er *ControlUnit) GetT19Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain10(cpu) }
+	return er.getT19Chain10
 }
 
 func (er *ControlUnit) GetT19Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain11(cpu) }
+	return er.getT19Chain11
 }
 
 func (er *ControlUnit) GetT19Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain12(cpu) }
+	return er.getT19Chain12
 }
 
 func (er *ControlUnit) GetT19Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain13(cpu) }
+	return er.getT19Chain13
 }
 
 func (er *ControlUnit) GetT19Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain14(cpu) }
+	return er.getT19Chain14
 }
 
 func (er *ControlUnit) GetT19Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain15(cpu) }
+	return er.getT19Chain15
 }
 
 func (er *ControlUnit) GetT19Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain16(cpu) }
+	return er.getT19Chain16
 }
 
 func (er *ControlUnit) GetT19Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain17(cpu) }
+	return er.getT19Chain17
 }
 
 func (er *ControlUnit) GetT19Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T19Chain18(cpu) }
+	return er.getT19Chain18
 }
 
 func (er *ControlUnit) GetT20Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain0(cpu) }
+	return er.getT20Chain0
 }
 
 func (er *ControlUnit) GetT20Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain1(cpu) }
+	return er.getT20Chain1
 }
 
 func (er *ControlUnit) GetT20Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain2(cpu) }
+	return er.getT20Chain2
 }
 
 func (er *ControlUnit) GetT20Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain3(cpu) }
+	return er.getT20Chain3
 }
 
 func (er *ControlUnit) GetT20Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain4(cpu) }
+	return er.getT20Chain4
 }
 
 func (er *ControlUnit) GetT20Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain5(cpu) }
+	return er.getT20Chain5
 }
 
 func (er *ControlUnit) GetT20Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain6(cpu) }
+	return er.getT20Chain6
 }
 
 func (er *ControlUnit) GetT20Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain7(cpu) }
+	return er.getT20Chain7
 }
 
 func (er *ControlUnit) GetT20Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain8(cpu) }
+	return er.getT20Chain8
 }
 
 func (er *ControlUnit) GetT20Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain9(cpu) }
+	return er.getT20Chain9
 }
 
 func (er *ControlUnit) GetT20Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain10(cpu) }
+	return er.getT20Chain10
 }
 
 func (er *ControlUnit) GetT20Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain11(cpu) }
+	return er.getT20Chain11
 }
 
 func (er *ControlUnit) GetT20Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain12(cpu) }
+	return er.getT20Chain12
 }
 
 func (er *ControlUnit) GetT20Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain13(cpu) }
+	return er.getT20Chain13
 }
 
 func (er *ControlUnit) GetT20Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain14(cpu) }
+	return er.getT20Chain14
 }
 
 func (er *ControlUnit) GetT20Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain15(cpu) }
+	return er.getT20Chain15
 }
 
 func (er *ControlUnit) GetT20Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain16(cpu) }
+	return er.getT20Chain16
 }
 
 func (er *ControlUnit) GetT20Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain17(cpu) }
+	return er.getT20Chain17
 }
 
 func (er *ControlUnit) GetT20Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain18(cpu) }
+	return er.getT20Chain18
 }
 
 func (er *ControlUnit) GetT20Chain19() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T20Chain19(cpu) }
+	return er.getT20Chain19
 }
 
 func (er *ControlUnit) GetT21Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain0(cpu) }
+	return er.getT21Chain0
 }
 
 func (er *ControlUnit) GetT21Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain1(cpu) }
+	return er.getT21Chain1
 }
 
 func (er *ControlUnit) GetT21Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain2(cpu) }
+	return er.getT21Chain2
 }
 
 func (er *ControlUnit) GetT21Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain3(cpu) }
+	return er.getT21Chain3
 }
 
 func (er *ControlUnit) GetT21Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain4(cpu) }
+	return er.getT21Chain4
 }
 
 func (er *ControlUnit) GetT21Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain5(cpu) }
+	return er.getT21Chain5
 }
 
 func (er *ControlUnit) GetT21Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain6(cpu) }
+	return er.getT21Chain6
 }
 
 func (er *ControlUnit) GetT21Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain7(cpu) }
+	return er.getT21Chain7
 }
 
 func (er *ControlUnit) GetT21Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain8(cpu) }
+	return er.getT21Chain8
 }
 
 func (er *ControlUnit) GetT21Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain9(cpu) }
+	return er.getT21Chain9
 }
 
 func (er *ControlUnit) GetT21Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain10(cpu) }
+	return er.getT21Chain10
 }
 
 func (er *ControlUnit) GetT21Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain11(cpu) }
+	return er.getT21Chain11
 }
 
 func (er *ControlUnit) GetT21Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain12(cpu) }
+	return er.getT21Chain12
 }
 
 func (er *ControlUnit) GetT21Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain13(cpu) }
+	return er.getT21Chain13
 }
 
 func (er *ControlUnit) GetT21Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain14(cpu) }
+	return er.getT21Chain14
 }
 
 func (er *ControlUnit) GetT21Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain15(cpu) }
+	return er.getT21Chain15
 }
 
 func (er *ControlUnit) GetT21Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain16(cpu) }
+	return er.getT21Chain16
 }
 
 func (er *ControlUnit) GetT21Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain17(cpu) }
+	return er.getT21Chain17
 }
 
 func (er *ControlUnit) GetT21Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain18(cpu) }
+	return er.getT21Chain18
 }
 
 func (er *ControlUnit) GetT21Chain19() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain19(cpu) }
+	return er.getT21Chain19
 }
 
 func (er *ControlUnit) GetT21Chain20() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T21Chain20(cpu) }
+	return er.getT21Chain20
 }
 
 func (er *ControlUnit) GetT22Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain0(cpu) }
+	return er.getT22Chain0
 }
 
 func (er *ControlUnit) GetT22Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain1(cpu) }
+	return er.getT22Chain1
 }
 
 func (er *ControlUnit) GetT22Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain2(cpu) }
+	return er.getT22Chain2
 }
 
 func (er *ControlUnit) GetT22Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain3(cpu) }
+	return er.getT22Chain3
 }
 
 func (er *ControlUnit) GetT22Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain4(cpu) }
+	return er.getT22Chain4
 }
 
 func (er *ControlUnit) GetT22Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain5(cpu) }
+	return er.getT22Chain5
 }
 
 func (er *ControlUnit) GetT22Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain6(cpu) }
+	return er.getT22Chain6
 }
 
 func (er *ControlUnit) GetT22Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain7(cpu) }
+	return er.getT22Chain7
 }
 
 func (er *ControlUnit) GetT22Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain8(cpu) }
+	return er.getT22Chain8
 }
 
 func (er *ControlUnit) GetT22Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain9(cpu) }
+	return er.getT22Chain9
 }
 
 func (er *ControlUnit) GetT22Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain10(cpu) }
+	return er.getT22Chain10
 }
 
 func (er *ControlUnit) GetT22Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain11(cpu) }
+	return er.getT22Chain11
 }
 
 func (er *ControlUnit) GetT22Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain12(cpu) }
+	return er.getT22Chain12
 }
 
 func (er *ControlUnit) GetT22Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain13(cpu) }
+	return er.getT22Chain13
 }
 
 func (er *ControlUnit) GetT22Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain14(cpu) }
+	return er.getT22Chain14
 }
 
 func (er *ControlUnit) GetT22Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain15(cpu) }
+	return er.getT22Chain15
 }
 
 func (er *ControlUnit) GetT22Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain16(cpu) }
+	return er.getT22Chain16
 }
 
 func (er *ControlUnit) GetT22Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain17(cpu) }
+	return er.getT22Chain17
 }
 
 func (er *ControlUnit) GetT22Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain18(cpu) }
+	return er.getT22Chain18
 }
 
 func (er *ControlUnit) GetT22Chain19() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain19(cpu) }
+	return er.getT22Chain19
 }
 
 func (er *ControlUnit) GetT22Chain20() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain20(cpu) }
+	return er.getT22Chain20
 }
 
 func (er *ControlUnit) GetT22Chain21() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T22Chain21(cpu) }
+	return er.getT22Chain21
 }
 
 func (er *ControlUnit) GetT23Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain0(cpu) }
+	return er.getT23Chain0
 }
 
 func (er *ControlUnit) GetT23Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain1(cpu) }
+	return er.getT23Chain1
 }
 
 func (er *ControlUnit) GetT23Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain2(cpu) }
+	return er.getT23Chain2
 }
 
 func (er *ControlUnit) GetT23Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain3(cpu) }
+	return er.getT23Chain3
 }
 
 func (er *ControlUnit) GetT23Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain4(cpu) }
+	return er.getT23Chain4
 }
 
 func (er *ControlUnit) GetT23Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain5(cpu) }
+	return er.getT23Chain5
 }
 
 func (er *ControlUnit) GetT23Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain6(cpu) }
+	return er.getT23Chain6
 }
 
 func (er *ControlUnit) GetT23Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain7(cpu) }
+	return er.getT23Chain7
 }
 
 func (er *ControlUnit) GetT23Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain8(cpu) }
+	return er.getT23Chain8
 }
 
 func (er *ControlUnit) GetT23Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain9(cpu) }
+	return er.getT23Chain9
 }
 
 func (er *ControlUnit) GetT23Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain10(cpu) }
+	return er.getT23Chain10
 }
 
 func (er *ControlUnit) GetT23Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain11(cpu) }
+	return er.getT23Chain11
 }
 
 func (er *ControlUnit) GetT23Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain12(cpu) }
+	return er.getT23Chain12
 }
 
 func (er *ControlUnit) GetT23Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain13(cpu) }
+	return er.getT23Chain13
 }
 
 func (er *ControlUnit) GetT23Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain14(cpu) }
+	return er.getT23Chain14
 }
 
 func (er *ControlUnit) GetT23Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain15(cpu) }
+	return er.getT23Chain15
 }
 
 func (er *ControlUnit) GetT23Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain16(cpu) }
+	return er.getT23Chain16
 }
 
 func (er *ControlUnit) GetT23Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain17(cpu) }
+	return er.getT23Chain17
 }
 
 func (er *ControlUnit) GetT23Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain18(cpu) }
+	return er.getT23Chain18
 }
 
 func (er *ControlUnit) GetT23Chain19() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain19(cpu) }
+	return er.getT23Chain19
 }
 
 func (er *ControlUnit) GetT23Chain20() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain20(cpu) }
+	return er.getT23Chain20
 }
 
 func (er *ControlUnit) GetT23Chain21() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain21(cpu) }
+	return er.getT23Chain21
 }
 
 func (er *ControlUnit) GetT23Chain22() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T23Chain22(cpu) }
+	return er.getT23Chain22
 }
 
 func (er *ControlUnit) GetT24Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain0(cpu) }
+	return er.getT24Chain0
 }
 
 func (er *ControlUnit) GetT24Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain1(cpu) }
+	return er.getT24Chain1
 }
 
 func (er *ControlUnit) GetT24Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain2(cpu) }
+	return er.getT24Chain2
 }
 
 func (er *ControlUnit) GetT24Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain3(cpu) }
+	return er.getT24Chain3
 }
 
 func (er *ControlUnit) GetT24Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain4(cpu) }
+	return er.getT24Chain4
 }
 
 func (er *ControlUnit) GetT24Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain5(cpu) }
+	return er.getT24Chain5
 }
 
 func (er *ControlUnit) GetT24Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain6(cpu) }
+	return er.getT24Chain6
 }
 
 func (er *ControlUnit) GetT24Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain7(cpu) }
+	return er.getT24Chain7
 }
 
 func (er *ControlUnit) GetT24Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain8(cpu) }
+	return er.getT24Chain8
 }
 
 func (er *ControlUnit) GetT24Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain9(cpu) }
+	return er.getT24Chain9
 }
 
 func (er *ControlUnit) GetT24Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain10(cpu) }
+	return er.getT24Chain10
 }
 
 func (er *ControlUnit) GetT24Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain11(cpu) }
+	return er.getT24Chain11
 }
 
 func (er *ControlUnit) GetT24Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain12(cpu) }
+	return er.getT24Chain12
 }
 
 func (er *ControlUnit) GetT24Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain13(cpu) }
+	return er.getT24Chain13
 }
 
 func (er *ControlUnit) GetT24Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain14(cpu) }
+	return er.getT24Chain14
 }
 
 func (er *ControlUnit) GetT24Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain15(cpu) }
+	return er.getT24Chain15
 }
 
 func (er *ControlUnit) GetT24Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain16(cpu) }
+	return er.getT24Chain16
 }
 
 func (er *ControlUnit) GetT24Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain17(cpu) }
+	return er.getT24Chain17
 }
 
 func (er *ControlUnit) GetT24Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain18(cpu) }
+	return er.getT24Chain18
 }
 
 func (er *ControlUnit) GetT24Chain19() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain19(cpu) }
+	return er.getT24Chain19
 }
 
 func (er *ControlUnit) GetT24Chain20() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain20(cpu) }
+	return er.getT24Chain20
 }
 
 func (er *ControlUnit) GetT24Chain21() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain21(cpu) }
+	return er.getT24Chain21
 }
 
 func (er *ControlUnit) GetT24Chain22() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain22(cpu) }
+	return er.getT24Chain22
 }
 
 func (er *ControlUnit) GetT24Chain23() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T24Chain23(cpu) }
+	return er.getT24Chain23
 }
 
 func (er *ControlUnit) GetT25Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain0(cpu) }
+	return er.getT25Chain0
 }
 
 func (er *ControlUnit) GetT25Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain1(cpu) }
+	return er.getT25Chain1
 }
 
 func (er *ControlUnit) GetT25Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain2(cpu) }
+	return er.getT25Chain2
 }
 
 func (er *ControlUnit) GetT25Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain3(cpu) }
+	return er.getT25Chain3
 }
 
 func (er *ControlUnit) GetT25Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain4(cpu) }
+	return er.getT25Chain4
 }
 
 func (er *ControlUnit) GetT25Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain5(cpu) }
+	return er.getT25Chain5
 }
 
 func (er *ControlUnit) GetT25Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain6(cpu) }
+	return er.getT25Chain6
 }
 
 func (er *ControlUnit) GetT25Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain7(cpu) }
+	return er.getT25Chain7
 }
 
 func (er *ControlUnit) GetT25Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain8(cpu) }
+	return er.getT25Chain8
 }
 
 func (er *ControlUnit) GetT25Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain9(cpu) }
+	return er.getT25Chain9
 }
 
 func (er *ControlUnit) GetT25Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain10(cpu) }
+	return er.getT25Chain10
 }
 
 func (er *ControlUnit) GetT25Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain11(cpu) }
+	return er.getT25Chain11
 }
 
 func (er *ControlUnit) GetT25Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain12(cpu) }
+	return er.getT25Chain12
 }
 
 func (er *ControlUnit) GetT25Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain13(cpu) }
+	return er.getT25Chain13
 }
 
 func (er *ControlUnit) GetT25Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain14(cpu) }
+	return er.getT25Chain14
 }
 
 func (er *ControlUnit) GetT25Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain15(cpu) }
+	return er.getT25Chain15
 }
 
 func (er *ControlUnit) GetT25Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain16(cpu) }
+	return er.getT25Chain16
 }
 
 func (er *ControlUnit) GetT25Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain17(cpu) }
+	return er.getT25Chain17
 }
 
 func (er *ControlUnit) GetT25Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain18(cpu) }
+	return er.getT25Chain18
 }
 
 func (er *ControlUnit) GetT25Chain19() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain19(cpu) }
+	return er.getT25Chain19
 }
 
 func (er *ControlUnit) GetT25Chain20() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain20(cpu) }
+	return er.getT25Chain20
 }
 
 func (er *ControlUnit) GetT25Chain21() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain21(cpu) }
+	return er.getT25Chain21
 }
 
 func (er *ControlUnit) GetT25Chain22() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain22(cpu) }
+	return er.getT25Chain22
 }
 
 func (er *ControlUnit) GetT25Chain23() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain23(cpu) }
+	return er.getT25Chain23
 }
 
 func (er *ControlUnit) GetT25Chain24() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T25Chain24(cpu) }
+	return er.getT25Chain24
 }
 
 func (er *ControlUnit) GetT26Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain0(cpu) }
+	return er.getT26Chain0
 }
 
 func (er *ControlUnit) GetT26Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain1(cpu) }
+	return er.getT26Chain1
 }
 
 func (er *ControlUnit) GetT26Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain2(cpu) }
+	return er.getT26Chain2
 }
 
 func (er *ControlUnit) GetT26Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain3(cpu) }
+	return er.getT26Chain3
 }
 
 func (er *ControlUnit) GetT26Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain4(cpu) }
+	return er.getT26Chain4
 }
 
 func (er *ControlUnit) GetT26Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain5(cpu) }
+	return er.getT26Chain5
 }
 
 func (er *ControlUnit) GetT26Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain6(cpu) }
+	return er.getT26Chain6
 }
 
 func (er *ControlUnit) GetT26Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain7(cpu) }
+	return er.getT26Chain7
 }
 
 func (er *ControlUnit) GetT26Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain8(cpu) }
+	return er.getT26Chain8
 }
 
 func (er *ControlUnit) GetT26Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain9(cpu) }
+	return er.getT26Chain9
 }
 
 func (er *ControlUnit) GetT26Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain10(cpu) }
+	return er.getT26Chain10
 }
 
 func (er *ControlUnit) GetT26Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain11(cpu) }
+	return er.getT26Chain11
 }
 
 func (er *ControlUnit) GetT26Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain12(cpu) }
+	return er.getT26Chain12
 }
 
 func (er *ControlUnit) GetT26Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain13(cpu) }
+	return er.getT26Chain13
 }
 
 func (er *ControlUnit) GetT26Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain14(cpu) }
+	return er.getT26Chain14
 }
 
 func (er *ControlUnit) GetT26Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain15(cpu) }
+	return er.getT26Chain15
 }
 
 func (er *ControlUnit) GetT26Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain16(cpu) }
+	return er.getT26Chain16
 }
 
 func (er *ControlUnit) GetT26Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain17(cpu) }
+	return er.getT26Chain17
 }
 
 func (er *ControlUnit) GetT26Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain18(cpu) }
+	return er.getT26Chain18
 }
 
 func (er *ControlUnit) GetT26Chain19() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain19(cpu) }
+	return er.getT26Chain19
 }
 
 func (er *ControlUnit) GetT26Chain20() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain20(cpu) }
+	return er.getT26Chain20
 }
 
 func (er *ControlUnit) GetT26Chain21() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain21(cpu) }
+	return er.getT26Chain21
 }
 
 func (er *ControlUnit) GetT26Chain22() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain22(cpu) }
+	return er.getT26Chain22
 }
 
 func (er *ControlUnit) GetT26Chain23() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain23(cpu) }
+	return er.getT26Chain23
 }
 
 func (er *ControlUnit) GetT26Chain24() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain24(cpu) }
+	return er.getT26Chain24
 }
 
 func (er *ControlUnit) GetT26Chain25() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T26Chain25(cpu) }
+	return er.getT26Chain25
 }
 
 func (er *ControlUnit) GetT27Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain0(cpu) }
+	return er.getT27Chain0
 }
 
 func (er *ControlUnit) GetT27Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain1(cpu) }
+	return er.getT27Chain1
 }
 
 func (er *ControlUnit) GetT27Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain2(cpu) }
+	return er.getT27Chain2
 }
 
 func (er *ControlUnit) GetT27Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain3(cpu) }
+	return er.getT27Chain3
 }
 
 func (er *ControlUnit) GetT27Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain4(cpu) }
+	return er.getT27Chain4
 }
 
 func (er *ControlUnit) GetT27Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain5(cpu) }
+	return er.getT27Chain5
 }
 
 func (er *ControlUnit) GetT27Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain6(cpu) }
+	return er.getT27Chain6
 }
 
 func (er *ControlUnit) GetT27Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain7(cpu) }
+	return er.getT27Chain7
 }
 
 func (er *ControlUnit) GetT27Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain8(cpu) }
+	return er.getT27Chain8
 }
 
 func (er *ControlUnit) GetT27Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain9(cpu) }
+	return er.getT27Chain9
 }
 
 func (er *ControlUnit) GetT27Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain10(cpu) }
+	return er.getT27Chain10
 }
 
 func (er *ControlUnit) GetT27Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain11(cpu) }
+	return er.getT27Chain11
 }
 
 func (er *ControlUnit) GetT27Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain12(cpu) }
+	return er.getT27Chain12
 }
 
 func (er *ControlUnit) GetT27Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain13(cpu) }
+	return er.getT27Chain13
 }
 
 func (er *ControlUnit) GetT27Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain14(cpu) }
+	return er.getT27Chain14
 }
 
 func (er *ControlUnit) GetT27Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain15(cpu) }
+	return er.getT27Chain15
 }
 
 func (er *ControlUnit) GetT27Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain16(cpu) }
+	return er.getT27Chain16
 }
 
 func (er *ControlUnit) GetT27Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain17(cpu) }
+	return er.getT27Chain17
 }
 
 func (er *ControlUnit) GetT27Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain18(cpu) }
+	return er.getT27Chain18
 }
 
 func (er *ControlUnit) GetT27Chain19() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain19(cpu) }
+	return er.getT27Chain19
 }
 
 func (er *ControlUnit) GetT27Chain20() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain20(cpu) }
+	return er.getT27Chain20
 }
 
 func (er *ControlUnit) GetT27Chain21() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain21(cpu) }
+	return er.getT27Chain21
 }
 
 func (er *ControlUnit) GetT27Chain22() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain22(cpu) }
+	return er.getT27Chain22
 }
 
 func (er *ControlUnit) GetT27Chain23() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain23(cpu) }
+	return er.getT27Chain23
 }
 
 func (er *ControlUnit) GetT27Chain24() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain24(cpu) }
+	return er.getT27Chain24
 }
 
 func (er *ControlUnit) GetT27Chain25() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain25(cpu) }
+	return er.getT27Chain25
 }
 
 func (er *ControlUnit) GetT27Chain26() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T27Chain26(cpu) }
+	return er.getT27Chain26
 }
 
 func (er *ControlUnit) GetT28Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain0(cpu) }
+	return er.getT28Chain0
 }
 
 func (er *ControlUnit) GetT28Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain1(cpu) }
+	return er.getT28Chain1
 }
 
 func (er *ControlUnit) GetT28Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain2(cpu) }
+	return er.getT28Chain2
 }
 
 func (er *ControlUnit) GetT28Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain3(cpu) }
+	return er.getT28Chain3
 }
 
 func (er *ControlUnit) GetT28Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain4(cpu) }
+	return er.getT28Chain4
 }
 
 func (er *ControlUnit) GetT28Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain5(cpu) }
+	return er.getT28Chain5
 }
 
 func (er *ControlUnit) GetT28Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain6(cpu) }
+	return er.getT28Chain6
 }
 
 func (er *ControlUnit) GetT28Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain7(cpu) }
+	return er.getT28Chain7
 }
 
 func (er *ControlUnit) GetT28Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain8(cpu) }
+	return er.getT28Chain8
 }
 
 func (er *ControlUnit) GetT28Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain9(cpu) }
+	return er.getT28Chain9
 }
 
 func (er *ControlUnit) GetT28Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain10(cpu) }
+	return er.getT28Chain10
 }
 
 func (er *ControlUnit) GetT28Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain11(cpu) }
+	return er.getT28Chain11
 }
 
 func (er *ControlUnit) GetT28Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain12(cpu) }
+	return er.getT28Chain12
 }
 
 func (er *ControlUnit) GetT28Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain13(cpu) }
+	return er.getT28Chain13
 }
 
 func (er *ControlUnit) GetT28Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain14(cpu) }
+	return er.getT28Chain14
 }
 
 func (er *ControlUnit) GetT28Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain15(cpu) }
+	return er.getT28Chain15
 }
 
 func (er *ControlUnit) GetT28Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain16(cpu) }
+	return er.getT28Chain16
 }
 
 func (er *ControlUnit) GetT28Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain17(cpu) }
+	return er.getT28Chain17
 }
 
 func (er *ControlUnit) GetT28Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain18(cpu) }
+	return er.getT28Chain18
 }
 
 func (er *ControlUnit) GetT28Chain19() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain19(cpu) }
+	return er.getT28Chain19
 }
 
 func (er *ControlUnit) GetT28Chain20() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain20(cpu) }
+	return er.getT28Chain20
 }
 
 func (er *ControlUnit) GetT28Chain21() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain21(cpu) }
+	return er.getT28Chain21
 }
 
 func (er *ControlUnit) GetT28Chain22() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain22(cpu) }
+	return er.getT28Chain22
 }
 
 func (er *ControlUnit) GetT28Chain23() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain23(cpu) }
+	return er.getT28Chain23
 }
 
 func (er *ControlUnit) GetT28Chain24() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain24(cpu) }
+	return er.getT28Chain24
 }
 
 func (er *ControlUnit) GetT28Chain25() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain25(cpu) }
+	return er.getT28Chain25
 }
 
 func (er *ControlUnit) GetT28Chain26() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain26(cpu) }
+	return er.getT28Chain26
 }
 
 func (er *ControlUnit) GetT28Chain27() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T28Chain27(cpu) }
+	return er.getT28Chain27
 }
 
 func (er *ControlUnit) GetT29Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain0(cpu) }
+	return er.getT29Chain0
 }
 
 func (er *ControlUnit) GetT29Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain1(cpu) }
+	return er.getT29Chain1
 }
 
 func (er *ControlUnit) GetT29Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain2(cpu) }
+	return er.getT29Chain2
 }
 
 func (er *ControlUnit) GetT29Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain3(cpu) }
+	return er.getT29Chain3
 }
 
 func (er *ControlUnit) GetT29Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain4(cpu) }
+	return er.getT29Chain4
 }
 
 func (er *ControlUnit) GetT29Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain5(cpu) }
+	return er.getT29Chain5
 }
 
 func (er *ControlUnit) GetT29Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain6(cpu) }
+	return er.getT29Chain6
 }
 
 func (er *ControlUnit) GetT29Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain7(cpu) }
+	return er.getT29Chain7
 }
 
 func (er *ControlUnit) GetT29Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain8(cpu) }
+	return er.getT29Chain8
 }
 
 func (er *ControlUnit) GetT29Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain9(cpu) }
+	return er.getT29Chain9
 }
 
 func (er *ControlUnit) GetT29Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain10(cpu) }
+	return er.getT29Chain10
 }
 
 func (er *ControlUnit) GetT29Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain11(cpu) }
+	return er.getT29Chain11
 }
 
 func (er *ControlUnit) GetT29Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain12(cpu) }
+	return er.getT29Chain12
 }
 
 func (er *ControlUnit) GetT29Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain13(cpu) }
+	return er.getT29Chain13
 }
 
 func (er *ControlUnit) GetT29Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain14(cpu) }
+	return er.getT29Chain14
 }
 
 func (er *ControlUnit) GetT29Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain15(cpu) }
+	return er.getT29Chain15
 }
 
 func (er *ControlUnit) GetT29Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain16(cpu) }
+	return er.getT29Chain16
 }
 
 func (er *ControlUnit) GetT29Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain17(cpu) }
+	return er.getT29Chain17
 }
 
 func (er *ControlUnit) GetT29Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain18(cpu) }
+	return er.getT29Chain18
 }
 
 func (er *ControlUnit) GetT29Chain19() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain19(cpu) }
+	return er.getT29Chain19
 }
 
 func (er *ControlUnit) GetT29Chain20() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain20(cpu) }
+	return er.getT29Chain20
 }
 
 func (er *ControlUnit) GetT29Chain21() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain21(cpu) }
+	return er.getT29Chain21
 }
 
 func (er *ControlUnit) GetT29Chain22() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain22(cpu) }
+	return er.getT29Chain22
 }
 
 func (er *ControlUnit) GetT29Chain23() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain23(cpu) }
+	return er.getT29Chain23
 }
 
 func (er *ControlUnit) GetT29Chain24() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain24(cpu) }
+	return er.getT29Chain24
 }
 
 func (er *ControlUnit) GetT29Chain25() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain25(cpu) }
+	return er.getT29Chain25
 }
 
 func (er *ControlUnit) GetT29Chain26() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain26(cpu) }
+	return er.getT29Chain26
 }
 
 func (er *ControlUnit) GetT29Chain27() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain27(cpu) }
+	return er.getT29Chain27
 }
 
 func (er *ControlUnit) GetT29Chain28() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T29Chain28(cpu) }
+	return er.getT29Chain28
 }
 
 func (er *ControlUnit) GetT30Chain0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain0(cpu) }
+	return er.getT30Chain0
 }
 
 func (er *ControlUnit) GetT30Chain1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain1(cpu) }
+	return er.getT30Chain1
 }
 
 func (er *ControlUnit) GetT30Chain2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain2(cpu) }
+	return er.getT30Chain2
 }
 
 func (er *ControlUnit) GetT30Chain3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain3(cpu) }
+	return er.getT30Chain3
 }
 
 func (er *ControlUnit) GetT30Chain4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain4(cpu) }
+	return er.getT30Chain4
 }
 
 func (er *ControlUnit) GetT30Chain5() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain5(cpu) }
+	return er.getT30Chain5
 }
 
 func (er *ControlUnit) GetT30Chain6() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain6(cpu) }
+	return er.getT30Chain6
 }
 
 func (er *ControlUnit) GetT30Chain7() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain7(cpu) }
+	return er.getT30Chain7
 }
 
 func (er *ControlUnit) GetT30Chain8() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain8(cpu) }
+	return er.getT30Chain8
 }
 
 func (er *ControlUnit) GetT30Chain9() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain9(cpu) }
+	return er.getT30Chain9
 }
 
 func (er *ControlUnit) GetT30Chain10() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain10(cpu) }
+	return er.getT30Chain10
 }
 
 func (er *ControlUnit) GetT30Chain11() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain11(cpu) }
+	return er.getT30Chain11
 }
 
 func (er *ControlUnit) GetT30Chain12() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain12(cpu) }
+	return er.getT30Chain12
 }
 
 func (er *ControlUnit) GetT30Chain13() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain13(cpu) }
+	return er.getT30Chain13
 }
 
 func (er *ControlUnit) GetT30Chain14() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain14(cpu) }
+	return er.getT30Chain14
 }
 
 func (er *ControlUnit) GetT30Chain15() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain15(cpu) }
+	return er.getT30Chain15
 }
 
 func (er *ControlUnit) GetT30Chain16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain16(cpu) }
+	return er.getT30Chain16
 }
 
 func (er *ControlUnit) GetT30Chain17() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain17(cpu) }
+	return er.getT30Chain17
 }
 
 func (er *ControlUnit) GetT30Chain18() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain18(cpu) }
+	return er.getT30Chain18
 }
 
 func (er *ControlUnit) GetT30Chain19() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain19(cpu) }
+	return er.getT30Chain19
 }
 
 func (er *ControlUnit) GetT30Chain20() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain20(cpu) }
+	return er.getT30Chain20
 }
 
 func (er *ControlUnit) GetT30Chain21() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain21(cpu) }
+	return er.getT30Chain21
 }
 
 func (er *ControlUnit) GetT30Chain22() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain22(cpu) }
+	return er.getT30Chain22
 }
 
 func (er *ControlUnit) GetT30Chain23() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain23(cpu) }
+	return er.getT30Chain23
 }
 
 func (er *ControlUnit) GetT30Chain24() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain24(cpu) }
+	return er.getT30Chain24
 }
 
 func (er *ControlUnit) GetT30Chain25() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain25(cpu) }
+	return er.getT30Chain25
 }
 
 func (er *ControlUnit) GetT30Chain26() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain26(cpu) }
+	return er.getT30Chain26
 }
 
 func (er *ControlUnit) GetT30Chain27() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain27(cpu) }
+	return er.getT30Chain27
 }
 
 func (er *ControlUnit) GetT30Chain28() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain28(cpu) }
+	return er.getT30Chain28
 }
 
 func (er *ControlUnit) GetT30Chain29() func(cpu *Z80) {
-	return func(cpu *Z80) { er.T30Chain29(cpu) }
+	return er.getT30Chain29
 }

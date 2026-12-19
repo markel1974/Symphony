@@ -63,27 +63,50 @@ func (er *ControlUnit) InstOpCPL(cpu *Z80) {
 	// Set flags
 	cpu.SetFlagValue(FLAG_N, true)
 	cpu.SetFlagValue(FLAG_H, true)
+	cpu.setXY(cpu.a)
 
 	cpu.next = er.GetT2Chain0() // 4 total
 }
 
 // InstOpSCF implements the SCF (set carry flag) instruction (4 T-states).
 func (er *ControlUnit) InstOpSCF(cpu *Z80) {
-	// Set carry flag, clear N and H
+	// Update X/Y bits: xy = (A | (F ^ Q)) & 0x28
+	// Note: with DD/FD prefix, cpu.q is cleared to 0 by the prefix handler,
+	// so this reduces to (A | F) & 0x28 automatically.
+	xy := (cpu.a | (cpu.f ^ cpu.q)) & 0x28
+
+	// Set carry flag, clear N and H (SetFlagValue sets fModified = true)
 	cpu.SetFlagValue(FLAG_C, true)
 	cpu.SetFlagValue(FLAG_N, false)
 	cpu.SetFlagValue(FLAG_H, false)
+
+	cpu.f = (cpu.f & ^uint8(0x28)) | xy
+	cpu.fModified = true
 
 	cpu.next = er.GetT2Chain0() // 4 total
 }
 
 // InstOpCCF implements the CCF (complement carry flag) instruction (4 T-states).
 func (er *ControlUnit) InstOpCCF(cpu *Z80) {
-	// Complement carry flag, clear N and H
-	carry := !cpu.GetFlag(FLAG_C)
-	cpu.SetFlagValue(FLAG_C, carry)
+	oldCarry := cpu.GetFlag(FLAG_C)
+
+	// Update X/Y bits:
+	// - Without DD/FD prefix: xy = (A | (F ^ Q)) & 0x28
+	// - With DD/FD prefix: xy = (A | F) & 0x28 (Q is not used)
+	var xy uint8
+	if cpu.indexPrefix != 0 {
+		xy = (cpu.a | cpu.f) & 0x28
+	} else {
+		xy = (cpu.a | (cpu.f ^ cpu.q)) & 0x28
+	}
+
+	// Copy old carry into H, then complement C and clear N
+	cpu.SetFlagValue(FLAG_H, oldCarry)
+	cpu.SetFlagValue(FLAG_C, !oldCarry)
 	cpu.SetFlagValue(FLAG_N, false)
-	cpu.SetFlagValue(FLAG_H, false)
+
+	cpu.f = (cpu.f & ^uint8(0x28)) | xy
+	cpu.fModified = true
 
 	cpu.next = er.GetT2Chain0() // 4 total
 }

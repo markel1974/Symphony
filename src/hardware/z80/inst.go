@@ -57,26 +57,29 @@ func (er *ControlUnit) InstOpNOP2(cpu *Z80) {
 
 // InstOpEDPrefix handles the ED prefix: fetch the ED opcode and dispatch
 // through the ED table. Opcodes with dedicated micro-op chains run with
-// correct T-state timing; the rest fall back to the bulk execEDDeprecated
-// helper (2 T-states total).
+// correct T-state timing; undefined ED opcodes act as 8 T-state NOPs.
 func (er *ControlUnit) InstOpEDPrefix(cpu *Z80) {
-	op := cpu.fetchByte()
+	op := cpu.fetchByteR()
 	cpu.opReg = op
 	if fn := er.edTable[op]; fn != nil {
 		cpu.next = fn
 		return
 	}
-	cpu.execEDDeprecated()
-	er.ReturnToDispatcher(cpu)
+	// Undefined ED opcode acts as 8 T-state NOP: INI(1) + EDPrefix(1) + T6Chain0(6) = 8
+	cpu.next = er.GetT6Chain0()
 }
 
 // InstOpIXPrefix handles the DD prefix (IX index register).
 // Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xDD
+	// The DD prefix does not modify the flags, so the internal Q latch is
+	// cleared during its M1 cycle. This matters for undocumented X/Y sampling
+	// in SCF/CCF which reads (A | (F ^ Q)).
+	cpu.q = 0
 
-	// Fetch the indexed opcode without incrementing R
-	op := cpu.fetchByteNoR()
+	// Fetch the indexed opcode (M1 cycle increments R)
+	op := cpu.fetchByteR()
 	cpu.opReg = op
 
 	if op == 0xCB {
@@ -95,9 +98,13 @@ func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
 // Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpFDPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xFD
+	// The FD prefix does not modify the flags, so the internal Q latch is
+	// cleared during its M1 cycle. This matters for undocumented X/Y sampling
+	// in SCF/CCF which reads (A | (F ^ Q)).
+	cpu.q = 0
 
-	// Fetch the indexed opcode without incrementing R
-	op := cpu.fetchByteNoR()
+	// Fetch the indexed opcode (M1 cycle increments R)
+	op := cpu.fetchByteR()
 	cpu.opReg = op
 
 	if op == 0xCB {

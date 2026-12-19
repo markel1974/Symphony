@@ -21,6 +21,8 @@ func (er *ControlUnit) InstOpIndexedCBPrefix(cpu *Z80) {
 	// the displacement byte (which forms the effective address) and then the
 	// CB operation byte.
 	disp := cpu.dispByte()
+	// MEMPTR rule: WZ = (IX+d)/(IY+d) effective address.
+	cpu.wz = cpu.effAddr
 	op := cpu.fetchByte()
 
 	cpu.cbPrefixOp = op
@@ -41,7 +43,6 @@ func (er *ControlUnit) InstOpIndexedCBPrefix(cpu *Z80) {
 // CBX1 performs the CB operation on the indexed operand, then chains to the
 // write-back / padding phase.
 func (er *ControlUnit) CBX1(cpu *Z80) {
-	reg := int(cpu.cbPrefixReg)
 	switch cpu.cbPrefixType {
 	case 0: // rotate / shift
 		val := cpu.opVal
@@ -90,22 +91,10 @@ func (er *ControlUnit) CBX1(cpu *Z80) {
 		}
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
-		if cpu.cbPrefixReg == 6 {
-			cpu.next = er.GetCBX2()
-		} else {
-			// Register form: result goes to A (reg 7) or stays in opVal;
-			// store happens in CBX2.
-			cpu.next = er.GetCBX2()
-		}
+		cpu.next = er.GetCBX2()
 	case 1: // BIT
-		var val uint8
-		if cpu.cbPrefixReg < 6 {
-			val = cpu.getCBReg(reg)
-		} else if cpu.cbPrefixReg == 6 {
-			val = cpu.opVal
-		} else {
-			val = cpu.a
-		}
+		// BIT always operates on (IX+d), never on a register.
+		val := cpu.opVal
 		masked := val & (1 << cpu.cbPrefixBit)
 		result := masked != 0
 		cpu.SetFlagValue(FLAG_Z, !result)
@@ -113,31 +102,20 @@ func (er *ControlUnit) CBX1(cpu *Z80) {
 		cpu.SetFlagValue(FLAG_H, true)
 		cpu.SetFlagValue(FLAG_S, masked&0x80 != 0)
 		cpu.SetFlagValue(FLAG_P, !result)
-		cpu.setXY(val)
+		// BIT b,(IX/IY+d): X/Y come from the high byte of WZ (= IX+d).
+		cpu.setXY(uint8(cpu.wz >> 8))
 		// BIT never writes back; jump straight to padding.
 		cpu.next = er.GetCBX4()
 	case 2: // RES
-		var val uint8
-		if cpu.cbPrefixReg < 6 {
-			val = cpu.getCBReg(reg)
-		} else if cpu.cbPrefixReg == 6 {
-			val = cpu.opVal
-		} else {
-			val = cpu.a
-		}
+		// RES always operates on (IX+d).
+		val := cpu.opVal
 		val &^= 1 << cpu.cbPrefixBit
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
 		cpu.next = er.GetCBX2()
 	case 3: // SET
-		var val uint8
-		if cpu.cbPrefixReg < 6 {
-			val = cpu.getCBReg(reg)
-		} else if cpu.cbPrefixReg == 6 {
-			val = cpu.opVal
-		} else {
-			val = cpu.a
-		}
+		// SET always operates on (IX+d).
+		val := cpu.opVal
 		val |= 1 << cpu.cbPrefixBit
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
@@ -147,18 +125,24 @@ func (er *ControlUnit) CBX1(cpu *Z80) {
 
 // CBX2 performs the write-back for memory-form ops, then dispatches to the
 // appropriate padding chain.
+//
+// UNDOCUMENTED BEHAVIOR: For DD/FD CB instructions (except BIT), the result is
+// written to BOTH (IX/IY+d) AND the target register. This is verified by SST
+// fixtures which show both memory and register being updated.
 func (er *ControlUnit) CBX2(cpu *Z80) {
-	if cpu.cbPrefixReg == 6 {
-		cpu.bus.Write(cpu.effAddr, cpu.opVal)
-		cpu.next = er.GetCBX3()
-		return
+	// Always write to memory for DD CB ops (undocumented behavior)
+	cpu.bus.Write(cpu.effAddr, cpu.opVal)
+
+	// For register form, also write to the register
+	if cpu.cbPrefixReg != 6 {
+		if cpu.cbPrefixReg == 7 {
+			cpu.a = cpu.opVal
+		} else {
+			cpu.storeCBReg(cpu.cbPrefixReg, cpu.opVal)
+		}
 	}
-	// Register form: store the result into the target register.
-	if cpu.cbPrefixReg == 7 {
-		cpu.a = cpu.opVal
-	} else {
-		cpu.storeCBReg(cpu.cbPrefixReg, cpu.opVal)
-	}
+
+	// All non-BIT ops go directly to CBX4 (skip CBX3 entirely)
 	cpu.next = er.GetCBX4()
 }
 
@@ -171,21 +155,16 @@ func (er *ControlUnit) CBX3(cpu *Z80) {
 // CBX4 dispatches to the reusable padding chain that completes the T-state
 // budget. It is reached either directly (BIT, no write-back) or via CBX2/CBX3.
 //
-// The padding amount is fixed per op form; since the chain structure above is
-// identical for all indexed CB ops, we compute the remaining T-states here and
-// dispatch to a chain of the right length.
+// Timing:
 //
-// Count so far:
-//
-//	INI(1) + IndexedCBPrefix(1) + CBX1(1) = 3
-//	reg form adds CBX2(1)  -> 4  => need 16 more  => T16Chain0
-//	mem form adds CBX2(1)+CBX3(1) -> 5 => need 18 more => T18Chain0
+//	BIT: INI(1) + IXPrefix(1) + IndexedCBPrefix(1) + CBX1(1) + CBX4(1) + T16Chain0(15) = 20 T-states
+//	RLC/RES/SET: INI(1) + IXPrefix(1) + IndexedCBPrefix(1) + CBX1(1) + CBX2(1) + CBX3(1) + CBX4(1) + T17Chain0(17) = 23 T-states
 func (er *ControlUnit) CBX4(cpu *Z80) {
-	if cpu.cbPrefixReg == 6 {
-		// memory form: 23 total, 5 used, 18 padding
-		cpu.next = er.GetT18Chain0()
+	if cpu.cbPrefixType == 1 {
+		// BIT: 20 T-states total (INI + IXPrefix + IndexedCBPrefix + CBX1 + CBX4 + T15Chain0 = 5 + 15 = 20)
+		cpu.next = er.GetT15Chain0()
 		return
 	}
-	// register form: 20 total, 4 used, 16 padding
-	cpu.next = er.GetT16Chain0()
+	// All other ops (rotate/shift, RES, SET): 23 T-states total
+	cpu.next = er.GetT17Chain0()
 }

@@ -92,12 +92,19 @@ func (er *ControlUnit) InstOpLDPCHL(cpu *Z80) {
 	}
 }
 
-// InstOpLDSPHL is the micro-op for LD SP,HL.
+// InstOpLDSPHL is the micro-op for LD SP,HL (or LD SP,IX/IY with DD/FD prefix).
 // 6 T-states total: INI(1) + work(1) + 4 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpLDSPHL(cpu *Z80) {
-	cpu.sp = cpu.hl
+	switch cpu.indexPrefix {
+	case 0xDD:
+		cpu.sp = cpu.ix
+	case 0xFD:
+		cpu.sp = cpu.iy
+	default:
+		cpu.sp = cpu.hl
+	}
 	cpu.next = er.GetT4Chain0()
 }
 

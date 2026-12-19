@@ -67,7 +67,10 @@ func (er *ControlUnit) fetchNN(cpu *Z80) uint16 {
 // InstOpJP implements JP nn (opcode 0xC3).
 // INI(1) + JP(1) + 8 padding = 10.
 func (er *ControlUnit) InstOpJP(cpu *Z80) {
-	cpu.pc = er.fetchNN(cpu)
+	target := er.fetchNN(cpu)
+	cpu.pc = target
+	// MEMPTR rule: WZ = jump target.
+	cpu.wz = target
 	cpu.next = er.GetT8Chain0()
 }
 
@@ -76,6 +79,8 @@ func (er *ControlUnit) InstOpJP(cpu *Z80) {
 func (er *ControlUnit) InstOpJR(cpu *Z80) {
 	offset := int8(cpu.fetchByte())
 	cpu.pc = uint16(int32(cpu.pc) + int32(offset))
+	// MEMPTR rule: WZ = jump destination (JR is always taken).
+	cpu.wz = cpu.pc
 	cpu.next = er.GetT10Chain0()
 }
 
@@ -101,6 +106,8 @@ func (er *ControlUnit) InstOpJRcc(cpu *Z80) {
 	}
 	if taken {
 		cpu.pc = uint16(int32(cpu.pc) + int32(offset))
+		// MEMPTR rule: WZ = jump destination when the jump is taken.
+		cpu.wz = cpu.pc
 		cpu.next = er.GetT10Chain0()
 	} else {
 		cpu.next = er.GetT5Chain0()
@@ -110,19 +117,30 @@ func (er *ControlUnit) InstOpJRcc(cpu *Z80) {
 // InstOpJPcc implements JP cc, nn (opcodes 0xC2, 0xCA, 0xD2, 0xDA, 0xE2, 0xEA, 0xF2, 0xFA).
 // Both taken and not-taken cost 10 T-states.
 func (er *ControlUnit) InstOpJPcc(cpu *Z80) {
+	target := er.fetchNN(cpu)
+	// MEMPTR rule: WZ = nn regardless of whether the jump is taken.
+	cpu.wz = target
 	if er.condTest(cpu, er.condBits(cpu)) {
-		cpu.pc = er.fetchNN(cpu)
-	} else {
-		er.fetchNN(cpu) // still consumes both operand bytes
+		cpu.pc = target
 	}
 	cpu.next = er.GetT8Chain0()
 }
 
-// InstOpJPHL implements JP HL (opcode 0xE9).
-// INI(1) + JPHL(1) + 4 padding = 6.
+// InstOpJPHL implements JP HL (opcode 0xE9) and JP IX/IY (DD/FD E9).
+// Real Z80: INI(1) + fetch(1) + JPHL(1) + 1 padding = 4 T-states.
+// The dispatcher (INI) already performed the opcode fetch, so we just set PC
+// and consume one more T-state for the JPHL operation itself.
+// With DD/FD prefix, PC is set to IX/IY instead of HL.
 func (er *ControlUnit) InstOpJPHL(cpu *Z80) {
-	cpu.pc = cpu.hl
-	cpu.next = er.GetT4Chain0()
+	switch cpu.indexPrefix {
+	case 0xDD:
+		cpu.pc = cpu.ix
+	case 0xFD:
+		cpu.pc = cpu.iy
+	default:
+		cpu.pc = cpu.hl
+	}
+	cpu.next = er.GetT2Chain0() // JPHL(1) + 1 padding = 2 T-states
 }
 
 // ---------------------------------------------------------------------------
@@ -133,6 +151,8 @@ func (er *ControlUnit) InstOpJPHL(cpu *Z80) {
 // INI(1) + CALL(1) + 15 padding = 17.
 func (er *ControlUnit) InstOpCALL(cpu *Z80) {
 	target := er.fetchNN(cpu)
+	// MEMPTR rule: WZ = call target.
+	cpu.wz = target
 	cpu.execCall(target)
 	cpu.next = er.GetT15Chain0()
 }
@@ -141,12 +161,13 @@ func (er *ControlUnit) InstOpCALL(cpu *Z80) {
 // Taken:  INI(1) + CALLcc(1) + 15 padding = 17.
 // Not taken: INI(1) + CALLcc(1) + 8 padding = 10.
 func (er *ControlUnit) InstOpCALLcc(cpu *Z80) {
+	target := er.fetchNN(cpu)
+	// MEMPTR rule: WZ = nn regardless of whether the call is taken.
+	cpu.wz = target
 	if er.condTest(cpu, er.condBits(cpu)) {
-		target := er.fetchNN(cpu)
 		cpu.execCall(target)
 		cpu.next = er.GetT15Chain0()
 	} else {
-		er.fetchNN(cpu) // still consumes both operand bytes
 		cpu.next = er.GetT8Chain0()
 	}
 }
@@ -159,6 +180,8 @@ func (er *ControlUnit) InstOpCALLcc(cpu *Z80) {
 // INI(1) + RET(1) + 8 padding = 10.
 func (er *ControlUnit) InstOpRET(cpu *Z80) {
 	cpu.execRet()
+	// MEMPTR rule: WZ = new PC popped from the stack.
+	cpu.wz = cpu.pc
 	cpu.next = er.GetT8Chain0()
 }
 
@@ -168,6 +191,8 @@ func (er *ControlUnit) InstOpRET(cpu *Z80) {
 func (er *ControlUnit) InstOpRETcc(cpu *Z80) {
 	if er.condTest(cpu, er.condBits(cpu)) {
 		cpu.execRet()
+		// MEMPTR rule: WZ = new PC popped from the stack (when taken).
+		cpu.wz = cpu.pc
 		cpu.next = er.GetT9Chain0()
 	} else {
 		cpu.next = er.GetT3Chain0()
@@ -178,6 +203,8 @@ func (er *ControlUnit) InstOpRETcc(cpu *Z80) {
 // INI(1) + RETN(1) + 12 padding = 14.
 func (er *ControlUnit) InstOpRETN(cpu *Z80) {
 	cpu.execRETN()
+	// MEMPTR rule: WZ = new PC popped from the stack.
+	cpu.wz = cpu.pc
 	cpu.next = er.GetT12Chain0()
 }
 
@@ -185,12 +212,17 @@ func (er *ControlUnit) InstOpRETN(cpu *Z80) {
 // INI(1) + RETI(1) + 12 padding = 14.
 func (er *ControlUnit) InstOpRETI(cpu *Z80) {
 	cpu.execRETI()
+	// MEMPTR rule: WZ = new PC popped from the stack.
+	cpu.wz = cpu.pc
 	cpu.next = er.GetT12Chain0()
 }
 
 // InstOpRST implements RST n (opcodes 0xC7, 0xCF, 0xD7, 0xDF, 0xE7, 0xEF, 0xF7, 0xFF).
 // INI(1) + RST(1) + 9 padding = 11.
 func (er *ControlUnit) InstOpRST(cpu *Z80) {
-	cpu.execRST(cpu.opReg & 0x38)
+	vector := cpu.opReg & 0x38
+	cpu.execRST(vector)
+	// MEMPTR rule: WZ = RST destination vector.
+	cpu.wz = uint16(vector)
 	cpu.next = er.GetT9Chain0()
 }

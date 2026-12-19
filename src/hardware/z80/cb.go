@@ -3,7 +3,7 @@ package z80
 // cb.go — 0xCB-prefixed instruction chains (cycle-accurate).
 
 func (er *ControlUnit) InstOpCBPrefix(cpu *Z80) {
-	op := cpu.fetchByteNoR()
+	op := cpu.fetchByteR()
 	// op < 0x40: op is the CB opcode itself; it is already in opReg from the
 	// dispatcher fetch. op >= 0x40: op encodes the register/bit/type directly
 	// and the operand must be fetched.
@@ -103,13 +103,15 @@ func (er *ControlUnit) CB1(cpu *Z80) {
 		cpu.SetFlagValue(FLAG_H, true)
 		cpu.SetFlagValue(FLAG_S, masked&0x80 != 0) // S = bit7 of masked result
 		cpu.SetFlagValue(FLAG_P, !result)          // P/V = Z for BIT
-		cpu.setXY(val)                             // X/Y from original operand
 		cpu.opReg = cpu.cbPrefixReg
 		if cpu.cbPrefixReg == 6 {
+			// BIT b,(HL): X/Y come from the high byte of WZ, not the operand.
+			cpu.setXY(uint8(cpu.wz >> 8))
 			// BIT b,(HL) = 12 T-states total. INI(1)+CBPrefix(1)+CB1(1) = 3,
 			// need 9 more padding T-states.
 			cpu.next = er.GetT9Chain0()
 		} else {
+			cpu.setXY(val) // BIT b,r: X/Y from the original operand
 			// BIT b,r = 8 T-states total. INI(1)+CBPrefix(1)+CB1(1) = 3,
 			// need 5 more padding T-states.
 			cpu.next = er.GetT5Chain0()

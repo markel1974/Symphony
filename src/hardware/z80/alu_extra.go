@@ -20,11 +20,14 @@ func (cpu *Z80) aluSource(reg uint8, isImm bool) uint8 {
 		return uint8(cpu.de >> 8)
 	case 3: // E
 		return uint8(cpu.de & 0xff)
-	case 4: // H
-		return uint8(cpu.hl >> 8)
-	case 5: // L
-		return uint8(cpu.hl & 0xff)
+	case 4: // H (or IXH/IYH with index prefix)
+		return uint8(cpu.effHL() >> 8)
+	case 5: // L (or IXL/IYL with index prefix)
+		return uint8(cpu.effHL() & 0xff)
 	case 6: // (HL) or (IX+d)
+		if cpu.indexPrefix != 0 {
+			cpu.dispByte() // compute effAddr from displacement
+		}
 		return cpu.readEffHL()
 	case 7: // A
 		return cpu.a
@@ -41,7 +44,12 @@ func (er *ControlUnit) aluTail(cpu *Z80, op uint8) {
 		cpu.next = er.GetT5Chain0()
 	} else if op&0x07 == 6 {
 		// (HL) form (0x86, 0x8E, 0x96, 0x9E, 0xA6, 0xAE, 0xB6, 0xBE): 7 T-states
-		cpu.next = er.GetT5Chain0()
+		// With DD/FD prefix: 19 T-states total (4 prefix + 1 INI + 1 work + 13 padding)
+		if cpu.indexPrefix != 0 {
+			cpu.next = er.GetT13Chain0()
+		} else {
+			cpu.next = er.GetT5Chain0()
+		}
 	} else {
 		// Register-register form: 4 T-states
 		cpu.next = er.GetT2Chain0()

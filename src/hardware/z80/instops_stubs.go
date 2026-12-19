@@ -12,7 +12,13 @@ func (er *ControlUnit) InstOpADDHL(cpu *Z80) {
 	case 1:
 		src = cpu.de
 	case 2:
-		src = cpu.hl
+		if cpu.indexPrefix == 0xDD {
+			src = cpu.ix
+		} else if cpu.indexPrefix == 0xFD {
+			src = cpu.iy
+		} else {
+			src = cpu.hl
+		}
 	case 3:
 		src = cpu.sp
 	}
@@ -59,10 +65,10 @@ func (er *ControlUnit) InstOpBITReg(cpu *Z80) {
 		val = uint8(cpu.de >> 8)
 	case 3: // E
 		val = uint8(cpu.de)
-	case 4: // H
-		val = uint8(cpu.hl >> 8)
-	case 5: // L
-		val = uint8(cpu.hl)
+	case 4: // H (or IXH/IYH with index prefix)
+		val = uint8(cpu.effHL() >> 8)
+	case 5: // L (or IXL/IYL with index prefix)
+		val = uint8(cpu.effHL() & 0xff)
 	default:
 		// Should not happen, but fall back to A
 		val = cpu.a
@@ -117,9 +123,10 @@ func (er *ControlUnit) InstOpDI(cpu *Z80) {
 	cpu.next = er.GetT2Chain0()
 }
 
-// InstOpEI enables interrupts (IFF1 = 1, IFF2 delayed) (4 T-states).
+// InstOpEI enables interrupts (IFF1 = 1, IFF2 = 1) and arms the EI delay flop (4 T-states).
 func (er *ControlUnit) InstOpEI(cpu *Z80) {
 	cpu.iff1 = true
+	cpu.iff2 = true
 	cpu.eiDelay = true // Delayed EI: blocks IRQ for next instruction
 	cpu.next = er.GetT2Chain0()
 }
@@ -130,22 +137,11 @@ func (er *ControlUnit) InstOpEXDEHL(cpu *Z80) {
 	cpu.next = er.GetT2Chain0()
 }
 
-// InstOpEXSPHL exchanges HL with the two bytes at (SP) (19 T-states).
+// InstOpEXSPHL exchanges HL (or IX/IY under DD/FD prefix) with (SP) (19 T-states).
 // Bus sequence: T1=M1 fetch (done by dispatcher), T2=this op (does all bus work),
 // then padding for remaining T-states.
 func (er *ControlUnit) InstOpEXSPHL(cpu *Z80) {
-	// Read L and H from (SP) and (SP+1)
-	low := cpu.bus.Read(cpu.sp)
-	high := cpu.bus.Read(cpu.sp + 1)
-
-	// Save old HL, load new HL from memory
-	oldHL := cpu.hl
-	cpu.hl = uint16(high)<<8 | uint16(low)
-
-	// Write old HL to (SP): H first (SP+1), then L (SP)
-	cpu.bus.Write(cpu.sp+1, uint8(oldHL>>8))
-	cpu.bus.Write(cpu.sp, uint8(oldHL))
-
+	cpu.execExSPHL()
 	cpu.next = er.GetT17Chain0()
 }
 
@@ -157,16 +153,24 @@ func (er *ControlUnit) InstOpEXX(cpu *Z80) {
 	cpu.next = er.GetT2Chain0()
 }
 
-// InstOpOUTn implements OUT (n),A: write A to port n (11 T-states).
+// InstOpOUTn implements OUT (n),A: write A to port (A:n) (11 T-states).
+// The Z80 places the immediate n on A0-A7 and the accumulator on A8-A15.
 func (er *ControlUnit) InstOpOUTn(cpu *Z80) {
-	port := uint16(cpu.opByte())
+	n := cpu.opByte()
+	port := (uint16(cpu.a) << 8) | uint16(n)
+	// MEMPTR rule: low byte = (n + 1) & 0xFF, high byte = A.
+	cpu.wz = (uint16(cpu.a) << 8) | uint16(uint8(n+1))
 	cpu.bus.Out(port, cpu.a)
 	cpu.next = er.GetT9Chain0()
 }
 
-// InstOpINn implements IN A,(n): read port n into A (11 T-states).
+// InstOpINn implements IN A,(n): read port (A:n) into A (11 T-states).
+// The Z80 places the immediate n on A0-A7 and the accumulator on A8-A15.
 func (er *ControlUnit) InstOpINn(cpu *Z80) {
-	port := uint16(cpu.opByte())
+	n := cpu.opByte()
+	port := (uint16(cpu.a) << 8) | uint16(n)
+	// MEMPTR rule: WZ = port + 1 (16-bit), computed before A is overwritten.
+	cpu.wz = port + 1
 	cpu.a = cpu.bus.In(port)
 	cpu.next = er.GetT9Chain0()
 }
