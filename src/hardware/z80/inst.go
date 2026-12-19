@@ -57,8 +57,7 @@ func (er *ControlUnit) InstOpNOP2(cpu *Z80) {
 
 // InstOpEDPrefix handles the ED prefix: fetch the ED opcode and dispatch
 // through the ED table. Opcodes with dedicated micro-op chains run with
-// correct T-state timing; the rest fall back to the bulk execEDDeprecated
-// helper (2 T-states total).
+// correct T-state timing; undefined ED opcodes act as 8 T-state NOPs.
 func (er *ControlUnit) InstOpEDPrefix(cpu *Z80) {
 	op := cpu.fetchByteR()
 	cpu.opReg = op
@@ -66,8 +65,8 @@ func (er *ControlUnit) InstOpEDPrefix(cpu *Z80) {
 		cpu.next = fn
 		return
 	}
-	cpu.execEDDeprecated(op)
-	er.ReturnToDispatcher(cpu)
+	// Undefined ED opcode acts as 8 T-state NOP: INI(1) + EDPrefix(1) + T6Chain0(6) = 8
+	cpu.next = er.GetT6Chain0()
 }
 
 // InstOpIXPrefix handles the DD prefix (IX index register).

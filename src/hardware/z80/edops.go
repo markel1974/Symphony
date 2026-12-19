@@ -129,25 +129,24 @@ func (er *ControlUnit) InstOpIM2(cpu *Z80) {
 }
 
 // InstOpNEG implements NEG: A = -A, update flags.
-// NEG is 16 T-states total: INI(1) + work(1) + 14 padding.
+// NEG is 8 T-states total: INI(1) + EDPrefix(1) + work(1) + 5 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpNEG(cpu *Z80) {
 	cpu.execNEG()
-	cpu.next = er.GetT14Chain0()
+	cpu.next = er.GetT6Chain0()
 }
 
-// InstOpLDAI implements LD A,I or LD A,R based on opReg bit 4.
-// LD A,I / LD A,R is 9 T-states total: INI(1) + work(1) + 7 padding.
+// InstOpLDAI implements LD A,I (0x57) or LD A,R (0x5F) based on opReg bit 3.
+// LD A,I / LD A,R is 9 T-states total: INI(1) + EDPrefix(1) + work(1) + 6 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpLDAI(cpu *Z80) {
-	if cpu.opReg&0x10 != 0 {
-		cpu.a = cpu.i
+	if cpu.opReg&0x08 != 0 {
+		cpu.execLDARA() // 0x5F: LD A,R
 	} else {
-		cpu.a = cpu.r
+		cpu.execLDARI() // 0x57: LD A,I
 	}
-	cpu.logicFlags(cpu.a)
 	cpu.next = er.GetT7Chain0()
 }
 
@@ -185,7 +184,7 @@ func (er *ControlUnit) InstOpRLDE(cpu *Z80) {
 // InstOpEDLDnnrr implements LD (nn),rr (ED 43/53/63/73).
 // Stores the selected 16-bit register to the address specified by the two bytes following the opcode.
 // The opcode byte has been fetched by InstOpEDPrefix; opReg holds the ED opcode.
-// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 17 padding.
+// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpEDLDnnrr(cpu *Z80) {
@@ -210,14 +209,14 @@ func (er *ControlUnit) InstOpEDLDnnrr(cpu *Z80) {
 	cpu.bus.Write(addr, uint8(val))
 	cpu.bus.Write(addr+1, uint8(val>>8))
 
-	// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 17 via T17Chain0
-	cpu.next = er.GetT17Chain0()
+	// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 via T18Chain0
+	cpu.next = er.GetT18Chain0()
 }
 
 // InstOpEDLDrrnn implements LD rr,(nn) (ED 4B/5B/6B/7B).
 // Loads the selected 16-bit register from the address specified by the two bytes following the opcode.
 // The opcode byte has been fetched by InstOpEDPrefix; opReg holds the ED opcode.
-// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 17 padding.
+// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 padding.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpEDLDrrnn(cpu *Z80) {
@@ -240,6 +239,6 @@ func (er *ControlUnit) InstOpEDLDrrnn(cpu *Z80) {
 		cpu.sp = val
 	}
 
-	// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 17 via T17Chain0
-	cpu.next = er.GetT17Chain0()
+	// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 via T18Chain0
+	cpu.next = er.GetT18Chain0()
 }

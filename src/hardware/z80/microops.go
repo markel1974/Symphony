@@ -742,15 +742,18 @@ func (cpu *Z80) execRETN() {
 	cpu.iff1 = cpu.iff2
 }
 
-// execRETI implements RETI: pop PC (interrupt disable restored by hardware). R
-// is advanced once per instruction by the caller (instOpINI).
+// execRETI implements RETI: pop PC and restore interrupt enable from IFF2.
+// R is advanced once per instruction by the caller (instOpINI).
 func (cpu *Z80) execRETI() {
 	cpu.pc = cpu.popStack()
+	cpu.iff1 = cpu.iff2
 }
 
 // execLDARI implements LD A,I: A = I, flags from I with P/V = IFF2.
 func (cpu *Z80) execLDARI() {
 	cpu.a = cpu.i
+	cpu.ResetFlag(FLAG_N)
+	cpu.ResetFlag(FLAG_H)
 	cpu.SetFlagValue(FLAG_Z, cpu.a == 0)
 	cpu.SetFlagValue(FLAG_S, cpu.a&0x80 != 0)
 	cpu.SetFlagValue(FLAG_P, cpu.iff2)
@@ -760,6 +763,8 @@ func (cpu *Z80) execLDARI() {
 // execLDARA implements LD A,R: A = R, flags from R with P/V = IFF2.
 func (cpu *Z80) execLDARA() {
 	cpu.a = cpu.r
+	cpu.ResetFlag(FLAG_N)
+	cpu.ResetFlag(FLAG_H)
 	cpu.SetFlagValue(FLAG_Z, cpu.a == 0)
 	cpu.SetFlagValue(FLAG_S, cpu.a&0x80 != 0)
 	cpu.SetFlagValue(FLAG_P, cpu.iff2)

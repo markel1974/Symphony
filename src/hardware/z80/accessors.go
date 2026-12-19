@@ -184,6 +184,14 @@ func (er *ControlUnit) GetInstOpRLDE() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpRLDE(cpu) }
 }
 
+func (er *ControlUnit) GetInstOpEDLDnnrr() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpEDLDnnrr(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpEDLDrrnn() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpEDLDrrnn(cpu) }
+}
+
 func (er *ControlUnit) GetInstOpLDIAR() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpLDIAR(cpu) }
 }

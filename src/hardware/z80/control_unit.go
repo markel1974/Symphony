@@ -371,12 +371,14 @@ func (er *ControlUnit) CreateModeTable() {
 	er.edTable[0x6D] = er.GetInstOpRETN()
 	er.edTable[0x75] = er.GetInstOpRETN()
 	er.edTable[0x7D] = er.GetInstOpRETI()
-	// IM 0/1/2
+	// IM 0/1/2 (8 T-states)
 	er.edTable[0x46] = er.GetInstOpIM0()
-	er.edTable[0x56] = er.GetInstOpIM1()
+	er.edTable[0x4E] = er.GetInstOpIM0()
 	er.edTable[0x66] = er.GetInstOpIM0()
 	er.edTable[0x6E] = er.GetInstOpIM0()
-	er.edTable[0x76] = er.GetInstOpIM0()
+	er.edTable[0x56] = er.GetInstOpIM1()
+	er.edTable[0x76] = er.GetInstOpIM1()
+	er.edTable[0x5E] = er.GetInstOpIM2()
 	er.edTable[0x7E] = er.GetInstOpIM2()
 	// LD I,A / LD R,A
 	er.edTable[0x47] = er.GetInstOpLDIAR()
