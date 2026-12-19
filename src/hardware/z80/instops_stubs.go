@@ -156,3 +156,17 @@ func (er *ControlUnit) InstOpEXX(cpu *Z80) {
 	cpu.hl, cpu.hlP = cpu.hlP, cpu.hl
 	cpu.next = er.GetT2Chain0()
 }
+
+// InstOpOUTn implements OUT (n),A: write A to port n (11 T-states).
+func (er *ControlUnit) InstOpOUTn(cpu *Z80) {
+	port := uint16(cpu.opByte())
+	cpu.bus.Out(port, cpu.a)
+	cpu.next = er.GetT9Chain0()
+}
+
+// InstOpINn implements IN A,(n): read port n into A (11 T-states).
+func (er *ControlUnit) InstOpINn(cpu *Z80) {
+	port := uint16(cpu.opByte())
+	cpu.a = cpu.bus.In(port)
+	cpu.next = er.GetT9Chain0()
+}

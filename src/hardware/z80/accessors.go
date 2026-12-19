@@ -196,6 +196,14 @@ func (er *ControlUnit) GetInstOpOUT() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpOUT(cpu) }
 }
 
+func (er *ControlUnit) GetInstOpOUTn() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpOUTn(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpINn() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpINn(cpu) }
+}
+
 func (er *ControlUnit) GetInstOpIM0() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpIM0(cpu) }
 }

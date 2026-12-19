@@ -9,24 +9,48 @@ package z80
 // InstOpDAA implements the DAA (decimal adjust accumulator) instruction (4 T-states).
 func (er *ControlUnit) InstOpDAA(cpu *Z80) {
 	a := cpu.a
+	orig := a // Keep original for flag computation
 	carry := cpu.GetFlag(FLAG_C)
-	half := cpu.GetFlag(FLAG_H)
+	h := cpu.GetFlag(FLAG_H)
 	nFlag := cpu.GetFlag(FLAG_N)
 
-	// Adjust lower nibble
-	if half || (!nFlag && (a&0x0F) > 0x09) {
-		a += 6
+	// Compute correction from the ORIGINAL A value (as all references
+	// agree) using the 0x99 threshold for both addition and subtraction.
+	correction := uint8(0)
+	if (orig&0x0F) > 0x09 || h {
+		correction += 0x06
+	}
+	upperCarry := orig > 0x99 || carry
+	if upperCarry {
+		correction += 0x60
 	}
 
-	// Adjust upper nibble
-	if carry || (!nFlag && a > 0x9F) {
-		a += 0x60
-		cpu.SetFlagValue(FLAG_C, true)
+	// Apply correction and compute new flags
+	var newH, newC bool
+	if nFlag {
+		// After subtraction: subtract correction
+		newH = h && ((orig & 0x0F) < 6)
+		a = (a - correction) & 0xFF
+		// For subtraction: C is set only if the upper-nibble correction
+		// applies (0x99 threshold) — NOT if input carry was set.
+		newC = upperCarry
+	} else {
+		// After addition: add correction
+		newH = (orig & 0x0F) > 9
+		sum := uint16(a) + uint16(correction)
+		a = uint8(sum & 0xFF)
+		// For addition: C is set if sum overflowed OR upper correction applied
+		newC = carry || sum > 0xFF || upperCarry
 	}
 
 	cpu.a = a
-	cpu.SetFlagValue(FLAG_H, false)
-	cpu.setXY(cpu.a)
+	cpu.SetFlagValue(FLAG_C, newC)
+	// N flag is preserved
+	cpu.SetFlagValue(FLAG_H, newH)
+	cpu.SetFlagValue(FLAG_Z, a == 0)
+	cpu.SetFlagValue(FLAG_S, a&0x80 != 0)
+	cpu.SetFlagValue(FLAG_P, parityEven[a])
+	cpu.setXY(a)
 
 	cpu.next = er.GetT2Chain0() // 4 total
 }
