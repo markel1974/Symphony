@@ -876,23 +876,31 @@ func (cpu *Z80) execBlockCompare(repeat, decrement bool) bool {
 func (cpu *Z80) execBlockIn(repeat, decrement bool) bool {
 	// Port address is (B << 8) | C; read from port first
 	val := cpu.bus.In(cpu.bc)
+	// Write to memory at (HL), then increment/decrement HL
+	cpu.bus.Write(cpu.hl, val)
+
+	b := uint8(cpu.bc>>8) - 1
+	cpu.bc = uint16(b)<<8 | (cpu.bc & 0x00ff)
+
+	c := uint8(cpu.bc)
+	var k uint16
 	if decrement {
 		cpu.hl--
+		k = uint16(val) + uint16(uint8(c-1))
 	} else {
 		cpu.hl++
+		k = uint16(val) + uint16(uint8(c+1))
 	}
-	cpu.bus.Write(cpu.hl, val)
-	// Decrement B (high byte of BC), not C
-	cpu.bc = cpu.bc&0x00ff | uint16((uint8(cpu.bc>>8)-1)<<8) // B--
 
-	// Flags: N=0; H = bit 4 of the input byte; Z = B==0 after decrement;
-	// P/V = BC != 0 after decrement.
-	cpu.SetFlagValue(FLAG_N, false)
-	cpu.SetFlagValue(FLAG_H, val&0x10 != 0)
-	cpu.SetFlagValue(FLAG_Z, uint8(cpu.bc>>8) == 0)
-	cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
+	cpu.SetFlagValue(FLAG_Z, b == 0)
+	cpu.SetFlagValue(FLAG_S, b&0x80 != 0)
+	cpu.SetFlagValue(FLAG_N, val&0x80 != 0)
+	cpu.SetFlagValue(FLAG_C, k > 0xff)
+	cpu.SetFlagValue(FLAG_H, k > 0xff)
+	cpu.SetFlagValue(FLAG_P, parityEven[(uint8(k)&0x07)^b])
+	cpu.setXY(b)
 
-	if repeat && uint8(cpu.bc>>8) != 0 {
+	if repeat && b != 0 {
 		cpu.pc -= 2 // rewind PC so ED A2/AA is fetched again
 		return true
 	}

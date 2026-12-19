@@ -117,6 +117,12 @@ func (er *ControlUnit) InstOpINI(cpu *Z80) {
 	}
 }
 
+// InstOpEDINI implements the ED 0xA2 INI instruction (16 T-states).
+func (er *ControlUnit) InstOpEDINI(cpu *Z80) {
+	cpu.execBlockIn(false, false)
+	cpu.next = er.GetT14Chain0()
+}
+
 // InstOpIND implements the IND instruction (16 T-states).
 func (er *ControlUnit) InstOpIND(cpu *Z80) {
 	cpu.execBlockIn(false, true)

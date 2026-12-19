@@ -445,6 +445,10 @@ func (er *ControlUnit) GetInstOpINDR() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpINDR(cpu) }
 }
 
+func (er *ControlUnit) GetInstOpEDINI() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpEDINI(cpu) }
+}
+
 func (er *ControlUnit) GetInstOpOUTI() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpOUTI(cpu) }
 }

@@ -342,6 +342,10 @@ func (er *ControlUnit) CreateModeTable() {
 	er.modeTable[0xFF] = er.GetInstOpRST()
 
 	// ED instruction table — opcodes with dedicated micro-op chains.
+	// Initialize all ED opcodes to 8 T-state NOP (undefined ED opcodes).
+	for i := range er.edTable {
+		er.edTable[i] = er.GetT7Chain0()
+	}
 	// IN r,(C)
 	er.edTable[0x40] = er.GetInstOpIN()
 	er.edTable[0x48] = er.GetInstOpIN()
@@ -349,6 +353,7 @@ func (er *ControlUnit) CreateModeTable() {
 	er.edTable[0x58] = er.GetInstOpIN()
 	er.edTable[0x60] = er.GetInstOpIN()
 	er.edTable[0x68] = er.GetInstOpIN()
+	er.edTable[0x70] = er.GetInstOpIN() // IN F,(C) (undocumented, flags only)
 	er.edTable[0x78] = er.GetInstOpIN()
 	// OUT (C),r
 	er.edTable[0x41] = er.GetInstOpOUT()
@@ -357,6 +362,7 @@ func (er *ControlUnit) CreateModeTable() {
 	er.edTable[0x59] = er.GetInstOpOUT()
 	er.edTable[0x61] = er.GetInstOpOUT()
 	er.edTable[0x69] = er.GetInstOpOUT()
+	er.edTable[0x71] = er.GetInstOpOUT() // OUT (C),0 (undocumented)
 	er.edTable[0x79] = er.GetInstOpOUT()
 	// NEG (0x44-0x7C, every 8th)
 	for op := 0x44; op <= 0x7C; op += 8 {
@@ -412,7 +418,7 @@ func (er *ControlUnit) CreateModeTable() {
 	// Block transfer instructions (ED A0-BF)
 	er.edTable[0xA0] = er.GetInstOpLDI()
 	er.edTable[0xA1] = er.GetInstOpCPI()
-	er.edTable[0xA2] = er.GetInstOpINI()
+	er.edTable[0xA2] = er.GetInstOpEDINI()
 	er.edTable[0xA3] = er.GetInstOpOUTI()
 	er.edTable[0xA8] = er.GetInstOpLDD()
 	er.edTable[0xA9] = er.GetInstOpCPD()
