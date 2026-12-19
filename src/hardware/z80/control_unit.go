@@ -147,6 +147,13 @@ func (er *ControlUnit) GetOpFn(id string) bool {
 // that we're at an instruction boundary. All instruction micro-ops should
 // call this instead of directly setting cpu.next.
 func (er *ControlUnit) ReturnToDispatcher(cpu *Z80) {
+	// Compute Q latch: captures F if instruction modified flags, else 0
+	if cpu.fModified || cpu.f != cpu.prevF {
+		cpu.q = cpu.f
+	} else {
+		cpu.q = 0
+	}
+
 	cpu.atInstructionBoundary = true
 	cpu.next = er.GetInstOpINI()
 }

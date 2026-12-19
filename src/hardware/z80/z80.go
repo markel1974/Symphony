@@ -114,6 +114,12 @@ type Z80 struct {
 	cbPrefixBit   uint8
 	cbPrefixReg   uint8
 	cbPrefixPhase uint8
+
+	// Undocumented internal registers (verified by SST fixtures)
+	wz        uint16 // MEMPTR: tracks last memory address accessed (for X/Y flag bits)
+	q         uint8  // Q latch: captures F if instruction modified flags, else 0
+	prevF     uint8  // snapshot of F before instruction starts
+	fModified bool   // set true if instruction wrote to F (for Q computation)
 }
 
 // NewZ80 initializes and returns a new Z80 CPU instance with the provided id.
@@ -189,6 +195,10 @@ func (cpu *Z80) Reset() {
 	cpu.nmiActive = false
 	cpu.irqPending = false
 	cpu.eiDelay = false
+	cpu.wz = 0
+	cpu.q = 0
+	cpu.prevF = 0
+	cpu.fModified = false
 	cpu.next = cpu.cu.InstOpINI
 	cpu.bus.Reset()
 }
@@ -356,6 +366,7 @@ func (cpu *Z80) SetFlagValue(flag uint8, value bool) {
 	} else {
 		cpu.f &= ^mask
 	}
+	cpu.fModified = true
 }
 
 // GetFlag returns the value of a flag.
@@ -366,6 +377,7 @@ func (cpu *Z80) GetFlag(flag uint8) bool {
 // SetFlag sets a specific flag (the flag is a FLAG_* index).
 func (cpu *Z80) SetFlag(flag uint8) {
 	cpu.f |= 1 << flag
+	cpu.fModified = true
 }
 
 // FlagIsSet returns true if the specified flag is set (the flag is a

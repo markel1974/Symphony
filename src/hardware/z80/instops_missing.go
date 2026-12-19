@@ -211,6 +211,8 @@ func (er *ControlUnit) InstOpDJNZ(cpu *Z80) {
 	operand := uint16(int8(cpu.dispByte()))
 	taken := cpu.execDJNZ(operand)
 	if taken {
+		// MEMPTR rule: WZ = jump destination when the jump is taken.
+		cpu.wz = cpu.pc
 		cpu.next = er.GetT11Chain0() // 13 total
 	} else {
 		cpu.next = er.GetT6Chain0() // 8 total

@@ -412,6 +412,8 @@ func (cpu *Z80) addHL(v uint16) {
 		}
 	}
 	base := *dst
+	// MEMPTR rule: WZ = base + 1 (16-bit sum of HL/IX/IY before the add).
+	cpu.wz = base + 1
 	result := uint32(base) + uint32(v)
 	carry := result > 0xFFFF
 	half := (base&0x0FFF)+(v&0x0FFF) > 0x0FFF
@@ -420,11 +422,10 @@ func (cpu *Z80) addHL(v uint16) {
 	cpu.SetFlagValue(FLAG_C, carry)
 	cpu.SetFlagValue(FLAG_H, half)
 	// ADD HL,rr clears the N flag. The undocumented X (bit 3) and Y (bit 5)
-	// flags are loaded from bits 3 and 5 of the operand (the rr being added).
+	// flags are loaded from bits 3 and 5 of the high byte of the RESULT.
 	// S, Z and P/V are unaffected.
 	cpu.ResetFlag(FLAG_N)
-	cpu.SetFlagValue(FLAG_X, v&0x08 != 0)
-	cpu.SetFlagValue(FLAG_Y, v&0x20 != 0)
+	cpu.setXY(uint8(result >> 8))
 }
 
 // fetchWordAt reads a 16-bit word from an absolute address (low byte first).
@@ -1169,6 +1170,8 @@ func (cpu *Z80) execADC16(v uint16, subtract bool) {
 	}
 
 	oldHL := cpu.hl
+	// MEMPTR rule: WZ = HL + 1 (16-bit sum before the ADC/SBC).
+	cpu.wz = oldHL + 1
 	var res uint32
 	var ovf, half, carry bool
 

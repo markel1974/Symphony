@@ -76,6 +76,8 @@ func (er *ControlUnit) InstOpJP(cpu *Z80) {
 func (er *ControlUnit) InstOpJR(cpu *Z80) {
 	offset := int8(cpu.fetchByte())
 	cpu.pc = uint16(int32(cpu.pc) + int32(offset))
+	// MEMPTR rule: WZ = jump destination (JR is always taken).
+	cpu.wz = cpu.pc
 	cpu.next = er.GetT10Chain0()
 }
 
@@ -101,6 +103,8 @@ func (er *ControlUnit) InstOpJRcc(cpu *Z80) {
 	}
 	if taken {
 		cpu.pc = uint16(int32(cpu.pc) + int32(offset))
+		// MEMPTR rule: WZ = jump destination when the jump is taken.
+		cpu.wz = cpu.pc
 		cpu.next = er.GetT10Chain0()
 	} else {
 		cpu.next = er.GetT5Chain0()

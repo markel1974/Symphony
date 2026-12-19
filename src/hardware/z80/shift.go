@@ -63,6 +63,7 @@ func (er *ControlUnit) InstOpCPL(cpu *Z80) {
 	// Set flags
 	cpu.SetFlagValue(FLAG_N, true)
 	cpu.SetFlagValue(FLAG_H, true)
+	cpu.setXY(cpu.a)
 
 	cpu.next = er.GetT2Chain0() // 4 total
 }
@@ -74,6 +75,10 @@ func (er *ControlUnit) InstOpSCF(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_N, false)
 	cpu.SetFlagValue(FLAG_H, false)
 
+	// Update X/Y bits using Q latch: xy = (A | (F ^ Q)) & 0x28
+	xy := (cpu.a | (cpu.f ^ cpu.q)) & 0x28
+	cpu.f = (cpu.f & ^uint8(0x28)) | xy
+
 	cpu.next = er.GetT2Chain0() // 4 total
 }
 
@@ -84,6 +89,10 @@ func (er *ControlUnit) InstOpCCF(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_H, oldCarry)
 	cpu.SetFlagValue(FLAG_C, !oldCarry)
 	cpu.SetFlagValue(FLAG_N, false)
+
+	// Update X/Y bits using Q latch: xy = (A | (F ^ Q)) & 0x28
+	xy := (cpu.a | (cpu.f ^ cpu.q)) & 0x28
+	cpu.f = (cpu.f & ^uint8(0x28)) | xy
 
 	cpu.next = er.GetT2Chain0() // 4 total
 }

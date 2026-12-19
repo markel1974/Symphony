@@ -209,6 +209,9 @@ func (er *ControlUnit) InstOpEDLDnnrr(cpu *Z80) {
 	cpu.bus.Write(addr, uint8(val))
 	cpu.bus.Write(addr+1, uint8(val>>8))
 
+	// MEMPTR rule: WZ = addr + 1.
+	cpu.wz = addr + 1
+
 	// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 via T18Chain0
 	cpu.next = er.GetT18Chain0()
 }
@@ -225,6 +228,9 @@ func (er *ControlUnit) InstOpEDLDrrnn(cpu *Z80) {
 
 	// Load the 16-bit value from memory (low byte first)
 	val := cpu.fetchWordAt(addr)
+
+	// MEMPTR rule: WZ = addr + 1.
+	cpu.wz = addr + 1
 
 	// Select register based on bits 4-5 of opReg
 	regIdx := (cpu.opReg >> 4) & 3

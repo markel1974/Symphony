@@ -89,6 +89,10 @@ func (er *ControlUnit) InstOpINI(cpu *Z80) {
 	// Reset index prefix after previous instruction completed
 	cpu.indexPrefix = 0
 
+	// Snapshot F for Q latch computation
+	cpu.prevF = cpu.f
+	cpu.fModified = false
+
 	// Fetch opcode and dispatch. M1 cycles increment R.
 	op := cpu.fetchByteR()
 	cpu.opReg = op

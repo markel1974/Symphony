@@ -117,22 +117,32 @@ func (er *ControlUnit) InstOpLD8ImmHL(cpu *Z80) {
 // InstOpLDAHL implements LD A,(BC) / LD A,(DE) (7 T-states).
 // Dispatched from opcodes 0x0A and 0x1A; the opcode itself selects the pair.
 func (er *ControlUnit) InstOpLDAHL(cpu *Z80) {
+	var addr uint16
 	if cpu.opReg&0x10 != 0 {
+		addr = cpu.de
 		cpu.a = cpu.bus.Read(cpu.de)
 	} else {
+		addr = cpu.bc
 		cpu.a = cpu.bus.Read(cpu.bc)
 	}
+	// MEMPTR rule: WZ = addr + 1 (16-bit sum).
+	cpu.wz = addr + 1
 	cpu.next = er.GetT5Chain0()
 }
 
 // InstOpLDHLA implements LD (BC),A / LD (DE),A (7 T-states).
 // Dispatched from opcodes 0x02 and 0x12; the opcode itself selects the pair.
 func (er *ControlUnit) InstOpLDHLA(cpu *Z80) {
+	var addr uint16
 	if cpu.opReg&0x10 != 0 {
+		addr = cpu.de
 		cpu.bus.Write(cpu.de, cpu.a)
 	} else {
+		addr = cpu.bc
 		cpu.bus.Write(cpu.bc, cpu.a)
 	}
+	// MEMPTR rule: low byte = (addr+1) with 8-bit wrap, high byte = A.
+	cpu.wz = (uint16(cpu.a) << 8) | uint16(uint8(addr+1))
 	cpu.next = er.GetT5Chain0()
 }
 
@@ -166,7 +176,10 @@ func (er *ControlUnit) InstOpLDHLAIX(cpu *Z80) {
 func (er *ControlUnit) InstOpLDnnA(cpu *Z80) {
 	lo := cpu.fetchByte()
 	hi := cpu.fetchByte()
-	cpu.bus.Write(uint16(lo)|(uint16(hi)<<8), cpu.GetA())
+	addr := uint16(lo) | uint16(hi)<<8
+	cpu.bus.Write(addr, cpu.GetA())
+	// MEMPTR rule: low byte = (addr+1) with 8-bit wrap, high byte = A.
+	cpu.wz = (uint16(cpu.a) << 8) | uint16(uint8(addr+1))
 	cpu.next = er.GetT11Chain0()
 }
 
@@ -181,6 +194,8 @@ func (er *ControlUnit) InstOpLDnnHL(cpu *Z80) {
 		addr := uint16(lo) | uint16(hi)<<8
 		cpu.bus.Write(addr, uint8(idx))
 		cpu.bus.Write(addr+1, uint8(idx>>8))
+		// MEMPTR rule: WZ = addr + 1.
+		cpu.wz = addr + 1
 		cpu.next = er.GetT14Chain0()
 	} else {
 		// Plain form: LD (nn),HL — 16 T-states total
@@ -190,6 +205,8 @@ func (er *ControlUnit) InstOpLDnnHL(cpu *Z80) {
 		addr := uint16(lo) | uint16(hi)<<8
 		cpu.bus.Write(addr, uint8(cpu.hl))
 		cpu.bus.Write(addr+1, uint8(cpu.hl>>8))
+		// MEMPTR rule: WZ = addr + 1.
+		cpu.wz = addr + 1
 		cpu.next = er.GetT14Chain0()
 	}
 }
@@ -210,6 +227,8 @@ func (er *ControlUnit) InstOpLDHLnn(cpu *Z80) {
 		} else {
 			cpu.ix = idx
 		}
+		// MEMPTR rule: WZ = addr + 1.
+		cpu.wz = addr + 1
 		cpu.next = er.GetT14Chain0()
 	} else {
 		// Plain form: LD HL,(nn) — 16 T-states total
@@ -220,6 +239,8 @@ func (er *ControlUnit) InstOpLDHLnn(cpu *Z80) {
 		l := cpu.bus.Read(addr)
 		h := cpu.bus.Read(addr + 1)
 		cpu.SetHL(uint16(l) | uint16(h)<<8)
+		// MEMPTR rule: WZ = addr + 1.
+		cpu.wz = addr + 1
 		cpu.next = er.GetT14Chain0()
 	}
 }
@@ -242,6 +263,8 @@ func (er *ControlUnit) InstOpLDAIX2(cpu *Z80) {
 	hi := cpu.fetchByte()
 	addr := uint16(lo) | uint16(hi)<<8
 	cpu.SetA(cpu.bus.Read(addr))
+	// MEMPTR rule: WZ = addr + 1.
+	cpu.wz = addr + 1
 	cpu.next = er.GetT11Chain0()
 }
 

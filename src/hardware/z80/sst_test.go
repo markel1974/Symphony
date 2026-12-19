@@ -293,6 +293,8 @@ func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
 		// construction — a randomized initial condition, not a marker
 		// that the instruction under test is EI.
 		eiDelay: c.Initial.EI != 0,
+		wz:      c.Initial.WZ,
+		q:       uint8(c.Initial.Q),
 		bus: &Bus{
 			BaseComponent: component.NewBaseComponent(),
 			Read:          bus.Read,
@@ -473,8 +475,11 @@ func runSSTCase(t *testing.T, c sstCase) {
 
 	// Compare final registers.
 	f := c.Final
-	if uint16(cpu.a) != uint16(f.A) || cpu.f&0xD7 != f.F&0xD7 {
+	if uint16(cpu.a) != uint16(f.A) || cpu.f != f.F {
 		t.Errorf("%s: AF got 0x%04X, want 0x%04X", c.Name, uint16(cpu.a)<<8|uint16(cpu.f), uint16(f.A)<<8|uint16(f.F))
+	}
+	if cpu.wz != f.WZ {
+		t.Errorf("%s: WZ got 0x%04X, want 0x%04X", c.Name, cpu.wz, f.WZ)
 	}
 	if uint8(cpu.bc>>8) != f.B {
 		t.Errorf("%s: B got 0x%02X, want 0x%02X", c.Name, uint8(cpu.bc>>8), f.B)
