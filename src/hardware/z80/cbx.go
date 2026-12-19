@@ -41,7 +41,6 @@ func (er *ControlUnit) InstOpIndexedCBPrefix(cpu *Z80) {
 // CBX1 performs the CB operation on the indexed operand, then chains to the
 // write-back / padding phase.
 func (er *ControlUnit) CBX1(cpu *Z80) {
-	reg := int(cpu.cbPrefixReg)
 	switch cpu.cbPrefixType {
 	case 0: // rotate / shift
 		val := cpu.opVal
@@ -98,14 +97,8 @@ func (er *ControlUnit) CBX1(cpu *Z80) {
 			cpu.next = er.GetCBX2()
 		}
 	case 1: // BIT
-		var val uint8
-		if cpu.cbPrefixReg < 6 {
-			val = cpu.getCBReg(reg)
-		} else if cpu.cbPrefixReg == 6 {
-			val = cpu.opVal
-		} else {
-			val = cpu.a
-		}
+		// BIT always operates on (IX+d), never on a register.
+		val := cpu.opVal
 		masked := val & (1 << cpu.cbPrefixBit)
 		result := masked != 0
 		cpu.SetFlagValue(FLAG_Z, !result)
@@ -117,27 +110,15 @@ func (er *ControlUnit) CBX1(cpu *Z80) {
 		// BIT never writes back; jump straight to padding.
 		cpu.next = er.GetCBX4()
 	case 2: // RES
-		var val uint8
-		if cpu.cbPrefixReg < 6 {
-			val = cpu.getCBReg(reg)
-		} else if cpu.cbPrefixReg == 6 {
-			val = cpu.opVal
-		} else {
-			val = cpu.a
-		}
+		// RES always operates on (IX+d).
+		val := cpu.opVal
 		val &^= 1 << cpu.cbPrefixBit
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
 		cpu.next = er.GetCBX2()
 	case 3: // SET
-		var val uint8
-		if cpu.cbPrefixReg < 6 {
-			val = cpu.getCBReg(reg)
-		} else if cpu.cbPrefixReg == 6 {
-			val = cpu.opVal
-		} else {
-			val = cpu.a
-		}
+		// SET always operates on (IX+d).
+		val := cpu.opVal
 		val |= 1 << cpu.cbPrefixBit
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg

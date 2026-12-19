@@ -60,13 +60,13 @@ func (er *ControlUnit) InstOpNOP2(cpu *Z80) {
 // correct T-state timing; the rest fall back to the bulk execEDDeprecated
 // helper (2 T-states total).
 func (er *ControlUnit) InstOpEDPrefix(cpu *Z80) {
-	op := cpu.fetchByte()
+	op := cpu.fetchByteR()
 	cpu.opReg = op
 	if fn := er.edTable[op]; fn != nil {
 		cpu.next = fn
 		return
 	}
-	cpu.execEDDeprecated()
+	cpu.execEDDeprecated(op)
 	er.ReturnToDispatcher(cpu)
 }
 
@@ -75,8 +75,8 @@ func (er *ControlUnit) InstOpEDPrefix(cpu *Z80) {
 func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xDD
 
-	// Fetch the indexed opcode without incrementing R
-	op := cpu.fetchByteNoR()
+	// Fetch the indexed opcode (M1 cycle increments R)
+	op := cpu.fetchByteR()
 	cpu.opReg = op
 
 	if op == 0xCB {
@@ -96,8 +96,8 @@ func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
 func (er *ControlUnit) InstOpFDPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xFD
 
-	// Fetch the indexed opcode without incrementing R
-	op := cpu.fetchByteNoR()
+	// Fetch the indexed opcode (M1 cycle increments R)
+	op := cpu.fetchByteR()
 	cpu.opReg = op
 
 	if op == 0xCB {

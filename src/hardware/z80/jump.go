@@ -118,11 +118,21 @@ func (er *ControlUnit) InstOpJPcc(cpu *Z80) {
 	cpu.next = er.GetT8Chain0()
 }
 
-// InstOpJPHL implements JP HL (opcode 0xE9).
-// INI(1) + JPHL(1) + 4 padding = 6.
+// InstOpJPHL implements JP HL (opcode 0xE9) and JP IX/IY (DD/FD E9).
+// Real Z80: INI(1) + fetch(1) + JPHL(1) + 1 padding = 4 T-states.
+// The dispatcher (INI) already performed the opcode fetch, so we just set PC
+// and consume one more T-state for the JPHL operation itself.
+// With DD/FD prefix, PC is set to IX/IY instead of HL.
 func (er *ControlUnit) InstOpJPHL(cpu *Z80) {
-	cpu.pc = cpu.hl
-	cpu.next = er.GetT4Chain0()
+	switch cpu.indexPrefix {
+	case 0xDD:
+		cpu.pc = cpu.ix
+	case 0xFD:
+		cpu.pc = cpu.iy
+	default:
+		cpu.pc = cpu.hl
+	}
+	cpu.next = er.GetT2Chain0() // JPHL(1) + 1 padding = 2 T-states
 }
 
 // ---------------------------------------------------------------------------

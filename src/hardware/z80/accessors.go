@@ -391,3 +391,64 @@ func (er *ControlUnit) GetInstOpADCHL() func(cpu *Z80) {
 func (er *ControlUnit) GetInstOpSBC16() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpSBC16(cpu) }
 }
+
+// Block transfer instruction accessors (ED A0-BF)
+func (er *ControlUnit) GetInstOpLDI() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDI(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpLDD() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDD(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpLDIR() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDIR(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpLDDR() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDDR(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpCPI() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpCPI(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpCPD() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpCPD(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpCPIR() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpCPIR(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpCPDR() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpCPDR(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpIND() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpIND(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpINIR() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpINIR(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpINDR() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpINDR(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpOUTI() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpOUTI(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpOUTD() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpOUTD(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpOTIR() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpOTIR(cpu) }
+}
+
+func (er *ControlUnit) GetInstOpOTDR() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpOTDR(cpu) }
+}

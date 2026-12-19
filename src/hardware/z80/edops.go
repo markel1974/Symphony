@@ -1,31 +1,67 @@
 // ED-prefixed micro-op chains for Z80.
 //
 // Thin *ControlUnit wrappers over the verified helpers in microops.go:
-// IN r,(C) / OUT (C),r (execIn/Out r8, execOut r8), NEG, RETN/RETI,
+// IN r,(C) / OUT (C),r, NEG, RETN/RETI,
 // LD A,I / LD I,A / LD R,A / LD A,R, IM 0/1/2, RRD/RLD.
 package z80
 
-// InstOpIN implements IN r,(C): fetch register, read port (C).
-// IN r,(C) is 12 T-states total: INI(1) + work(1) + 10 padding.
+// InstOpIN implements IN r,(C) (ED 40-78).
+//
+// Real hardware (Zilog UM0080 + SST fixtures):
+//
+//	12 T-states. No operand fetch: the register number comes from
+//	bits 3-5 of the ED opcode and the port address from BC:
+//
+//	  reg  = (opcode >> 3) & 7   ->  0:B 1:C 2:D 3:E 4:H 5:L 6:-- 7:A
+//	  port = (B << 8) | C
+//
+// Flags from the data: S/Z/PV computed, XY = data bits 5/3, H=0, N=0,
+// C unchanged. ED 0x70 (reg 6) reads the port but writes no register.
+// R advances by 1 here; the ED-prefix fetch adds the second increment.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIN(cpu *Z80) {
-	reg := (cpu.opByte() >> 3) & 0x07
-	port := uint16(cpu.GetC())
-	// IN (C) with reg 6: read (HL) — actually IN F,(C) is reg 6
-	if reg == 6 {
-		cpu.bus.Read(port)
-		cpu.f = (cpu.f &^ (FLAG_C | FLAG_N | FLAG_H)) | 0x00
-		cpu.next = er.GetT10Chain0()
-		return
+	reg := (cpu.opReg >> 3) & 0x07
+	port := (uint16(cpu.GetB()) << 8) | uint16(cpu.GetC())
+	data := cpu.bus.In(port)
+
+	if reg != 6 {
+		cpu.setInReg(reg, data)
 	}
-	cpu.execInReg(reg, port)
+
+	c := cpu.GetFlag(FLAG_C)
+	cpu.logicFlags(data)
+	cpu.SetFlagValue(FLAG_H, false)
+	cpu.SetFlagValue(FLAG_N, false)
+	cpu.SetFlagValue(FLAG_C, c)
+
 	cpu.next = er.GetT10Chain0()
 }
 
-// execInReg performs IN r,(C) for register r (0-7).
-func (cpu *Z80) execInReg(reg uint8, port uint16) {
-	val := cpu.bus.Read(port)
+// InstOpOUT implements OUT (C),r (ED 41-79).
+//
+// Same address rule as IN r,(C); flags are untouched. ED 0x71 (reg 6)
+// outputs a zero byte. R was already incremented by the ED-prefix fetch; do
+// not increment it again here.
+//
+//go:nosplit
+func (er *ControlUnit) InstOpOUT(cpu *Z80) {
+	reg := (cpu.opReg >> 3) & 0x07
+	port := (uint16(cpu.GetB()) << 8) | uint16(cpu.GetC())
+
+	var val uint8
+	if reg == 6 {
+		val = 0 // ED 0x71: OUT (C),0
+	} else {
+		val = cpu.getInReg(reg)
+	}
+	cpu.bus.Out(port, val)
+
+	cpu.next = er.GetT10Chain0()
+}
+
+// setInReg stores IN data into the register selected by bits 3-5.
+func (cpu *Z80) setInReg(reg uint8, val uint8) {
 	switch reg {
 	case 0:
 		cpu.SetByteReg(REG_B, val)
@@ -42,50 +78,27 @@ func (cpu *Z80) execInReg(reg uint8, port uint16) {
 	case 7:
 		cpu.a = val
 	}
-	// IN with A: update flags from value
-	if reg == 7 {
-		cpu.logicFlags(val)
-	}
 }
 
-// InstOpOUT implements OUT (C),r: fetch register, write port (C).
-// OUT (C),r is 12 T-states total: INI(1) + work(1) + 10 padding.
-//
-//go:nosplit
-func (er *ControlUnit) InstOpOUT(cpu *Z80) {
-	reg := (cpu.opByte() >> 3) & 0x07
-	port := uint16(cpu.GetC())
-	// OUT (C) with reg 6: write (HL) — actually OUT (C),F is reg 6
-	if reg == 6 {
-		val := uint8(cpu.GetHL())
-		cpu.bus.Write(port, val)
-		cpu.next = er.GetT10Chain0()
-		return
-	}
-	cpu.execOutReg(reg, port)
-	cpu.next = er.GetT10Chain0()
-}
-
-// execOutReg performs OUT (C),r for register r (0-7).
-func (cpu *Z80) execOutReg(reg uint8, port uint16) {
-	var val uint8
+// getInReg returns the register selected by bits 3-5.
+func (cpu *Z80) getInReg(reg uint8) uint8 {
 	switch reg {
 	case 0:
-		val = cpu.GetByteReg(REG_B)
+		return cpu.GetByteReg(REG_B)
 	case 1:
-		val = cpu.GetByteReg(REG_C)
+		return cpu.GetByteReg(REG_C)
 	case 2:
-		val = cpu.GetByteReg(REG_D)
+		return cpu.GetByteReg(REG_D)
 	case 3:
-		val = cpu.GetByteReg(REG_E)
+		return cpu.GetByteReg(REG_E)
 	case 4:
-		val = cpu.GetByteReg(REG_H)
+		return cpu.GetByteReg(REG_H)
 	case 5:
-		val = cpu.GetByteReg(REG_L)
+		return cpu.GetByteReg(REG_L)
 	case 7:
-		val = cpu.a
+		return cpu.a
 	}
-	cpu.bus.Write(port, val)
+	return 0
 }
 
 // InstOpIM0 implements IM 0: interrupt mode 0.
@@ -167,4 +180,66 @@ func (er *ControlUnit) InstOpRRD(cpu *Z80) {
 func (er *ControlUnit) InstOpRLDE(cpu *Z80) {
 	cpu.execRLD()
 	cpu.next = er.GetT16Chain0()
+}
+
+// InstOpEDLDnnrr implements LD (nn),rr (ED 43/53/63/73).
+// Stores the selected 16-bit register to the address specified by the two bytes following the opcode.
+// The opcode byte has been fetched by InstOpEDPrefix; opReg holds the ED opcode.
+// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 17 padding.
+//
+//go:nosplit
+func (er *ControlUnit) InstOpEDLDnnrr(cpu *Z80) {
+	// Fetch the 16-bit address (little-endian)
+	addr := cpu.fetchWord()
+
+	// Select register based on bits 4-5 of opReg
+	regIdx := (cpu.opReg >> 4) & 3
+	var val uint16
+	switch regIdx {
+	case 0:
+		val = cpu.bc
+	case 1:
+		val = cpu.de
+	case 2:
+		val = cpu.hl
+	case 3:
+		val = cpu.sp
+	}
+
+	// Store the 16-bit value (low byte first)
+	cpu.bus.Write(addr, uint8(val))
+	cpu.bus.Write(addr+1, uint8(val>>8))
+
+	// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 17 via T17Chain0
+	cpu.next = er.GetT17Chain0()
+}
+
+// InstOpEDLDrrnn implements LD rr,(nn) (ED 4B/5B/6B/7B).
+// Loads the selected 16-bit register from the address specified by the two bytes following the opcode.
+// The opcode byte has been fetched by InstOpEDPrefix; opReg holds the ED opcode.
+// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 17 padding.
+//
+//go:nosplit
+func (er *ControlUnit) InstOpEDLDrrnn(cpu *Z80) {
+	// Fetch the 16-bit address (little-endian)
+	addr := cpu.fetchWord()
+
+	// Load the 16-bit value from memory (low byte first)
+	val := cpu.fetchWordAt(addr)
+
+	// Select register based on bits 4-5 of opReg
+	regIdx := (cpu.opReg >> 4) & 3
+	switch regIdx {
+	case 0:
+		cpu.bc = val
+	case 1:
+		cpu.de = val
+	case 2:
+		cpu.hl = val
+	case 3:
+		cpu.sp = val
+	}
+
+	// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 17 via T17Chain0
+	cpu.next = er.GetT17Chain0()
 }

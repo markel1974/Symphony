@@ -3,7 +3,7 @@ package z80
 // cb.go — 0xCB-prefixed instruction chains (cycle-accurate).
 
 func (er *ControlUnit) InstOpCBPrefix(cpu *Z80) {
-	op := cpu.fetchByteNoR()
+	op := cpu.fetchByteR()
 	// op < 0x40: op is the CB opcode itself; it is already in opReg from the
 	// dispatcher fetch. op >= 0x40: op encodes the register/bit/type directly
 	// and the operand must be fetched.
