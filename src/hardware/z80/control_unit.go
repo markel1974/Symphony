@@ -25,6 +25,11 @@ type ControlUnit struct {
 	wrappers map[string]func(cpu *Z80)
 
 	// Lazily-built accessor micro-ops, one property per Get* accessor.
+	getInstOpNMI  func(cpu *Z80)
+	getInstOpIRQ0 func(cpu *Z80)
+	getInstOpIRQ1 func(cpu *Z80)
+	getInstOpIRQ2 func(cpu *Z80)
+
 	getInstOpINI             func(cpu *Z80)
 	getInstOpHalt            func(cpu *Z80)
 	getInstOpNOP             func(cpu *Z80)
@@ -606,6 +611,14 @@ type ControlUnit struct {
 	getT30Chain27            func(cpu *Z80)
 	getT30Chain28            func(cpu *Z80)
 	getT30Chain29            func(cpu *Z80)
+
+	opsLoad       *OpsLoad
+	opsMissing    *OpsMissing
+	opsJump       *OpsJump
+	opsShift      *OpsShift
+	opsInterrupts *OpsInterrupts
+	opsSplit      *OpsSplit
+	opsStubs      *OpsStubs
 }
 
 // NewControlUnit creates and initializes a ControlUnit with operation mappings, accessors, and mode tables.
@@ -615,67 +628,74 @@ func NewControlUnit() *ControlUnit {
 		opReverseContainer: make(map[string]uintptr),
 		wrappers:           make(map[string]func(cpu *Z80)),
 	}
+	er.opsLoad = NewOpsLoad(er)
+	er.opsMissing = NewOpsMissing(er)
+	er.opsJump = NewOpsJump(er)
+	er.opsShift = NewOpsShift(er)
+	er.opsInterrupts = NewOpsInterrupts(er)
+	er.opsSplit = NewOpsSplit(er)
+	er.opsStubs = NewOpsStubs(er)
 
 	// Instruction fetch / decode
 	er.addOpId(er.InstOpINI, "instOpINI")
 	er.addOpId(er.InstOpHalt, "instOpHalt")
 
 	// Interrupt handlers
-	er.addOpId(er.InstOpNMI, "instOpNMI")
-	er.addOpId(er.InstOpIRQ1, "instOpIRQ1")
+	er.addOpId(er.opsInterrupts.InstOpNMI, "instOpNMI")
+	er.addOpId(er.opsInterrupts.InstOpIRQ1, "instOpIRQ1")
 
 	// Jump / call / return
-	er.addOpId(er.InstOpJP, "instOpJP")
-	er.addOpId(er.InstOpJR, "instOpJR")
-	er.addOpId(er.InstOpJRcc, "instOpJRcc")
-	er.addOpId(er.InstOpJPcc, "instOpJPcc")
-	er.addOpId(er.InstOpJPHL, "instOpJPHL")
-	er.addOpId(er.InstOpCALL, "instOpCALL")
-	er.addOpId(er.InstOpCALLcc, "instOpCALLcc")
-	er.addOpId(er.InstOpRET, "instOpRET")
-	er.addOpId(er.InstOpRETcc, "instOpRETcc")
-	er.addOpId(er.InstOpRETN, "instOpRETN")
-	er.addOpId(er.InstOpRETI, "instOpRETI")
-	er.addOpId(er.InstOpRST, "instOpRST")
+	er.addOpId(er.opsJump.InstOpJP, "instOpJP")
+	er.addOpId(er.opsJump.InstOpJR, "instOpJR")
+	er.addOpId(er.opsJump.InstOpJRcc, "instOpJRcc")
+	er.addOpId(er.opsJump.InstOpJPcc, "instOpJPcc")
+	er.addOpId(er.opsJump.InstOpJPHL, "instOpJPHL")
+	er.addOpId(er.opsJump.InstOpCALL, "instOpCALL")
+	er.addOpId(er.opsJump.InstOpCALLcc, "instOpCALLcc")
+	er.addOpId(er.opsJump.InstOpRET, "instOpRET")
+	er.addOpId(er.opsJump.InstOpRETcc, "instOpRETcc")
+	er.addOpId(er.opsJump.InstOpRETN, "instOpRETN")
+	er.addOpId(er.opsJump.InstOpRETI, "instOpRETI")
+	er.addOpId(er.opsJump.InstOpRST, "instOpRST")
 
 	// Stack
-	er.addOpId(er.InstOpPUSH, "instOpPUSH")
-	er.addOpId(er.InstOpPOP, "instOpPOP")
+	er.addOpId(er.opsMissing.InstOpPUSH, "instOpPUSH")
+	er.addOpId(er.opsMissing.InstOpPOP, "instOpPOP")
 
 	// Loads
-	er.addOpId(er.InstOpLD, "instOpLD")
+	er.addOpId(er.opsLoad.InstOpLD, "instOpLD")
 
 	// Exchanges
 	er.addOpId(er.InstOpEX, "instOpEX")
-	er.addOpId(er.InstOpEX1, "instOpEX1")
-	er.addOpId(er.InstOpEXAF, "instOpEXAF")
-	er.addOpId(er.InstOpEXAF1, "instOpEXAF1")
-	er.addOpId(er.InstOpEXX, "instOpEXX")
+	er.addOpId(er.opsMissing.InstOpEX1, "instOpEX1")
+	er.addOpId(er.opsMissing.InstOpEXAF, "instOpEXAF")
+	er.addOpId(er.opsMissing.InstOpEXAF1, "instOpEXAF1")
+	er.addOpId(er.opsStubs.InstOpEXX, "instOpEXX")
 
 	// 8-bit ALU
-	er.addOpId(er.InstOpINC, "instOpINC")
-	er.addOpId(er.InstOpDEC, "instOpDEC")
+	er.addOpId(er.opsMissing.InstOpINC, "instOpINC")
+	er.addOpId(er.opsMissing.InstOpDEC, "instOpDEC")
 
 	// 16-bit arithmetic
-	er.addOpId(er.InstOpADDHL, "instOpADDHL")
+	er.addOpId(er.opsStubs.InstOpADDHL, "instOpADDHL")
 	er.addOpId(er.InstOpADCHL, "instOpADCHL")
 	er.addOpId(er.InstOpSBC16, "instOpSBC16")
 
 	// Shifts/rotates
 
 	// Bit ops
-	er.addOpId(er.InstOpDAA, "instOpDAA")
+	er.addOpId(er.opsShift.InstOpDAA, "instOpDAA")
 
 	// Search
 	er.addOpId(er.InstOpCPI, "instOpCPI")
 	er.addOpId(er.InstOpCPD, "instOpCPD")
 	er.addOpId(er.InstOpCPIR, "instOpCPIR")
-	er.addOpId(er.InstOpCPIR1, "instOpCPIR1")
+	er.addOpId(er.opsMissing.InstOpCPIR1, "instOpCPIR1")
 	er.addOpId(er.InstOpCPDR, "instOpCPDR")
-	er.addOpId(er.InstOpCPDR1, "instOpCPDR1")
+	er.addOpId(er.opsMissing.InstOpCPDR1, "instOpCPDR1")
 	er.addOpId(er.InstOpLDD, "instOpLDD")
 	er.addOpId(er.InstOpLDDR, "instOpLDDR")
-	er.addOpId(er.InstOpLDDR1, "instOpLDDR1")
+	er.addOpId(er.opsMissing.InstOpLDDR1, "instOpLDDR1")
 	er.addOpId(er.InstOpLDI, "instOpLDI")
 	er.addOpId(er.InstOpLDIR, "instOpLDIR")
 
@@ -685,10 +705,10 @@ func NewControlUnit() *ControlUnit {
 	er.addOpId(er.InstOpINIR1, "instOpINIR1")
 	er.addOpId(er.InstOpIND, "instOpIND")
 	er.addOpId(er.InstOpINDR, "instOpINDR")
-	er.addOpId(er.InstOpINDR1, "instOpINDR1")
+	er.addOpId(er.opsMissing.InstOpINDR1, "instOpINDR1")
 	er.addOpId(er.InstOpOUTI, "instOpOUTI")
 	er.addOpId(er.InstOpOTIR, "instOpOTIR")
-	er.addOpId(er.InstOpOTIR1, "instOpOTIR1")
+	er.addOpId(er.opsMissing.InstOpOTIR1, "instOpOTIR1")
 	er.addOpId(er.InstOpOUTD, "instOpOUTD")
 	er.addOpId(er.InstOpOTDR, "instOpOTDR")
 	er.addOpId(er.InstOpOTDR1, "instOpOTDR1")
@@ -1047,6 +1067,22 @@ func (er *ControlUnit) GetInstOpNOP1() func(cpu *Z80) {
 // GetInstOpNOP2 returns the cached operation handler for the second NOP T-state.
 func (er *ControlUnit) GetInstOpNOP2() func(cpu *Z80) {
 	return er.getInstOpNOP2
+}
+
+func (er *ControlUnit) GetInstOpNMI() func(cpu *Z80) {
+	return er.getInstOpNMI
+}
+
+func (er *ControlUnit) GetInstOpIRQ0() func(cpu *Z80) {
+	return er.getInstOpIRQ0
+}
+
+func (er *ControlUnit) GetInstOpIRQ1() func(cpu *Z80) {
+	return er.getInstOpIRQ1
+}
+
+func (er *ControlUnit) GetInstOpIRQ2() func(cpu *Z80) {
+	return er.getInstOpIRQ2
 }
 
 // GetInstOpJR returns the instruction operation handler for JR.
@@ -1607,49 +1643,55 @@ func (er *ControlUnit) GetInstOpOTDR() func(cpu *Z80) {
 // buildAccessor initializes cached instruction and timing accessor closures to avoid getter allocations.
 func (er *ControlUnit) buildAccessor() {
 	// Build every accessor closure once, here, so getters never allocate.
-	er.getInstOpINI = func(cpu *Z80) { er.InstOpINI(cpu) }
-	er.getInstOpHalt = func(cpu *Z80) { er.InstOpHalt(cpu) }
-	er.getInstOpNOP = func(cpu *Z80) { er.InstOpNOP(cpu) }
-	er.getInstOpNOP1 = func(cpu *Z80) { er.InstOpNOP1(cpu) }
-	er.getInstOpNOP2 = func(cpu *Z80) { er.InstOpNOP2(cpu) }
-	er.getInstOpJR = func(cpu *Z80) { er.InstOpJR(cpu) }
-	er.getInstOpJRcc = func(cpu *Z80) { er.InstOpJRcc(cpu) }
-	er.getInstOpJP = func(cpu *Z80) { er.InstOpJP(cpu) }
-	er.getInstOpJPcc = func(cpu *Z80) { er.InstOpJPcc(cpu) }
-	er.getInstOpCALL = func(cpu *Z80) { er.InstOpCALL(cpu) }
-	er.getInstOpCALLcc = func(cpu *Z80) { er.InstOpCALLcc(cpu) }
-	er.getInstOpRET = func(cpu *Z80) { er.InstOpRET(cpu) }
-	er.getInstOpRETN = func(cpu *Z80) { er.InstOpRETN(cpu) }
-	er.getInstOpRETcc = func(cpu *Z80) { er.InstOpRETcc(cpu) }
-	er.getInstOpRETI = func(cpu *Z80) { er.InstOpRETI(cpu) }
-	er.getInstOpRST = func(cpu *Z80) { er.InstOpRST(cpu) }
-	er.getInstOpPUSH = func(cpu *Z80) { er.InstOpPUSH(cpu) }
-	er.getInstOpPOP = func(cpu *Z80) { er.InstOpPOP(cpu) }
-	er.getInstOpLDSPHL = func(cpu *Z80) { er.InstOpLDSPHL(cpu) }
-	er.getInstOpLDSPnn = func(cpu *Z80) { er.InstOpLDSPnn(cpu) }
+	er.getInstOpINI = er.InstOpINI
+	er.getInstOpHalt = er.InstOpHalt
+	er.getInstOpNOP = er.InstOpNOP
+	er.getInstOpNOP1 = er.InstOpNOP1
+	er.getInstOpNOP2 = er.InstOpNOP2
+
+	er.getInstOpNMI = er.opsInterrupts.InstOpNMI
+	er.getInstOpIRQ0 = er.opsInterrupts.InstOpIRQ0
+	er.getInstOpIRQ1 = er.opsInterrupts.InstOpIRQ1
+	er.getInstOpIRQ2 = er.opsInterrupts.InstOpIRQ2
+	er.getInstOpJR = er.opsJump.InstOpJR
+	er.getInstOpJRcc = er.opsJump.InstOpJRcc
+	er.getInstOpJP = er.opsJump.InstOpJP
+	er.getInstOpJPcc = er.opsJump.InstOpJPcc
+	er.getInstOpCALL = er.opsJump.InstOpCALL
+	er.getInstOpCALLcc = er.opsJump.InstOpCALLcc
+	er.getInstOpRET = er.opsJump.InstOpRET
+	er.getInstOpRETN = er.opsJump.InstOpRETN
+	er.getInstOpRETcc = er.opsJump.InstOpRETcc
+	er.getInstOpRETI = er.opsJump.InstOpRETI
+	er.getInstOpRST = er.opsJump.InstOpRST
+	er.getInstOpPUSH = er.opsMissing.InstOpPUSH
+	er.getInstOpPOP = er.opsMissing.InstOpPOP
+	er.getInstOpLDSPHL = er.opsLoad.InstOpLDSPHL
+	er.getInstOpLDSPnn = er.opsLoad.InstOpLDSPnn
+
 	er.getInstOpLDAI = func(cpu *Z80) { er.InstOpLDAI(cpu) }
-	er.getInstOpEXAF = func(cpu *Z80) { er.InstOpEXAF(cpu) }
-	er.getInstOpEXX = func(cpu *Z80) { er.InstOpEXX(cpu) }
-	er.getInstOpINC8Reg = func(cpu *Z80) { er.InstOpINC8Reg(cpu) }
-	er.getInstOpINC8HL = func(cpu *Z80) { er.InstOpINC8HL(cpu) }
-	er.getInstOpDEC8Reg = func(cpu *Z80) { er.InstOpDEC8Reg(cpu) }
-	er.getInstOpDEC8HL = func(cpu *Z80) { er.InstOpDEC8HL(cpu) }
-	er.getInstOpLD8ImmA = func(cpu *Z80) { er.InstOpLD8ImmA(cpu) }
-	er.getInstOpLD8ImmReg = func(cpu *Z80) { er.InstOpLD8ImmReg(cpu) }
-	er.getInstOpLD8RegReg = func(cpu *Z80) { er.InstOpLD8RegReg(cpu) }
-	er.getInstOpLD8ImmHL = func(cpu *Z80) { er.InstOpLD8ImmHL(cpu) }
-	er.getInstOpLD8HL = func(cpu *Z80) { er.InstOpLD8HL(cpu) }
-	er.getInstOpLD8RegHL = func(cpu *Z80) { er.InstOpLD8RegHL(cpu) }
-	er.getInstOpLDAHL = func(cpu *Z80) { er.InstOpLDAHL(cpu) }
-	er.getInstOpLDHLA = func(cpu *Z80) { er.InstOpLDHLA(cpu) }
+	er.getInstOpEXAF = func(cpu *Z80) { er.opsMissing.InstOpEXAF(cpu) }
+	er.getInstOpEXX = er.opsStubs.InstOpEXX
+	er.getInstOpINC8Reg = er.opsSplit.InstOpINC8Reg
+	er.getInstOpINC8HL = er.opsSplit.InstOpINC8HL
+	er.getInstOpDEC8Reg = er.opsSplit.InstOpDEC8Reg
+	er.getInstOpDEC8HL = er.opsSplit.InstOpDEC8HL
+	er.getInstOpLD8ImmA = er.opsSplit.InstOpLD8ImmA
+	er.getInstOpLD8ImmReg = er.opsSplit.InstOpLD8ImmReg
+	er.getInstOpLD8RegReg = er.opsSplit.InstOpLD8RegReg
+	er.getInstOpLD8ImmHL = er.opsSplit.InstOpLD8ImmHL
+	er.getInstOpLD8HL = er.opsSplit.InstOpLD8HL
+	er.getInstOpLD8RegHL = er.opsSplit.InstOpLD8RegHL
+	er.getInstOpLDAHL = er.opsSplit.InstOpLDAHL
+	er.getInstOpLDHLA = er.opsSplit.InstOpLDHLA
 	er.getInstOpLDAIX = func(cpu *Z80) { er.InstOpLDAIX(cpu) }
 	er.getInstOpLDHLAIX = func(cpu *Z80) { er.InstOpLDHLAIX(cpu) }
-	er.getInstOpLDnnHL = func(cpu *Z80) { er.InstOpLDnnHL(cpu) }
-	er.getInstOpLDHLnn = func(cpu *Z80) { er.InstOpLDHLnn(cpu) }
-	er.getInstOpLDnnA2 = func(cpu *Z80) { er.InstOpLDnnA2(cpu) }
-	er.getInstOpLDAIX2 = func(cpu *Z80) { er.InstOpLDAIX2(cpu) }
-	er.getInstOpLDAHLD = func(cpu *Z80) { er.InstOpLDnnA(cpu) }
-	er.getInstOpADDHL = func(cpu *Z80) { er.InstOpADDHL(cpu) }
+	er.getInstOpLDnnHL = er.opsSplit.InstOpLDnnHL
+	er.getInstOpLDHLnn = er.opsSplit.InstOpLDHLnn
+	er.getInstOpLDnnA2 = er.opsSplit.InstOpLDnnA2
+	er.getInstOpLDAIX2 = er.opsSplit.InstOpLDAIX2
+	er.getInstOpLDAHLD = er.opsSplit.InstOpLDnnA
+	er.getInstOpADDHL = er.opsStubs.InstOpADDHL
 	er.getInstOpNEG = func(cpu *Z80) { er.InstOpNEG(cpu) }
 	er.getInstOpRRD = func(cpu *Z80) { er.InstOpRRD(cpu) }
 	er.getInstOpRLDE = func(cpu *Z80) { er.InstOpRLDE(cpu) }
@@ -1658,27 +1700,27 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpLDIAR = func(cpu *Z80) { er.InstOpLDIAR(cpu) }
 	er.getInstOpIN = func(cpu *Z80) { er.InstOpIN(cpu) }
 	er.getInstOpOUT = func(cpu *Z80) { er.InstOpOUT(cpu) }
-	er.getInstOpOUTn = func(cpu *Z80) { er.InstOpOUTn(cpu) }
-	er.getInstOpINn = func(cpu *Z80) { er.InstOpINn(cpu) }
+	er.getInstOpOUTn = er.opsStubs.InstOpOUTn
+	er.getInstOpINn = er.opsStubs.InstOpINn
 	er.getInstOpIM0 = func(cpu *Z80) { er.InstOpIM0(cpu) }
 	er.getInstOpIM1 = func(cpu *Z80) { er.InstOpIM1(cpu) }
-	er.getInstOpIM2 = func(cpu *Z80) { er.InstOpIM2(cpu) }
-	er.getInstOpDJNZ = func(cpu *Z80) { er.InstOpDJNZ(cpu) }
+	er.getInstOpIM2 = er.InstOpIM2
+	er.getInstOpDJNZ = er.opsMissing.InstOpDJNZ
 	er.getInstOpCBPrefix = func(cpu *Z80) { er.InstOpCBPrefix(cpu) }
 	er.getInstOpEDPrefix = func(cpu *Z80) { er.InstOpEDPrefix(cpu) }
 	er.getInstOpIXPrefix = func(cpu *Z80) { er.InstOpIXPrefix(cpu) }
 	er.getInstOpFDPrefix = func(cpu *Z80) { er.InstOpFDPrefix(cpu) }
 	er.getInstOpDI = func(cpu *Z80) { er.InstOpDI(cpu) }
-	er.getInstOpEI = func(cpu *Z80) { er.InstOpEI(cpu) }
-	er.getInstOpDAA = func(cpu *Z80) { er.InstOpDAA(cpu) }
+	er.getInstOpEI = er.opsStubs.InstOpEI
+	er.getInstOpDAA = er.opsShift.InstOpDAA
 	er.getInstOpDEC16 = func(cpu *Z80) { er.InstOpDEC16(cpu) }
-	er.getInstOpEXDEHL = func(cpu *Z80) { er.InstOpEXDEHL(cpu) }
+	er.getInstOpEXDEHL = er.opsStubs.InstOpEXDEHL
 	er.getInstOpEXSPHL = func(cpu *Z80) { er.InstOpEXSPHL(cpu) }
 	er.getInstOpINC16 = func(cpu *Z80) { er.InstOpINC16(cpu) }
-	er.getInstOpJPHL = func(cpu *Z80) { er.InstOpJPHL(cpu) }
-	er.getInstOpSCF = func(cpu *Z80) { er.InstOpSCF(cpu) }
-	er.getInstOpCPL = func(cpu *Z80) { er.InstOpCPL(cpu) }
-	er.getInstOpCCF = func(cpu *Z80) { er.InstOpCCF(cpu) }
+	er.getInstOpJPHL = er.opsJump.InstOpJPHL
+	er.getInstOpSCF = er.opsShift.InstOpSCF
+	er.getInstOpCPL = er.opsShift.InstOpCPL
+	er.getInstOpCCF = er.opsShift.InstOpCCF
 	er.getInstOpAddA = func(cpu *Z80) { er.InstOpAddA(cpu) }
 	er.getInstOpAdcA = func(cpu *Z80) { er.InstOpAdcA(cpu) }
 	er.getInstOpSubA = func(cpu *Z80) { er.InstOpSubA(cpu) }
@@ -1702,9 +1744,9 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpIndexWait1 = func(cpu *Z80) { er.InstOpIndexWait1(cpu) }
 	er.getInstOpIndexWait2 = func(cpu *Z80) { er.InstOpIndexWait2(cpu) }
 	er.getInstOpIndexWait3 = func(cpu *Z80) { er.InstOpIndexWait3(cpu) }
-	er.getInstOpLDHLbc = func(cpu *Z80) { er.InstOpLDHLbc(cpu) }
+	er.getInstOpLDHLbc = er.opsSplit.InstOpLDHLbc
 	er.getInstOpLDHLde = func(cpu *Z80) { er.InstOpLDHLde(cpu) }
-	er.getInstOpLDHLhl = func(cpu *Z80) { er.InstOpLDHLhl(cpu) }
+	er.getInstOpLDHLhl = er.opsSplit.InstOpLDHLhl
 	er.getInstOpADCHL = func(cpu *Z80) { er.InstOpADCHL(cpu) }
 	er.getInstOpSBC16 = func(cpu *Z80) { er.InstOpSBC16(cpu) }
 	er.getInstOpLDI = func(cpu *Z80) { er.InstOpLDI(cpu) }

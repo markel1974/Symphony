@@ -6,8 +6,18 @@
 
 package z80
 
+type OpsShift struct {
+	cu *ControlUnit
+}
+
+func NewOpsShift(cu *ControlUnit) *OpsShift {
+	return &OpsShift{
+		cu: cu,
+	}
+}
+
 // InstOpDAA implements the DAA (decimal adjust accumulator) instruction (4 T-states).
-func (er *ControlUnit) InstOpDAA(cpu *Z80) {
+func (er *OpsShift) InstOpDAA(cpu *Z80) {
 	a := cpu.a
 	orig := a // Keep original for flag computation
 	carry := cpu.GetFlag(FLAG_C)
@@ -52,11 +62,11 @@ func (er *ControlUnit) InstOpDAA(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_P, parityEven[a])
 	cpu.setXY(a)
 
-	cpu.next = er.GetT2Chain0() // 4 total
+	cpu.next = er.cu.GetT2Chain0() // 4 total
 }
 
 // InstOpCPL implements the CPL (complement accumulator) instruction (4 T-states).
-func (er *ControlUnit) InstOpCPL(cpu *Z80) {
+func (er *OpsShift) InstOpCPL(cpu *Z80) {
 	// Complement A
 	cpu.a = ^cpu.a
 
@@ -65,11 +75,11 @@ func (er *ControlUnit) InstOpCPL(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_H, true)
 	cpu.setXY(cpu.a)
 
-	cpu.next = er.GetT2Chain0() // 4 total
+	cpu.next = er.cu.GetT2Chain0() // 4 total
 }
 
 // InstOpSCF implements the SCF (set carry flag) instruction (4 T-states).
-func (er *ControlUnit) InstOpSCF(cpu *Z80) {
+func (er *OpsShift) InstOpSCF(cpu *Z80) {
 	// Update X/Y bits: xy = (A | (F ^ Q)) & 0x28
 	// Note: with DD/FD prefix, cpu.q is cleared to 0 by the prefix handler,
 	// so this reduces to (A | F) & 0x28 automatically.
@@ -83,11 +93,11 @@ func (er *ControlUnit) InstOpSCF(cpu *Z80) {
 	cpu.f = (cpu.f & ^uint8(0x28)) | xy
 	cpu.fModified = true
 
-	cpu.next = er.GetT2Chain0() // 4 total
+	cpu.next = er.cu.GetT2Chain0() // 4 total
 }
 
 // InstOpCCF implements the CCF (complement carry flag) instruction (4 T-states).
-func (er *ControlUnit) InstOpCCF(cpu *Z80) {
+func (er *OpsShift) InstOpCCF(cpu *Z80) {
 	oldCarry := cpu.GetFlag(FLAG_C)
 
 	// Update X/Y bits:
@@ -108,5 +118,5 @@ func (er *ControlUnit) InstOpCCF(cpu *Z80) {
 	cpu.f = (cpu.f & ^uint8(0x28)) | xy
 	cpu.fModified = true
 
-	cpu.next = er.GetT2Chain0() // 4 total
+	cpu.next = er.cu.GetT2Chain0() // 4 total
 }

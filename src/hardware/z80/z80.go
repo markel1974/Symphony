@@ -540,7 +540,7 @@ func (cpu *Z80) EmulateIRQ() bool {
 //go:nosplit
 func (cpu *Z80) NMI() {
 	// Install the NMI acknowledge micro-op chain and run it immediately.
-	cpu.next = cpu.cu.InstOpNMI
+	cpu.next = cpu.cu.GetInstOpNMI()
 	cpu.next(cpu)
 }
 
@@ -1768,4 +1768,41 @@ func (cpu *Z80) execADC16(v uint16, subtract bool) {
 	cpu.SetFlagValue(FLAG_Y, cpu.hl&0x2000 != 0)
 	cpu.SetFlagValue(FLAG_Z, cpu.hl == 0)
 	cpu.SetFlagValue(FLAG_S, cpu.hl&0x8000 != 0)
+}
+
+// getReg8Idx reads an 8-bit register (0=B,1=C,2=D,3=E,4=H,5=L,7=A),
+// honoring the DD/FD index prefix for the H/L codes (4/5): with a prefix
+// active these refer to IXH/IXL (DD) or IYH/IYL (FD) instead of H/L.
+// Only for instructions that do NOT use (HL)/(IX+d)/(IY+d) memory forms.
+func (cpu *Z80) getReg8Idx(reg uint8) uint8 {
+	if cpu.indexPrefix != 0 && (reg == 4 || reg == 5) {
+		idx := cpu.indexReg()
+		if reg == 4 {
+			return uint8(idx >> 8)
+		}
+		return uint8(idx)
+	}
+	return cpu.getCBReg(int(reg))
+}
+
+// setReg8Idx writes an 8-bit register, honoring the DD/FD index prefix
+// for the H/L codes (4/5) the same way as getReg8Idx.
+func (cpu *Z80) setReg8Idx(reg uint8, val uint8) {
+	if cpu.indexPrefix != 0 && (reg == 4 || reg == 5) {
+		if cpu.indexPrefix == 0xDD {
+			if reg == 4 {
+				cpu.ix = (cpu.ix & 0x00ff) | uint16(val)<<8
+			} else {
+				cpu.ix = (cpu.ix & 0xff00) | uint16(val)
+			}
+		} else {
+			if reg == 4 {
+				cpu.iy = (cpu.iy & 0x00ff) | uint16(val)<<8
+			} else {
+				cpu.iy = (cpu.iy & 0xff00) | uint16(val)
+			}
+		}
+		return
+	}
+	cpu.storeCBReg(reg, val)
 }

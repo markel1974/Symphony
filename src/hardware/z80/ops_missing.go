@@ -6,8 +6,18 @@ package z80
 
 // ---- INC / DEC (r) ----
 
+type OpsMissing struct {
+	cu *ControlUnit
+}
+
+func NewOpsMissing(cu *ControlUnit) *OpsMissing {
+	return &OpsMissing{
+		cu: cu,
+	}
+}
+
 // InstOpINC performs the register increment: INC r (4 reg-reg, 11 with (HL)).
-func (er *ControlUnit) InstOpINC(cpu *Z80) {
+func (er *OpsMissing) InstOpINC(cpu *Z80) {
 	r := cpu.opReg
 	// opReg encoding: 0=B, 1=C, 2=D, 3=E, 4=H, 5=L, 6=(HL), 7=A
 	var val uint8
@@ -30,14 +40,14 @@ func (er *ControlUnit) InstOpINC(cpu *Z80) {
 	}
 
 	if r == 6 {
-		cpu.next = er.GetT9Chain0() // 11 total
+		cpu.next = er.cu.GetT9Chain0() // 11 total
 	} else {
-		cpu.next = er.GetT2Chain0() // 4 total
+		cpu.next = er.cu.GetT2Chain0() // 4 total
 	}
 }
 
 // InstOpDEC performs the register decrement: DEC r (4 reg-reg, 11 with (HL)).
-func (er *ControlUnit) InstOpDEC(cpu *Z80) {
+func (er *OpsMissing) InstOpDEC(cpu *Z80) {
 	r := cpu.opReg
 	// opReg encoding: 0=B, 1=C, 2=D, 3=E, 4=H, 5=L, 6=(HL), 7=A
 	var val uint8
@@ -60,9 +70,9 @@ func (er *ControlUnit) InstOpDEC(cpu *Z80) {
 	}
 
 	if r == 6 {
-		cpu.next = er.GetT9Chain0() // 11 total
+		cpu.next = er.cu.GetT9Chain0() // 11 total
 	} else {
-		cpu.next = er.GetT2Chain0() // 4 total
+		cpu.next = er.cu.GetT2Chain0() // 4 total
 	}
 }
 
@@ -71,7 +81,7 @@ func (er *ControlUnit) InstOpDEC(cpu *Z80) {
 // ---- PUSH / POP ----
 
 // InstOpPUSH pushes a 16-bit register onto the stack (11 T-states).
-func (er *ControlUnit) InstOpPUSH(cpu *Z80) {
+func (er *OpsMissing) InstOpPUSH(cpu *Z80) {
 	// The register pair is encoded in bits 4-5 of the opcode:
 	// 0xCx=BC, 0xDx=DE, 0Ex=HL, 0xFx=AF (opReg holds the full opcode).
 	// Under a DD/FD prefix the HL pair becomes IX/IY (DD E5 / FD E5).
@@ -91,11 +101,11 @@ func (er *ControlUnit) InstOpPUSH(cpu *Z80) {
 		val = uint16(cpu.GetA())<<8 | uint16(cpu.GetF())
 	}
 	cpu.pushWord(val)
-	cpu.next = er.GetT9Chain0() // 11 total
+	cpu.next = er.cu.GetT9Chain0() // 11 total
 }
 
 // InstOpPOP pops a 16-bit register from the stack (10 T-states).
-func (er *ControlUnit) InstOpPOP(cpu *Z80) {
+func (er *OpsMissing) InstOpPOP(cpu *Z80) {
 	// The register pair is encoded in bits 4-5 of the opcode (see InstOpPUSH).
 	// Under a DD/FD prefix the HL pair becomes IX/IY (DD E1 / FD E1).
 	val := cpu.popWord()
@@ -116,7 +126,7 @@ func (er *ControlUnit) InstOpPOP(cpu *Z80) {
 		cpu.SetA(uint8(val >> 8))
 		cpu.SetF(uint8(val))
 	}
-	cpu.next = er.GetT8Chain0() // 10 total
+	cpu.next = er.cu.GetT8Chain0() // 10 total
 }
 
 // ---- EX family ----
@@ -128,24 +138,24 @@ func (er *ControlUnit) InstOpEX(cpu *Z80) {
 }
 
 // InstOpEX1 exchanges the CPU registers with the alternate set: EXX (4 T-states).
-func (er *ControlUnit) InstOpEX1(cpu *Z80) {
+func (er *OpsMissing) InstOpEX1(cpu *Z80) {
 	cpu.a, cpu.aP = cpu.aP, cpu.a
 	cpu.f, cpu.fP = cpu.fP, cpu.f
 	cpu.bc, cpu.bcP = cpu.bcP, cpu.bc
 	cpu.de, cpu.deP = cpu.deP, cpu.de
 	cpu.hl, cpu.hlP = cpu.hlP, cpu.hl
-	cpu.next = er.GetT2Chain0() // 4 total
+	cpu.next = er.cu.GetT2Chain0() // 4 total
 }
 
 // InstOpEXAF exchanges AF with the alternate AF (4 T-states).
-func (er *ControlUnit) InstOpEXAF(cpu *Z80) {
+func (er *OpsMissing) InstOpEXAF(cpu *Z80) {
 	cpu.a, cpu.aP = cpu.aP, cpu.a
 	cpu.f, cpu.fP = cpu.fP, cpu.f
-	cpu.next = er.GetT2Chain0() // 4 total
+	cpu.next = er.cu.GetT2Chain0() // 4 total
 }
 
 // InstOpEXAF1 is an alias of EXAF.
-func (er *ControlUnit) InstOpEXAF1(cpu *Z80) {
+func (er *OpsMissing) InstOpEXAF1(cpu *Z80) {
 	er.InstOpEXAF(cpu)
 }
 
@@ -156,21 +166,21 @@ func (er *ControlUnit) InstOpEXAF1(cpu *Z80) {
 // ---- ED block ops (single-op entries) ----
 
 // InstOpLDDR1 performs one iteration of LDDR.
-func (er *ControlUnit) InstOpLDDR1(cpu *Z80) {
+func (er *OpsMissing) InstOpLDDR1(cpu *Z80) {
 	cpu.execBlockTransfer(false, true)
-	er.ReturnToDispatcher(cpu)
+	er.cu.ReturnToDispatcher(cpu)
 }
 
 // InstOpCPIR1 performs one iteration of CPIR.
-func (er *ControlUnit) InstOpCPIR1(cpu *Z80) {
+func (er *OpsMissing) InstOpCPIR1(cpu *Z80) {
 	cpu.execBlockCompare(true, false)
-	er.ReturnToDispatcher(cpu)
+	er.cu.ReturnToDispatcher(cpu)
 }
 
 // InstOpCPDR1 performs one iteration of CPDR.
-func (er *ControlUnit) InstOpCPDR1(cpu *Z80) {
+func (er *OpsMissing) InstOpCPDR1(cpu *Z80) {
 	cpu.execBlockCompare(false, true)
-	er.ReturnToDispatcher(cpu)
+	er.cu.ReturnToDispatcher(cpu)
 }
 
 // InstOpINIR1 performs one iteration of INIR.
@@ -180,15 +190,15 @@ func (er *ControlUnit) InstOpINIR1(cpu *Z80) {
 }
 
 // InstOpINDR1 performs one iteration of INDR.
-func (er *ControlUnit) InstOpINDR1(cpu *Z80) {
+func (er *OpsMissing) InstOpINDR1(cpu *Z80) {
 	cpu.execBlockIn(false, true)
-	er.ReturnToDispatcher(cpu)
+	er.cu.ReturnToDispatcher(cpu)
 }
 
 // InstOpOTIR1 performs one iteration of OTIR.
-func (er *ControlUnit) InstOpOTIR1(cpu *Z80) {
+func (er *OpsMissing) InstOpOTIR1(cpu *Z80) {
 	cpu.execBlockOut(true, false)
-	er.ReturnToDispatcher(cpu)
+	er.cu.ReturnToDispatcher(cpu)
 }
 
 // InstOpOTDR1 performs one iteration of OTDR.
@@ -206,7 +216,7 @@ func (er *ControlUnit) InstOpOTDR1(cpu *Z80) {
 // ---- Misc ----
 
 // InstOpDJNZ decrements B and jumps if non-zero: DJNZ e (13 taken, 8 not taken).
-func (er *ControlUnit) InstOpDJNZ(cpu *Z80) {
+func (er *OpsMissing) InstOpDJNZ(cpu *Z80) {
 	// DJNZ uses the displacement byte as operand. Use fetchByte, not dispByte:
 	// DJNZ never honors DD/FD prefixes, so it must not form an IX+d/IY+d
 	// effective address (and must not dirty WZ).
@@ -215,8 +225,8 @@ func (er *ControlUnit) InstOpDJNZ(cpu *Z80) {
 	if taken {
 		// MEMPTR rule: WZ = jump destination when the jump is taken.
 		cpu.wz = cpu.pc
-		cpu.next = er.GetT11Chain0() // 13 total
+		cpu.next = er.cu.GetT11Chain0() // 13 total
 	} else {
-		cpu.next = er.GetT6Chain0() // 8 total
+		cpu.next = er.cu.GetT6Chain0() // 8 total
 	}
 }

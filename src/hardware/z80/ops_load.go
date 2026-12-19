@@ -1,6 +1,16 @@
 package z80
 
-// load.go — ControlUnit micro-op implementations for load instructions.
+// ops_load.go — ControlUnit micro-op implementations for load instructions.
+
+type OpsLoad struct {
+	cu *ControlUnit
+}
+
+func NewOpsLoad(cu *ControlUnit) *OpsLoad {
+	return &OpsLoad{
+		cu: cu,
+	}
+}
 
 // ---------------------------------------------------------------------------
 // 8-bit loads
@@ -11,31 +21,31 @@ package z80
 // (HL) forms: 7 T-states total: INI(1) + work(1) + 5 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLD(cpu *Z80) {
+func (er *OpsLoad) InstOpLD(cpu *Z80) {
 	dst := (cpu.opReg >> 3) & 7
 	src := cpu.opReg & 7
 	val := cpu.GetByteReg(src)
 	if dst == 6 {
 		// LD (HL),r — store via HL
 		cpu.storeByteHL(val)
-		cpu.next = er.GetT5Chain0()
+		cpu.next = er.cu.GetT5Chain0()
 		return
 	} else if src == 6 {
 		// LD r,(HL) — load via HL
 		val = cpu.fetchByteHL()
 		cpu.SetByteReg(dst, val)
-		cpu.next = er.GetT5Chain0()
+		cpu.next = er.cu.GetT5Chain0()
 		return
 	}
 	cpu.SetByteReg(dst, val)
-	cpu.next = er.GetT2Chain0()
+	cpu.next = er.cu.GetT2Chain0()
 }
 
 // InstOpLDA is the micro-op for LD A,(BC) / LD A,(DE) / LD (BC),A / LD (DE),A.
 // 7 T-states total: INI(1) + work(1) + 5 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDA(cpu *Z80) {
+func (er *OpsLoad) InstOpLDA(cpu *Z80) {
 	switch cpu.opReg & 0x3F {
 	case 0x0A: // LD A,(BC)
 		cpu.a = cpu.bus.Read(cpu.bc)
@@ -46,27 +56,27 @@ func (er *ControlUnit) InstOpLDA(cpu *Z80) {
 	case 0x12: // LD (DE),A
 		cpu.bus.Write(cpu.de, cpu.a)
 	}
-	cpu.next = er.GetT5Chain0()
+	cpu.next = er.cu.GetT5Chain0()
 }
 
 // InstOpLDBCHL is the micro-op for LD BC,(nn) / LD DE,(nn) / LD HL,(nn).
 // 11 T-states total: INI(1) + work(1) + 9 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDBCHL(cpu *Z80) {
+func (er *OpsLoad) InstOpLDBCHL(cpu *Z80) {
 	lo := cpu.fetchByte()
 	hi := cpu.fetchByte()
 	cpu.SetWordReg((cpu.opReg>>4)&3, uint16(hi)<<8|uint16(lo))
-	cpu.next = er.GetT9Chain0()
+	cpu.next = er.cu.GetT9Chain0()
 }
 
 // InstOpLDSPL is the micro-op for LD SP,HL.
 // 6 T-states total: INI(1) + work(1) + 4 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDSPL(cpu *Z80) {
+func (er *OpsLoad) InstOpLDSPL(cpu *Z80) {
 	cpu.sp = cpu.hl
-	cpu.next = er.GetT4Chain0()
+	cpu.next = er.cu.GetT4Chain0()
 }
 
 // InstOpLDPCHL is the micro-op for LD (nn),HL / LD HL,(nn).
@@ -74,7 +84,7 @@ func (er *ControlUnit) InstOpLDSPL(cpu *Z80) {
 // LD (nn),HL: 13 T-states total: INI(1) + work(1) + 11 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDPCHL(cpu *Z80) {
+func (er *OpsLoad) InstOpLDPCHL(cpu *Z80) {
 	lo := cpu.fetchByte()
 	hi := cpu.fetchByte()
 	addr := uint16(lo) | uint16(hi)<<8
@@ -83,12 +93,12 @@ func (er *ControlUnit) InstOpLDPCHL(cpu *Z80) {
 		l := cpu.bus.Read(addr)
 		h := cpu.bus.Read(addr + 1)
 		cpu.hl = uint16(l) | uint16(h)<<8
-		cpu.next = er.GetT13Chain0()
+		cpu.next = er.cu.GetT13Chain0()
 	} else {
 		// LD (nn),HL
 		cpu.bus.Write(addr, uint8(cpu.hl))
 		cpu.bus.Write(addr+1, uint8(cpu.hl>>8))
-		cpu.next = er.GetT11Chain0()
+		cpu.next = er.cu.GetT11Chain0()
 	}
 }
 
@@ -96,7 +106,7 @@ func (er *ControlUnit) InstOpLDPCHL(cpu *Z80) {
 // 6 T-states total: INI(1) + work(1) + 4 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDSPHL(cpu *Z80) {
+func (er *OpsLoad) InstOpLDSPHL(cpu *Z80) {
 	switch cpu.indexPrefix {
 	case 0xDD:
 		cpu.sp = cpu.ix
@@ -105,39 +115,39 @@ func (er *ControlUnit) InstOpLDSPHL(cpu *Z80) {
 	default:
 		cpu.sp = cpu.hl
 	}
-	cpu.next = er.GetT4Chain0()
+	cpu.next = er.cu.GetT4Chain0()
 }
 
 // InstOpLDSPnn is the micro-op for LD SP,nn (opcode 0x31).
 // 10 T-states total: INI(1) + work(1) + 8 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDSPnn(cpu *Z80) {
+func (er *OpsLoad) InstOpLDSPnn(cpu *Z80) {
 	lo := cpu.fetchByte()
 	hi := cpu.fetchByte()
 	cpu.sp = uint16(lo) | uint16(hi)<<8
-	cpu.next = er.GetT8Chain0()
+	cpu.next = er.cu.GetT8Chain0()
 }
 
 // InstOpLDAI1 is the micro-op for LD A,I / LD A,R.
 // 9 T-states total: INI(1) + work(1) + 7 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDAI1(cpu *Z80) {
+func (er *OpsLoad) InstOpLDAI1(cpu *Z80) {
 	if cpu.opReg&0x10 != 0 {
 		cpu.a = cpu.i
 	} else {
 		cpu.a = cpu.r
 	}
 	cpu.logicFlags(cpu.a)
-	cpu.next = er.GetT7Chain0()
+	cpu.next = er.cu.GetT7Chain0()
 }
 
 // InstOpLDAI2 is the micro-op for LD (BC),HL / LD (DE),HL.
 // 10 T-states total: INI(1) + work(1) + 8 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDAI2(cpu *Z80) {
+func (er *OpsLoad) InstOpLDAI2(cpu *Z80) {
 	if cpu.opReg&0x10 != 0 {
 		cpu.bus.Write(cpu.de, uint8(cpu.hl))
 		cpu.bus.Write(cpu.de+1, uint8(cpu.hl>>8))
@@ -145,14 +155,14 @@ func (er *ControlUnit) InstOpLDAI2(cpu *Z80) {
 		cpu.bus.Write(cpu.bc, uint8(cpu.hl))
 		cpu.bus.Write(cpu.bc+1, uint8(cpu.hl>>8))
 	}
-	cpu.next = er.GetT8Chain0()
+	cpu.next = er.cu.GetT8Chain0()
 }
 
 // InstOpLDAI3 is the micro-op for LD HL,(BC) / LD HL,(DE).
 // 10 T-states total: INI(1) + work(1) + 8 padding.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDAI3(cpu *Z80) {
+func (er *OpsLoad) InstOpLDAI3(cpu *Z80) {
 	if cpu.opReg&0x10 != 0 {
 		l := cpu.bus.Read(cpu.de)
 		h := cpu.bus.Read(cpu.de + 1)
@@ -162,5 +172,5 @@ func (er *ControlUnit) InstOpLDAI3(cpu *Z80) {
 		h := cpu.bus.Read(cpu.bc + 1)
 		cpu.hl = uint16(l) | uint16(h)<<8
 	}
-	cpu.next = er.GetT8Chain0()
+	cpu.next = er.cu.GetT8Chain0()
 }
