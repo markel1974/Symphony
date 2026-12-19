@@ -1,466 +1,465 @@
 package z80
 
 func (er *ControlUnit) GetInstOpINI() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpINI(cpu) }
+	return er.getInstOpINI
 }
 
 func (er *ControlUnit) GetInstOpHalt() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpHalt(cpu) }
+	return er.getInstOpHalt
 }
 
 func (er *ControlUnit) GetInstOpNOP() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpNOP(cpu) }
+	return er.getInstOpNOP
 }
 
 func (er *ControlUnit) GetInstOpNOP1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpNOP1(cpu) }
+	return er.getInstOpNOP1
 }
 
 func (er *ControlUnit) GetInstOpNOP2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpNOP2(cpu) }
+	return er.getInstOpNOP2
 }
 
 func (er *ControlUnit) GetInstOpJR() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpJR(cpu) }
+	return er.getInstOpJR
 }
 
 func (er *ControlUnit) GetInstOpJRcc() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpJRcc(cpu) }
+	return er.getInstOpJRcc
 }
 
 func (er *ControlUnit) GetInstOpJP() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpJP(cpu) }
+	return er.getInstOpJP
 }
 
 func (er *ControlUnit) GetInstOpJPcc() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpJPcc(cpu) }
+	return er.getInstOpJPcc
 }
 
 func (er *ControlUnit) GetInstOpCALL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpCALL(cpu) }
+	return er.getInstOpCALL
 }
 
 func (er *ControlUnit) GetInstOpCALLcc() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpCALLcc(cpu) }
+	return er.getInstOpCALLcc
 }
 
 func (er *ControlUnit) GetInstOpRET() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpRET(cpu) }
+	return er.getInstOpRET
 }
 
 func (er *ControlUnit) GetInstOpRETN() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpRETN(cpu) }
+	return er.getInstOpRETN
 }
 
 func (er *ControlUnit) GetInstOpRETcc() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpRETcc(cpu) }
+	return er.getInstOpRETcc
 }
 
 func (er *ControlUnit) GetInstOpRETI() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpRETI(cpu) }
+	return er.getInstOpRETI
 }
 
 func (er *ControlUnit) GetInstOpRST() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpRST(cpu) }
+	return er.getInstOpRST
 }
 
 func (er *ControlUnit) GetInstOpPUSH() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpPUSH(cpu) }
+	return er.getInstOpPUSH
 }
 
 func (er *ControlUnit) GetInstOpPOP() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpPOP(cpu) }
+	return er.getInstOpPOP
 }
 
 func (er *ControlUnit) GetInstOpLDSPHL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDSPHL(cpu) }
+	return er.getInstOpLDSPHL
 }
 
 func (er *ControlUnit) GetInstOpLDSPnn() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDSPnn(cpu) }
+	return er.getInstOpLDSPnn
 }
 
 func (er *ControlUnit) GetInstOpLDAI() func(cpu *Z80) {
-	return er.InstOpLDAI
+	return er.getInstOpLDAI
 }
 
 func (er *ControlUnit) GetInstOpEXAF() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpEXAF(cpu) }
+	return er.getInstOpEXAF
 }
 
 func (er *ControlUnit) GetInstOpEXX() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpEXX(cpu) }
+	return er.getInstOpEXX
 }
 
 func (er *ControlUnit) GetInstOpINC8Reg() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpINC8Reg(cpu) }
+	return er.getInstOpINC8Reg
 }
 
 func (er *ControlUnit) GetInstOpINC8HL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpINC8HL(cpu) }
+	return er.getInstOpINC8HL
 }
 
 func (er *ControlUnit) GetInstOpDEC8Reg() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpDEC8Reg(cpu) }
+	return er.getInstOpDEC8Reg
 }
 
 func (er *ControlUnit) GetInstOpDEC8HL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpDEC8HL(cpu) }
+	return er.getInstOpDEC8HL
 }
 
 func (er *ControlUnit) GetInstOpLD8ImmA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLD8ImmA(cpu) }
+	return er.getInstOpLD8ImmA
 }
 
 func (er *ControlUnit) GetInstOpLD8ImmReg() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLD8ImmReg(cpu) }
+	return er.getInstOpLD8ImmReg
 }
 
 func (er *ControlUnit) GetInstOpLD8RegReg() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLD8RegReg(cpu) }
+	return er.getInstOpLD8RegReg
 }
 
 func (er *ControlUnit) GetInstOpLD8ImmHL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLD8ImmHL(cpu) }
+	return er.getInstOpLD8ImmHL
 }
 
 func (er *ControlUnit) GetInstOpLD8HL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLD8HL(cpu) }
+	return er.getInstOpLD8HL
 }
 
 func (er *ControlUnit) GetInstOpLD8RegHL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLD8RegHL(cpu) }
+	return er.getInstOpLD8RegHL
 }
 
 func (er *ControlUnit) GetInstOpLDAHL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDAHL(cpu) }
+	return er.getInstOpLDAHL
 }
 
 func (er *ControlUnit) GetInstOpLDHLA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDHLA(cpu) }
+	return er.getInstOpLDHLA
 }
 
 func (er *ControlUnit) GetInstOpLDAIX() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDAIX(cpu) }
+	return er.getInstOpLDAIX
 }
 
 func (er *ControlUnit) GetInstOpLDHLAIX() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDHLAIX(cpu) }
+	return er.getInstOpLDHLAIX
 }
 
 func (er *ControlUnit) GetInstOpLDnnHL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDnnHL(cpu) }
+	return er.getInstOpLDnnHL
 }
 
 func (er *ControlUnit) GetInstOpLDHLnn() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDHLnn(cpu) }
+	return er.getInstOpLDHLnn
 }
 
 func (er *ControlUnit) GetInstOpLDnnA2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDnnA2(cpu) }
+	return er.getInstOpLDnnA2
 }
 
 func (er *ControlUnit) GetInstOpLDAIX2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDAIX2(cpu) }
+	return er.getInstOpLDAIX2
 }
 
 func (er *ControlUnit) GetInstOpLDAHLD() func(cpu *Z80) {
-	return er.InstOpLDnnA
+	return er.getInstOpLDAHLD
 }
 
 func (er *ControlUnit) GetInstOpADDHL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpADDHL(cpu) }
+	return er.getInstOpADDHL
 }
 
 func (er *ControlUnit) GetInstOpNEG() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpNEG(cpu) }
+	return er.getInstOpNEG
 }
 
 func (er *ControlUnit) GetInstOpRRD() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpRRD(cpu) }
+	return er.getInstOpRRD
 }
 
 func (er *ControlUnit) GetInstOpRLDE() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpRLDE(cpu) }
+	return er.getInstOpRLDE
 }
 
 func (er *ControlUnit) GetInstOpEDLDnnrr() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpEDLDnnrr(cpu) }
+	return er.getInstOpEDLDnnrr
 }
 
 func (er *ControlUnit) GetInstOpEDLDrrnn() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpEDLDrrnn(cpu) }
+	return er.getInstOpEDLDrrnn
 }
 
 func (er *ControlUnit) GetInstOpLDIAR() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDIAR(cpu) }
+	return er.getInstOpLDIAR
 }
 
 func (er *ControlUnit) GetInstOpIN() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpIN(cpu) }
+	return er.getInstOpIN
 }
 
 func (er *ControlUnit) GetInstOpOUT() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpOUT(cpu) }
+	return er.getInstOpOUT
 }
 
 func (er *ControlUnit) GetInstOpOUTn() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpOUTn(cpu) }
+	return er.getInstOpOUTn
 }
 
 func (er *ControlUnit) GetInstOpINn() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpINn(cpu) }
+	return er.getInstOpINn
 }
 
 func (er *ControlUnit) GetInstOpIM0() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpIM0(cpu) }
+	return er.getInstOpIM0
 }
 
 func (er *ControlUnit) GetInstOpIM1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpIM1(cpu) }
+	return er.getInstOpIM1
 }
 
 func (er *ControlUnit) GetInstOpIM2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpIM2(cpu) }
+	return er.getInstOpIM2
 }
 
 func (er *ControlUnit) GetInstOpDJNZ() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpDJNZ(cpu) }
+	return er.getInstOpDJNZ
 }
 
 func (er *ControlUnit) GetInstOpCBPrefix() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpCBPrefix(cpu) }
+	return er.getInstOpCBPrefix
 }
 
 func (er *ControlUnit) GetInstOpEDPrefix() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpEDPrefix(cpu) }
+	return er.getInstOpEDPrefix
 }
 
 func (er *ControlUnit) GetInstOpIXPrefix() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpIXPrefix(cpu) }
+	return er.getInstOpIXPrefix
 }
 
 func (er *ControlUnit) GetInstOpFDPrefix() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpFDPrefix(cpu) }
+	return er.getInstOpFDPrefix
 }
 
 func (er *ControlUnit) GetInstOpDI() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpDI(cpu) }
+	return er.getInstOpDI
 }
 
 func (er *ControlUnit) GetInstOpEI() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpEI(cpu) }
+	return er.getInstOpEI
 }
 
 func (er *ControlUnit) GetInstOpDAA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpDAA(cpu) }
+	return er.getInstOpDAA
 }
 
 func (er *ControlUnit) GetInstOpDEC16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpDEC16(cpu) }
+	return er.getInstOpDEC16
 }
 
 func (er *ControlUnit) GetInstOpEXDEHL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpEXDEHL(cpu) }
+	return er.getInstOpEXDEHL
 }
 
 func (er *ControlUnit) GetInstOpEXSPHL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpEXSPHL(cpu) }
+	return er.getInstOpEXSPHL
 }
 
 func (er *ControlUnit) GetInstOpINC16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpINC16(cpu) }
+	return er.getInstOpINC16
 }
 
 func (er *ControlUnit) GetInstOpJPHL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpJPHL(cpu) }
+	return er.getInstOpJPHL
 }
 
 func (er *ControlUnit) GetInstOpSCF() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpSCF(cpu) }
+	return er.getInstOpSCF
 }
 
 func (er *ControlUnit) GetInstOpCPL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpCPL(cpu) }
+	return er.getInstOpCPL
 }
 
 func (er *ControlUnit) GetInstOpCCF() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpCCF(cpu) }
+	return er.getInstOpCCF
 }
 
 func (er *ControlUnit) GetInstOpAddA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpAddA(cpu) }
+	return er.getInstOpAddA
 }
 
 func (er *ControlUnit) GetInstOpAdcA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpAdcA(cpu) }
+	return er.getInstOpAdcA
 }
 
 func (er *ControlUnit) GetInstOpSubA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpSubA(cpu) }
+	return er.getInstOpSubA
 }
 
 func (er *ControlUnit) GetInstOpSbcA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpSbcA(cpu) }
+	return er.getInstOpSbcA
 }
 
 func (er *ControlUnit) GetInstOpAndA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpAndA(cpu) }
+	return er.getInstOpAndA
 }
 
 func (er *ControlUnit) GetInstOpXorA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpXorA(cpu) }
+	return er.getInstOpXorA
 }
 
 func (er *ControlUnit) GetInstOpOrA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpOrA(cpu) }
+	return er.getInstOpOrA
 }
 
 func (er *ControlUnit) GetInstOpCpA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpCpA(cpu) }
+	return er.getInstOpCpA
 }
 
 func (er *ControlUnit) GetInstOpRLCA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpRLCA(cpu) }
+	return er.getInstOpRLCA
 }
 
 func (er *ControlUnit) GetInstOpRRCA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpRRCA(cpu) }
+	return er.getInstOpRRCA
 }
 
 func (er *ControlUnit) GetInstOpRLA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpRLA(cpu) }
+	return er.getInstOpRLA
 }
 
 func (er *ControlUnit) GetInstOpRRA() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpRRA(cpu) }
+	return er.getInstOpRRA
 }
 
 func (er *ControlUnit) GetCB1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.CB1(cpu) }
+	return er.getCB1
 }
 
 func (er *ControlUnit) GetCB2Reg() func(cpu *Z80) {
-	return func(cpu *Z80) { er.CB2Reg(cpu) }
+	return er.getCB2Reg
 }
 
 func (er *ControlUnit) GetCB2Mem() func(cpu *Z80) {
-	return func(cpu *Z80) { er.CB2Mem(cpu) }
+	return er.getCB2Mem
 }
 
 func (er *ControlUnit) GetCBX1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.CBX1(cpu) }
+	return er.getCBX1
 }
 
 func (er *ControlUnit) GetCBX2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.CBX2(cpu) }
+	return er.getCBX2
 }
 
 func (er *ControlUnit) GetCBX3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.CBX3(cpu) }
+	return er.getCBX3
 }
 
 func (er *ControlUnit) GetCBX4() func(cpu *Z80) {
-	return func(cpu *Z80) { er.CBX4(cpu) }
+	return er.getCBX4
 }
 
 func (er *ControlUnit) GetInstOpIndexedCBPrefix() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpIndexedCBPrefix(cpu) }
+	return er.getInstOpIndexedCBPrefix
 }
 
 func (er *ControlUnit) GetInstOpIndexWait1() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpIndexWait1(cpu) }
+	return er.getInstOpIndexWait1
 }
 
 func (er *ControlUnit) GetInstOpIndexWait2() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpIndexWait2(cpu) }
+	return er.getInstOpIndexWait2
 }
 
 func (er *ControlUnit) GetInstOpIndexWait3() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpIndexWait3(cpu) }
+	return er.getInstOpIndexWait3
 }
 
 func (er *ControlUnit) GetInstOpLDHLbc() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDHLbc(cpu) }
+	return er.getInstOpLDHLbc
 }
 
 func (er *ControlUnit) GetInstOpLDHLde() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDHLde(cpu) }
+	return er.getInstOpLDHLde
 }
 
 func (er *ControlUnit) GetInstOpLDHLhl() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDHLhl(cpu) }
+	return er.getInstOpLDHLhl
 }
 
 func (er *ControlUnit) GetInstOpADCHL() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpADCHL(cpu) }
+	return er.getInstOpADCHL
 }
 
 func (er *ControlUnit) GetInstOpSBC16() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpSBC16(cpu) }
+	return er.getInstOpSBC16
 }
 
-// Block transfer instruction accessors (ED A0-BF)
 func (er *ControlUnit) GetInstOpLDI() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDI(cpu) }
+	return er.getInstOpLDI
 }
 
 func (er *ControlUnit) GetInstOpLDD() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDD(cpu) }
+	return er.getInstOpLDD
 }
 
 func (er *ControlUnit) GetInstOpLDIR() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDIR(cpu) }
+	return er.getInstOpLDIR
 }
 
 func (er *ControlUnit) GetInstOpLDDR() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpLDDR(cpu) }
+	return er.getInstOpLDDR
 }
 
 func (er *ControlUnit) GetInstOpCPI() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpCPI(cpu) }
+	return er.getInstOpCPI
 }
 
 func (er *ControlUnit) GetInstOpCPD() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpCPD(cpu) }
+	return er.getInstOpCPD
 }
 
 func (er *ControlUnit) GetInstOpCPIR() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpCPIR(cpu) }
+	return er.getInstOpCPIR
 }
 
 func (er *ControlUnit) GetInstOpCPDR() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpCPDR(cpu) }
+	return er.getInstOpCPDR
 }
 
 func (er *ControlUnit) GetInstOpIND() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpIND(cpu) }
+	return er.getInstOpIND
 }
 
 func (er *ControlUnit) GetInstOpINIR() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpINIR(cpu) }
+	return er.getInstOpINIR
 }
 
 func (er *ControlUnit) GetInstOpINDR() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpINDR(cpu) }
+	return er.getInstOpINDR
 }
 
 func (er *ControlUnit) GetInstOpEDINI() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpEDINI(cpu) }
+	return er.getInstOpEDINI
 }
 
 func (er *ControlUnit) GetInstOpOUTI() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpOUTI(cpu) }
+	return er.getInstOpOUTI
 }
 
 func (er *ControlUnit) GetInstOpOUTD() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpOUTD(cpu) }
+	return er.getInstOpOUTD
 }
 
 func (er *ControlUnit) GetInstOpOTIR() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpOTIR(cpu) }
+	return er.getInstOpOTIR
 }
 
 func (er *ControlUnit) GetInstOpOTDR() func(cpu *Z80) {
-	return func(cpu *Z80) { er.InstOpOTDR(cpu) }
+	return er.getInstOpOTDR
 }

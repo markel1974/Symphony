@@ -73,6 +73,10 @@ func (er *ControlUnit) InstOpEDPrefix(cpu *Z80) {
 // Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xDD
+	// The DD prefix does not modify the flags, so the internal Q latch is
+	// cleared during its M1 cycle. This matters for undocumented X/Y sampling
+	// in SCF/CCF which reads (A | (F ^ Q)).
+	cpu.q = 0
 
 	// Fetch the indexed opcode (M1 cycle increments R)
 	op := cpu.fetchByteR()
@@ -94,6 +98,10 @@ func (er *ControlUnit) InstOpIXPrefix(cpu *Z80) {
 // Sets the index prefix and fetches the next opcode (the indexed instruction).
 func (er *ControlUnit) InstOpFDPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xFD
+	// The FD prefix does not modify the flags, so the internal Q latch is
+	// cleared during its M1 cycle. This matters for undocumented X/Y sampling
+	// in SCF/CCF which reads (A | (F ^ Q)).
+	cpu.q = 0
 
 	// Fetch the indexed opcode (M1 cycle increments R)
 	op := cpu.fetchByteR()

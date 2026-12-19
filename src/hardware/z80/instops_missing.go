@@ -207,8 +207,10 @@ func (er *ControlUnit) InstOpOTDR1(cpu *Z80) {
 
 // InstOpDJNZ decrements B and jumps if non-zero: DJNZ e (13 taken, 8 not taken).
 func (er *ControlUnit) InstOpDJNZ(cpu *Z80) {
-	// DJNZ uses the displacement byte as operand
-	operand := uint16(int8(cpu.dispByte()))
+	// DJNZ uses the displacement byte as operand. Use fetchByte, not dispByte:
+	// DJNZ never honors DD/FD prefixes, so it must not form an IX+d/IY+d
+	// effective address (and must not dirty WZ).
+	operand := uint16(int8(cpu.fetchByte()))
 	taken := cpu.execDJNZ(operand)
 	if taken {
 		// MEMPTR rule: WZ = jump destination when the jump is taken.

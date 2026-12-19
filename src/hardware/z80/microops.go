@@ -345,6 +345,8 @@ func (cpu *Z80) dispByte() uint8 {
 	b := cpu.fetchByte()
 	if cpu.indexPrefix != 0 {
 		cpu.effAddr = cpu.indexReg() + uint16(int8(b))
+		// MEMPTR rule: every computed (IX+d)/(IY+d) effective address feeds WZ.
+		cpu.wz = cpu.effAddr
 	}
 	return b
 }
