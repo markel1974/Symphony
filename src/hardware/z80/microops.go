@@ -783,6 +783,7 @@ func (cpu *Z80) execLDARA() {
 func (cpu *Z80) execRRD() {
 	v := cpu.readEffHL()
 	// RRD: A(3:0) <- (HL)(3:0); (HL)(7:4) <- A(3:0); (HL)(3:0) <- (HL)(7:4)
+	cpu.wz = cpu.hl + 1
 	cpu.writeEffHL((cpu.a&0x0F)<<4 | v>>4)
 	cpu.a = cpu.a&0xF0 | v&0x0F
 	cpu.rotateFlags(cpu.a)
@@ -792,6 +793,7 @@ func (cpu *Z80) execRRD() {
 // A(3:0) <- (HL)(7:4); (HL)(7:4) <- (HL)(3:0); (HL)(3:0) <- A(3:0)
 func (cpu *Z80) execRLD() {
 	v := cpu.readEffHL()
+	cpu.wz = cpu.hl + 1
 	cpu.writeEffHL(v&0x0F<<4 | cpu.a&0x0F)
 	cpu.a = cpu.a&0xF0 | v>>4
 	cpu.rotateFlags(cpu.a)
