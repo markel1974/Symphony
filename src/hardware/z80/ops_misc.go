@@ -1,19 +1,19 @@
 package z80
 
-// OpsStubs provides instruction operation stubs backed by a control unit.
-type OpsStubs struct {
+// OpsMisc provides miscellaneous instruction micro-ops backed by a control unit.
+type OpsMisc struct {
 	cu *ControlUnit
 }
 
-// NewOpsStubs creates an OpsStubs instance bound to the provided control unit.
-func NewOpsStubs(cu *ControlUnit) *OpsStubs {
-	return &OpsStubs{
+// NewOpsMisc creates an OpsMisc instance bound to the provided control unit.
+func NewOpsMisc(cu *ControlUnit) *OpsMisc {
+	return &OpsMisc{
 		cu: cu,
 	}
 }
 
 // InstOpADDHL implements ADD HL,rr (11 T-states).
-func (er *OpsStubs) InstOpADDHL(cpu *Z80) {
+func (er *OpsMisc) InstOpADDHL(cpu *Z80) {
 	var src uint16
 	switch (cpu.opReg >> 4) & 0x03 {
 	case 0:
@@ -37,7 +37,7 @@ func (er *OpsStubs) InstOpADDHL(cpu *Z80) {
 
 // InstOpBITAcc implements BIT b,A: test bit b of A and set flags.
 // Flags: Z set if bit==0, N=0, H=1, P/parity set if bit==0, S=val, XY=val.
-func (er *OpsStubs) InstOpBITAcc(cpu *Z80) {
+func (er *OpsMisc) InstOpBITAcc(cpu *Z80) {
 	// Get bit position from opReg (bits 3-5 encode the bit number)
 	bit := (cpu.opReg >> 3) & 0x07
 
@@ -58,7 +58,7 @@ func (er *OpsStubs) InstOpBITAcc(cpu *Z80) {
 
 // InstOpBITReg implements BIT b,r: test bit b of register r and set flags.
 // Flags: Z set if bit==0, N=0, H=1, P set if bit==0, XY=val.
-func (er *OpsStubs) InstOpBITReg(cpu *Z80) {
+func (er *OpsMisc) InstOpBITReg(cpu *Z80) {
 	// Get register selector (bits 0-2) and bit position (bits 3-5)
 	reg := cpu.opReg & 0x07
 	bit := (cpu.opReg >> 3) & 0x07
@@ -100,7 +100,7 @@ func (er *OpsStubs) InstOpBITReg(cpu *Z80) {
 // InstOpBITRegMem implements BIT b,(IX+d) or BIT b,(IY+d): test bit b of memory
 // and set flags. This is the first part of a 2-micro-op chain.
 // Flags: Z set if bit==0, N=0, H=1, P set if bit==0.
-func (er *OpsStubs) InstOpBITRegMem(cpu *Z80) {
+func (er *OpsMisc) InstOpBITRegMem(cpu *Z80) {
 	// Get bit position from opReg (bits 3-5)
 	bit := (cpu.opReg >> 3) & 0x07
 
@@ -126,14 +126,14 @@ func (er *OpsStubs) InstOpBITRegMem(cpu *Z80) {
 }
 
 // InstOpDI disables interrupts (IFF1 = IFF2 = 0) (4 T-states).
-func (er *OpsStubs) InstOpDI(cpu *Z80) {
+func (er *OpsMisc) InstOpDI(cpu *Z80) {
 	cpu.iff1 = false
 	cpu.iff2 = false
 	cpu.next = er.cu.GetT2Chain0()
 }
 
 // InstOpEI enables interrupts (IFF1 = 1, IFF2 = 1) and arms the EI delay flop (4 T-states).
-func (er *OpsStubs) InstOpEI(cpu *Z80) {
+func (er *OpsMisc) InstOpEI(cpu *Z80) {
 	cpu.iff1 = true
 	cpu.iff2 = true
 	cpu.eiDelay = true // Delayed EI: blocks IRQ for next instruction
@@ -141,7 +141,7 @@ func (er *OpsStubs) InstOpEI(cpu *Z80) {
 }
 
 // InstOpEXDEHL exchanges DE and HL registers (4 T-states).
-func (er *OpsStubs) InstOpEXDEHL(cpu *Z80) {
+func (er *OpsMisc) InstOpEXDEHL(cpu *Z80) {
 	cpu.de, cpu.hl = cpu.hl, cpu.de
 	cpu.next = er.cu.GetT2Chain0()
 }
@@ -149,13 +149,13 @@ func (er *OpsStubs) InstOpEXDEHL(cpu *Z80) {
 // InstOpEXSPHL exchanges HL (or IX/IY under DD/FD prefix) with (SP) (19 T-states).
 // Bus sequence: T1=M1 fetch (done by dispatcher), T2=this op (does all bus work),
 // then padding for remaining T-states.
-func (er *OpsStubs) InstOpEXSPHL(cpu *Z80) {
+func (er *OpsMisc) InstOpEXSPHL(cpu *Z80) {
 	cpu.ExecExSPHL()
 	cpu.next = er.cu.GetT17Chain0()
 }
 
 // InstOpEXX exchanges BC, DE, HL with their shadow counterparts (4 T-states).
-func (er *OpsStubs) InstOpEXX(cpu *Z80) {
+func (er *OpsMisc) InstOpEXX(cpu *Z80) {
 	cpu.bc, cpu.bcP = cpu.bcP, cpu.bc
 	cpu.de, cpu.deP = cpu.deP, cpu.de
 	cpu.hl, cpu.hlP = cpu.hlP, cpu.hl
@@ -164,7 +164,7 @@ func (er *OpsStubs) InstOpEXX(cpu *Z80) {
 
 // InstOpOUTn implements OUT (n),A: write A to port (A:n) (11 T-states).
 // The Z80 places the immediate n on A0-A7 and the accumulator on A8-A15.
-func (er *OpsStubs) InstOpOUTn(cpu *Z80) {
+func (er *OpsMisc) InstOpOUTn(cpu *Z80) {
 	n := cpu.OpByte()
 	port := (uint16(cpu.a) << 8) | uint16(n)
 	// MEMPTR rule: low byte = (n + 1) & 0xFF, high byte = A.
@@ -175,7 +175,7 @@ func (er *OpsStubs) InstOpOUTn(cpu *Z80) {
 
 // InstOpINn implements IN A,(n): read port (A:n) into A (11 T-states).
 // The Z80 places the immediate n on A0-A7 and the accumulator on A8-A15.
-func (er *OpsStubs) InstOpINn(cpu *Z80) {
+func (er *OpsMisc) InstOpINn(cpu *Z80) {
 	n := cpu.OpByte()
 	port := (uint16(cpu.a) << 8) | uint16(n)
 	// MEMPTR rule: WZ = port + 1 (16-bit), computed before A is overwritten.

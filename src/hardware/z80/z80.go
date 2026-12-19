@@ -204,13 +204,6 @@ func (cpu *Z80) Internal() bool {
 
 // Reset initializes or restores the CPU to a default state.
 func (cpu *Z80) Reset() {
-	// Reset next micro-op pointer.
-	if cpu.cu != nil {
-		cpu.next = cpu.cu.GetInstOpINI()
-	} else {
-		cpu.next = func(c *Z80) {} // no-op until control unit is attached
-	}
-
 	// Registers and state.
 	cpu.a = 0
 	cpu.f = 0
@@ -238,6 +231,7 @@ func (cpu *Z80) Reset() {
 	cpu.q = 0
 	cpu.prevF = 0
 	cpu.fModified = false
+	// Reset next micro-op pointer to the dispatcher.
 	cpu.next = cpu.cu.GetInstOpINI()
 	cpu.bus.Reset()
 }

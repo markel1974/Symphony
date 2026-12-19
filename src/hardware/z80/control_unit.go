@@ -624,7 +624,7 @@ type ControlUnit struct {
 	opsInterrupts *OpsInterrupts
 	opsIterations *OpsIterations
 	opsSplit      *OpsSplit
-	opsStubs      *OpsStubs
+	opsStubs      *OpsMisc
 }
 
 // NewControlUnit creates and initializes a ControlUnit with operation mappings, accessors, and mode tables.
@@ -646,7 +646,7 @@ func NewControlUnit() *ControlUnit {
 	er.opsInterrupts = NewOpsInterrupts(er)
 	er.opsIterations = NewOpsIterations(er)
 	er.opsSplit = NewOpsSplit(er)
-	er.opsStubs = NewOpsStubs(er)
+	er.opsStubs = NewOpsMisc(er)
 
 	// Instruction fetch / decode
 	er.addOpId(er.opsBlock.InstOpINI, "instOpINI")

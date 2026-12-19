@@ -80,16 +80,16 @@ func (b *Bus) EmulationRequired() bool {
 	return false
 }
 
-// ReadByte reads a byte from memory at the given address.
-func (b *Bus) ReadByte(addr uint16) uint8 {
+// ReadMem reads a byte from memory at the given address.
+func (b *Bus) ReadMem(addr uint16) uint8 {
 	if b.Read == nil {
 		return 0
 	}
 	return b.Read(addr)
 }
 
-// WriteByte writes a byte to memory at the given address.
-func (b *Bus) WriteByte(addr uint16, value uint8) {
+// WriteMem writes a byte to memory at the given address.
+func (b *Bus) WriteMem(addr uint16, value uint8) {
 	if b.Write != nil {
 		b.Write(addr, value)
 	}
