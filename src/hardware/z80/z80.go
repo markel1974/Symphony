@@ -1264,7 +1264,7 @@ func (cpu *Z80) ExecDJNZ(operand uint16) bool {
 	cpu.bc = uint16(b)<<8 | cpu.bc&0xff
 
 	if b != 0 {
-		cpu.pc = uint16(int16(int16(cpu.pc) + int16(int8(operand))))
+		cpu.pc = uint16(int16(cpu.pc) + int16(int8(operand)))
 		return true
 	}
 	return false
