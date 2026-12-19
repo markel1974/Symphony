@@ -156,7 +156,10 @@ func (er *ControlUnit) InstOpEXX(cpu *Z80) {
 // InstOpOUTn implements OUT (n),A: write A to port (A:n) (11 T-states).
 // The Z80 places the immediate n on A0-A7 and the accumulator on A8-A15.
 func (er *ControlUnit) InstOpOUTn(cpu *Z80) {
-	port := (uint16(cpu.a) << 8) | uint16(cpu.opByte())
+	n := cpu.opByte()
+	port := (uint16(cpu.a) << 8) | uint16(n)
+	// MEMPTR rule: low byte = (n + 1) & 0xFF, high byte = A.
+	cpu.wz = (uint16(cpu.a) << 8) | uint16(uint8(n+1))
 	cpu.bus.Out(port, cpu.a)
 	cpu.next = er.GetT9Chain0()
 }
@@ -164,7 +167,10 @@ func (er *ControlUnit) InstOpOUTn(cpu *Z80) {
 // InstOpINn implements IN A,(n): read port (A:n) into A (11 T-states).
 // The Z80 places the immediate n on A0-A7 and the accumulator on A8-A15.
 func (er *ControlUnit) InstOpINn(cpu *Z80) {
-	port := (uint16(cpu.a) << 8) | uint16(cpu.opByte())
+	n := cpu.opByte()
+	port := (uint16(cpu.a) << 8) | uint16(n)
+	// MEMPTR rule: WZ = port + 1 (16-bit), computed before A is overwritten.
+	cpu.wz = port + 1
 	cpu.a = cpu.bus.In(port)
 	cpu.next = er.GetT9Chain0()
 }

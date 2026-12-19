@@ -875,6 +875,14 @@ func (cpu *Z80) execBlockIn(repeat, decrement bool) bool {
 	// Write to memory at (HL), then increment/decrement HL
 	cpu.bus.Write(cpu.hl, val)
 
+	// MEMPTR rule: WZ = BC + 1 (INIR) or BC - 1 (INDR) computed on the BC
+	// value before the B decrement.
+	if decrement {
+		cpu.wz = cpu.bc - 1
+	} else {
+		cpu.wz = cpu.bc + 1
+	}
+
 	b := uint8(cpu.bc>>8) - 1
 	cpu.bc = uint16(b)<<8 | (cpu.bc & 0x00ff)
 
@@ -924,6 +932,13 @@ func (cpu *Z80) execBlockOut(repeat, decrement bool) bool {
 
 	b := uint8(cpu.bc>>8) - 1
 	cpu.bc = uint16(b)<<8 | (cpu.bc & 0x00ff)
+	// MEMPTR rule: WZ = BC ± 1 computed on the already-decremented BC used
+	// for the I/O access (+1 for OTIR, -1 for OTDR).
+	if decrement {
+		cpu.wz = cpu.bc - 1
+	} else {
+		cpu.wz = cpu.bc + 1
+	}
 	cpu.bus.Out(cpu.bc, val)
 
 	if decrement {

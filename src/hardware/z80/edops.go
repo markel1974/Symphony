@@ -23,6 +23,9 @@ package z80
 func (er *ControlUnit) InstOpIN(cpu *Z80) {
 	reg := (cpu.opReg >> 3) & 0x07
 	port := (uint16(cpu.GetB()) << 8) | uint16(cpu.GetC())
+	// MEMPTR rule: WZ = port + 1, before the destination register is written
+	// (matters when reg is B or C).
+	cpu.wz = port + 1
 	data := cpu.bus.In(port)
 
 	if reg != 6 {
@@ -48,6 +51,9 @@ func (er *ControlUnit) InstOpIN(cpu *Z80) {
 func (er *ControlUnit) InstOpOUT(cpu *Z80) {
 	reg := (cpu.opReg >> 3) & 0x07
 	port := (uint16(cpu.GetB()) << 8) | uint16(cpu.GetC())
+	// MEMPTR rule: WZ = port + 1, before the source register is read
+	// (matters when reg is B or C).
+	cpu.wz = port + 1
 
 	var val uint8
 	if reg == 6 {
