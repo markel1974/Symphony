@@ -67,7 +67,7 @@ Identificare senza ambiguità il chip Ferranti e la revisione della macchina, ra
 ## Fase 3 — Design Architetturale *(Completata)*
 
 ### Obiettivo
-Definire l'architettura completa del package `src/hardware/ula_ferranti_rev1` secondo il paradigma del C64 PLA, distinguendo ciò che deriva da Symphony/PLA da ciò che è specifico della ULA, e pianificare test e benchmark prima della scrittura del codice.
+Definire l'architettura completa del package `` secondo il paradigma del C64 PLA, distinguendo ciò che deriva da Symphony/PLA da ciò che è specifico della ULA, e pianificare test e benchmark prima della scrittura del codice.
 
 ### Attività Svolte
 1. Definizione della gerarchia dei componenti:
@@ -100,11 +100,11 @@ Creare l'ossatura completa del componente Symphony, registrata nella factory cen
    - `IFerrantiULAExternalIO` (`IORead(uint16) (uint8, bool)`, `IOWrite(uint16, uint8) bool`).
    - `IFerrantiULA` (metodi lifecycle, bus `Read`/`Write`/`ReadDirect`/`WriteDirect`, I/O `In`/`Out`/`InterruptAcknowledge`, segnali `IsCPUClockStopped`/`IsIRQActive`/`SetROMCS`/`SetKeyRow`/`SetKey`/`SetTapeIn`, configurazione `SetEarlyTiming`/`SetBoardIssue`, trigger `SetWriteTrigger`/`RemoveRamTrigger`).
    - `IdIFerrantiULA(...)` e `ComponentToIFerrantiULA(...)`.
-2. **`src/hardware/ula_ferranti_rev1/factory.go`** *(nuovo)*:
+2. **``** *(nuovo)*:
    - `Identifier() -> "ula_ferranti"`, struct `Factory`, `Create(...) -> NewULA(...)`, `init()` con `registry.RegisterComponentFactory(NewFactory())`.
 3. **`src/hardware/factory.go`** *(modifica minimale: 1 riga)*:
    - Aggiunta blank import `_ "github.com/markel1974/symphony/src/hardware/ula_ferranti_rev1"`.
-4. **Strutture base e componenti interni in `src/hardware/ula_ferranti_rev1/`** *(nuovi)*:
+4. **Strutture base e componenti interni in ``** *(nuovi)*:
    - `ula.go` (`ULA` con `*component.BaseComponent`, campi stato principali, `Setup`, `Bind`, `Connect`, `Reset`, `WarmReset`, `Internal() -> false`, `EmulationRequired() -> true`).
    - `timing_unit.go` (`TimingUnit`, `Internal() -> true`).
    - `contention_unit.go` (`ContentionUnit`, `Internal() -> true`).
@@ -118,7 +118,7 @@ Creare l'ossatura completa del componente Symphony, registrata nella factory cen
      go run . -g src/hardware/ula_ferranti_rev1
      ```
    - Verifica della creazione automatica di `reflect_ula.go`, `reflect_timingunit.go`, `reflect_contentionunit.go`, `reflect_videounit.go`, `reflect_rasterbeam.go`, `reflect_ioaudiounit.go` e aggancio dei costruttori `New...Reflect(...)`.
-6. **`src/hardware/ula_ferranti_rev1/ula_lifecycle_test.go`** *(nuovo)*:
+6. **``** *(nuovo)*:
    - Test istanziazione via `hardware.NewFactory(...)`.
    - Test navigazione albero (`GetChildren`, `GetChildByHardwareId`, `Internal()`).
    - Test `Setup()`, `Bind(...)` (anche in modalità headless con display/audio mock o `null`), `Connect()`, `Reset()`, `WarmReset()`.
@@ -250,7 +250,7 @@ Integrare la ULA con la CPU Z80 ciclo-accurata (`src/hardware/z80`) in esecuzion
      - `BenchmarkULAWriteVRAM`
      - `BenchmarkULAPortFEInAndOut`
    - Verifica `0 B/op` e `0 allocs/op` in tutti i percorsi caldi.
-5. **Documentazione Finale (`src/hardware/ula_ferranti_rev1/README.md`):**
+5. **Documentazione Finale (``):**
    - Redazione del `README.md` del componente coprendo tutti i **14 punti obbligatori della Sezione 10** di `skill_ferranti_ula_from_c64_pla.md`:
      1. Chip e revisione (`Ferranti 6C001E-7`, profili Issue 2/3 e Early/Late);
      2. Fonti tecniche;

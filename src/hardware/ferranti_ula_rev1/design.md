@@ -16,7 +16,7 @@
 
 ## 1. Scopo e Decisioni Architetturali Consolidate
 
-Questo documento definisce il modello completo, verificabile e approvabile prima della codifica del componente **`src/hardware/ula_ferranti_rev1`** nel framework **Symphony**, conformemente a `skill_ferranti_ula_from_c64_pla.md`.
+Questo documento definisce il modello completo, verificabile e approvabile prima della codifica del componente **``** nel framework **Symphony**, conformemente a `skill_ferranti_ula_from_c64_pla.md`.
 
 ### 1.1 Invarianti Architetturali Inderogabili
 
@@ -358,7 +358,7 @@ In conformità a `src/hardware/z80/DESIGN.md` (*"Do NOT add methods to the IZ80B
 
 ## 8. Reflection, Generator e Proprietà/Comandi Esposti
 
-Tutti i file `reflect_*.go` del package `src/hardware/ula_ferranti_rev1` saranno generati **esclusivamente** eseguendo il generator ufficiale del repository:
+Tutti i file `reflect_*.go` del package `` saranno generati **esclusivamente** eseguendo il generator ufficiale del repository:
 
 ```bash
 go run . -g src/hardware/ula_ferranti_rev1
