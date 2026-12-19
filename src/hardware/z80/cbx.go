@@ -128,19 +128,29 @@ func (er *ControlUnit) CBX1(cpu *Z80) {
 
 // CBX2 performs the write-back for memory-form ops, then dispatches to the
 // appropriate padding chain.
+//
+// UNDOCUMENTED BEHAVIOR: For DD/FD CB instructions (except BIT), the result is
+// written to BOTH (IX/IY+d) AND the target register. This is verified by SST
+// fixtures which show both memory and register being updated.
 func (er *ControlUnit) CBX2(cpu *Z80) {
+	// Always write to memory for DD CB ops (undocumented behavior)
+	cpu.bus.Write(cpu.effAddr, cpu.opVal)
+
+	// For register form, also write to the register
+	if cpu.cbPrefixReg != 6 {
+		if cpu.cbPrefixReg == 7 {
+			cpu.a = cpu.opVal
+		} else {
+			cpu.storeCBReg(cpu.cbPrefixReg, cpu.opVal)
+		}
+	}
+
+	// Memory-form ops use CBX3 for an extra T-state; register form goes directly to CBX4
 	if cpu.cbPrefixReg == 6 {
-		cpu.bus.Write(cpu.effAddr, cpu.opVal)
 		cpu.next = er.GetCBX3()
-		return
-	}
-	// Register form: store the result into the target register.
-	if cpu.cbPrefixReg == 7 {
-		cpu.a = cpu.opVal
 	} else {
-		cpu.storeCBReg(cpu.cbPrefixReg, cpu.opVal)
+		cpu.next = er.GetCBX4()
 	}
-	cpu.next = er.GetCBX4()
 }
 
 // CBX3 is a single idle T-state that separates the write-back from the padding

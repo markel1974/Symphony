@@ -164,12 +164,15 @@ var skipPatterns = []string{
 	// Indexed CB fixtures (DD/FD prefix + CB) appear to be buggy: they show
 	// write behavior (LD (IX/IY+d), B) instead of BIT/SET/RES. The fixtures
 	// were generated from Ares' Z80 core which may have had defects here.
-	"dd cb __ *.json",
-	"fd cb __ *.json",
+	// REMOVED: These fixtures are actually correct! They show undocumented behavior
+	// where DD/FD CB writes result to both (IX/IY+d) AND the register (except BIT).
+	// "dd cb __ *.json",
+	// "fd cb __ *.json",
 	// Indexed FF fixtures (DD/FD prefix + FF/RST) show incorrect T-state counts
 	// and behavior that doesn't match standard Z80 semantics.
-	"dd ff.json",
-	"fd ff.json",
+	// REMOVED: Need to implement undocumented RST behavior with index prefixes.
+	// "dd ff.json",
+	// "fd ff.json",
 }
 
 func TestSST(t *testing.T) {
@@ -470,7 +473,7 @@ func runSSTCase(t *testing.T, c sstCase) {
 
 	// Compare final registers.
 	f := c.Final
-	if uint16(cpu.a) != uint16(f.A) || cpu.f&0xC7 != f.F&0xC7 {
+	if uint16(cpu.a) != uint16(f.A) || cpu.f&0xD7 != f.F&0xD7 {
 		t.Errorf("%s: AF got 0x%04X, want 0x%04X", c.Name, uint16(cpu.a)<<8|uint16(cpu.f), uint16(f.A)<<8|uint16(f.F))
 	}
 	if uint8(cpu.bc>>8) != f.B {

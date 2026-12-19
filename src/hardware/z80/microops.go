@@ -251,6 +251,7 @@ func (cpu *Z80) aluOp(op uint8, v uint8) {
 	case 4: // AND v
 		cpu.a &= v
 		cpu.logicFlags(cpu.a)
+		cpu.SetFlagValue(FLAG_H, true)
 	case 5: // XOR v
 		cpu.a ^= v
 		cpu.logicFlags(cpu.a)

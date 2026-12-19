@@ -79,11 +79,11 @@ func (er *ControlUnit) InstOpSCF(cpu *Z80) {
 
 // InstOpCCF implements the CCF (complement carry flag) instruction (4 T-states).
 func (er *ControlUnit) InstOpCCF(cpu *Z80) {
-	// Complement carry flag, clear N and H
-	carry := !cpu.GetFlag(FLAG_C)
-	cpu.SetFlagValue(FLAG_C, carry)
+	// Copy old carry into H, then complement C and clear N.
+	oldCarry := cpu.GetFlag(FLAG_C)
+	cpu.SetFlagValue(FLAG_H, oldCarry)
+	cpu.SetFlagValue(FLAG_C, !oldCarry)
 	cpu.SetFlagValue(FLAG_N, false)
-	cpu.SetFlagValue(FLAG_H, false)
 
 	cpu.next = er.GetT2Chain0() // 4 total
 }
