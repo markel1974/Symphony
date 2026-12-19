@@ -227,7 +227,7 @@ func (er *ControlUnit) CreateModeTable() {
 	er.modeTable[0x2E] = er.GetInstOpLD8ImmReg()
 	er.modeTable[0x2F] = er.GetInstOpCPL()
 	er.modeTable[0x30] = er.GetInstOpJRcc()
-	er.modeTable[0x31] = er.GetInstOpLDSPHL()
+	er.modeTable[0x31] = er.GetInstOpLDSPnn()
 	er.modeTable[0x32] = er.GetInstOpLDnnA2()
 	er.modeTable[0x33] = er.GetInstOpINC16()
 	er.modeTable[0x34] = er.GetInstOpINC8HL()

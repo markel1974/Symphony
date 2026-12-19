@@ -76,6 +76,10 @@ func (er *ControlUnit) GetInstOpLDSPHL() func(cpu *Z80) {
 	return func(cpu *Z80) { er.InstOpLDSPHL(cpu) }
 }
 
+func (er *ControlUnit) GetInstOpLDSPnn() func(cpu *Z80) {
+	return func(cpu *Z80) { er.InstOpLDSPnn(cpu) }
+}
+
 func (er *ControlUnit) GetInstOpLDAI() func(cpu *Z80) {
 	return er.InstOpLDAI
 }

@@ -95,8 +95,9 @@ func TestZ80LDBN(t *testing.T) {
 	mem[1] = 0x2A
 	cpu := newTestCPU(mem)
 
-	// instOpINI runs the whole instruction in one Emulate() call (decoder +
-	// executor chained), so a single call fetches both bytes and sets B.
+	// The first Emulate() runs the dispatcher (fetches opcode, dispatches).
+	// The second runs the executor micro-op chain (fetches operand, sets B).
+	cpu.Emulate()
 	cpu.Emulate()
 	if cpu.GetB() != 0x2A {
 		t.Errorf("Expected B=0x2A, got 0x%02X", cpu.GetB())

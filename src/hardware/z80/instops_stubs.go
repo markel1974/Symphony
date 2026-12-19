@@ -130,10 +130,23 @@ func (er *ControlUnit) InstOpEXDEHL(cpu *Z80) {
 	cpu.next = er.GetT2Chain0()
 }
 
-// InstOpEXSPHL exchanges SP and HL registers (4 T-states).
+// InstOpEXSPHL exchanges HL with the two bytes at (SP) (19 T-states).
+// Bus sequence: T1=M1 fetch (done by dispatcher), T2=this op (does all bus work),
+// then padding for remaining T-states.
 func (er *ControlUnit) InstOpEXSPHL(cpu *Z80) {
-	cpu.sp, cpu.hl = cpu.hl, cpu.sp
-	cpu.next = er.GetT2Chain0()
+	// Read L and H from (SP) and (SP+1)
+	low := cpu.bus.Read(cpu.sp)
+	high := cpu.bus.Read(cpu.sp + 1)
+
+	// Save old HL, load new HL from memory
+	oldHL := cpu.hl
+	cpu.hl = uint16(high)<<8 | uint16(low)
+
+	// Write old HL to (SP): H first (SP+1), then L (SP)
+	cpu.bus.Write(cpu.sp+1, uint8(oldHL>>8))
+	cpu.bus.Write(cpu.sp, uint8(oldHL))
+
+	cpu.next = er.GetT17Chain0()
 }
 
 // InstOpEXX exchanges BC, DE, HL with their shadow counterparts (4 T-states).

@@ -130,21 +130,21 @@ func (er *ControlUnit) InstOpJPHL(cpu *Z80) {
 // ---------------------------------------------------------------------------
 
 // InstOpCALL implements CALL nn (opcode 0xCD).
-// INI(1) + CALL(1) + 14 padding = 17.
+// INI(1) + CALL(1) + 15 padding = 17.
 func (er *ControlUnit) InstOpCALL(cpu *Z80) {
 	target := er.fetchNN(cpu)
 	cpu.execCall(target)
-	cpu.next = er.GetT14Chain0()
+	cpu.next = er.GetT15Chain0()
 }
 
 // InstOpCALLcc implements CALL cc, nn (opcodes 0xC4, 0xCC, 0xD4, 0xDC, 0xE4, 0xEC, 0xF4, 0xFC).
-// Taken:  INI(1) + CALLcc(1) + 14 padding = 17.
+// Taken:  INI(1) + CALLcc(1) + 15 padding = 17.
 // Not taken: INI(1) + CALLcc(1) + 8 padding = 10.
 func (er *ControlUnit) InstOpCALLcc(cpu *Z80) {
 	if er.condTest(cpu, er.condBits(cpu)) {
 		target := er.fetchNN(cpu)
 		cpu.execCall(target)
-		cpu.next = er.GetT14Chain0()
+		cpu.next = er.GetT15Chain0()
 	} else {
 		er.fetchNN(cpu) // still consumes both operand bytes
 		cpu.next = er.GetT8Chain0()
@@ -164,13 +164,13 @@ func (er *ControlUnit) InstOpRET(cpu *Z80) {
 
 // InstOpRETcc implements RET cc (opcodes 0xC0, 0xC8, 0xD0, 0xD8, 0xE0, 0xE8, 0xF0, 0xF8).
 // Taken:  INI(1) + RETcc(1) + 9 padding = 11.
-// Not taken: INI(1) + RETcc(1) + 4 padding = 6.
+// Not taken: INI(1) + RETcc(1) + 3 padding = 5.
 func (er *ControlUnit) InstOpRETcc(cpu *Z80) {
 	if er.condTest(cpu, er.condBits(cpu)) {
 		cpu.execRet()
 		cpu.next = er.GetT9Chain0()
 	} else {
-		cpu.next = er.GetT4Chain0()
+		cpu.next = er.GetT3Chain0()
 	}
 }
 

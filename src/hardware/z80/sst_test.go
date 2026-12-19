@@ -368,14 +368,14 @@ func runSSTCase(t *testing.T, c sstCase) {
 	if cpu.iy != f.IY {
 		t.Errorf("%s: IY got 0x%04X, want 0x%04X", c.Name, cpu.iy, f.IY)
 	}
-	if cpu.bcP != c.Initial.BCP {
-		t.Errorf("%s: BC' got 0x%04X, want 0x%04X", c.Name, cpu.bcP, c.Initial.BCP)
+	if cpu.bcP != f.BCP {
+		t.Errorf("%s: BC' got 0x%04X, want 0x%04X", c.Name, cpu.bcP, f.BCP)
 	}
-	if cpu.deP != c.Initial.DEP {
-		t.Errorf("%s: DE' got 0x%04X, want 0x%04X", c.Name, cpu.deP, c.Initial.DEP)
+	if cpu.deP != f.DEP {
+		t.Errorf("%s: DE' got 0x%04X, want 0x%04X", c.Name, cpu.deP, f.DEP)
 	}
-	if cpu.hlP != c.Initial.HLP {
-		t.Errorf("%s: HL' got 0x%04X, want 0x%04X", c.Name, cpu.hlP, c.Initial.HLP)
+	if cpu.hlP != f.HLP {
+		t.Errorf("%s: HL' got 0x%04X, want 0x%04X", c.Name, cpu.hlP, f.HLP)
 	}
 	if cpu.sp != f.SP {
 		t.Errorf("%s: SP got 0x%04X, want 0x%04X", c.Name, cpu.sp, f.SP)
