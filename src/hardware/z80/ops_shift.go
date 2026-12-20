@@ -154,3 +154,27 @@ func (er *OpsShift) instOpCCF1(cpu *Z80) {
 
 	cpu.next = er.cu.ReturnToDispatcher
 }
+
+// InstOpRLCA implements RLCA (rotate left circular accumulator, 4 T-states).
+func (er *OpsShift) InstOpRLCA(cpu *Z80) {
+	cpu.ExecRLCA()
+	cpu.next = er.cu.GetT2Chain0()
+}
+
+// InstOpRRCA implements RRCA (rotate right circular accumulator, 4 T-states).
+func (er *OpsShift) InstOpRRCA(cpu *Z80) {
+	cpu.ExecRRCA()
+	cpu.next = er.cu.GetT2Chain0()
+}
+
+// InstOpRLA implements RLA (rotate left accumulator, 4 T-states).
+func (er *OpsShift) InstOpRLA(cpu *Z80) {
+	cpu.ExecRLA()
+	cpu.next = er.cu.GetT2Chain0()
+}
+
+// InstOpRRA implements RRA (rotate right accumulator, 4 T-states).
+func (er *OpsShift) InstOpRRA(cpu *Z80) {
+	cpu.ExecRRA()
+	cpu.next = er.cu.GetT2Chain0()
+}

@@ -12,29 +12,6 @@ func NewOpsMisc(cu *ControlUnit) *OpsMisc {
 	}
 }
 
-// InstOpADDHL implements ADD HL,rr (11 T-states).
-func (er *OpsMisc) InstOpADDHL(cpu *Z80) {
-	var src uint16
-	switch (cpu.opReg >> 4) & 0x03 {
-	case 0:
-		src = cpu.bc
-	case 1:
-		src = cpu.de
-	case 2:
-		if cpu.indexPrefix == 0xDD {
-			src = cpu.ix
-		} else if cpu.indexPrefix == 0xFD {
-			src = cpu.iy
-		} else {
-			src = cpu.hl
-		}
-	case 3:
-		src = cpu.sp
-	}
-	cpu.AddHL(src)
-	cpu.next = er.cu.GetT9Chain0()
-}
-
 // InstOpBITAcc implements BIT b,A: test bit b of A and set flags.
 // Flags: Z set if bit==0, N=0, H=1, P/parity set if bit==0, S=val, XY=val.
 func (er *OpsMisc) InstOpBITAcc(cpu *Z80) {
@@ -137,28 +114,6 @@ func (er *OpsMisc) InstOpEI(cpu *Z80) {
 	cpu.iff1 = true
 	cpu.iff2 = true
 	cpu.eiDelay = true // Delayed EI: blocks IRQ for next instruction
-	cpu.next = er.cu.GetT2Chain0()
-}
-
-// InstOpEXDEHL exchanges DE and HL registers (4 T-states).
-func (er *OpsMisc) InstOpEXDEHL(cpu *Z80) {
-	cpu.de, cpu.hl = cpu.hl, cpu.de
-	cpu.next = er.cu.GetT2Chain0()
-}
-
-// InstOpEXSPHL exchanges HL (or IX/IY under DD/FD prefix) with (SP) (19 T-states).
-// Bus sequence: T1=M1 fetch (done by dispatcher), T2=this op (does all bus work),
-// then padding for remaining T-states.
-func (er *OpsMisc) InstOpEXSPHL(cpu *Z80) {
-	cpu.ExecExSPHL()
-	cpu.next = er.cu.GetT17Chain0()
-}
-
-// InstOpEXX exchanges BC, DE, HL with their shadow counterparts (4 T-states).
-func (er *OpsMisc) InstOpEXX(cpu *Z80) {
-	cpu.bc, cpu.bcP = cpu.bcP, cpu.bc
-	cpu.de, cpu.deP = cpu.deP, cpu.de
-	cpu.hl, cpu.hlP = cpu.hlP, cpu.hl
 	cpu.next = er.cu.GetT2Chain0()
 }
 
