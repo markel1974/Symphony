@@ -211,22 +211,20 @@ func (er *OpsJump) InstOpRETcc(cpu *Z80) {
 	}
 }
 
-// InstOpRETN implements RETN (opcode 0xED 0x45).
-// INI(1) + RETN(1) + 12 padding = 14.
+// InstOpRETN implements RETN (opcode 0xED 0x45, 14 T-states: 5T ED M1/M2 + 1T + 8T).
 func (er *OpsJump) InstOpRETN(cpu *Z80) {
 	cpu.ExecRETN()
 	// MEMPTR rule: WZ = new PC popped from the stack.
 	cpu.wz = cpu.pc
-	cpu.next = er.cu.GetT12Chain0()
+	cpu.next = er.cu.GetT8Chain0()
 }
 
-// InstOpRETI implements RETI (opcode 0xED 0x4D).
-// INI(1) + RETI(1) + 12 padding = 14.
+// InstOpRETI implements RETI (opcode 0xED 0x4D, 14 T-states: 5T ED M1/M2 + 1T + 8T).
 func (er *OpsJump) InstOpRETI(cpu *Z80) {
 	cpu.ExecRETI()
 	// MEMPTR rule: WZ = new PC popped from the stack.
 	cpu.wz = cpu.pc
-	cpu.next = er.cu.GetT12Chain0()
+	cpu.next = er.cu.GetT8Chain0()
 }
 
 // InstOpRST implements RST n (opcodes 0xC7, 0xCF, 0xD7, 0xDF, 0xE7, 0xEF, 0xF7, 0xFF).

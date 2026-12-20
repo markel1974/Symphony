@@ -19,7 +19,7 @@ func NewOpsInterrupts(cu *ControlUnit) *OpsInterrupts {
 func (er *OpsInterrupts) InstOpNMI(cpu *Z80) {
 	cpu.PushStack(cpu.pc)
 	cpu.pc = 0x0066
-	cpu.r = (cpu.r + 1) & 0x7f
+	cpu.incR()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
@@ -31,7 +31,7 @@ func (er *OpsInterrupts) InstOpNMI(cpu *Z80) {
 func (er *OpsInterrupts) InstOpIRQ0(cpu *Z80) {
 	cpu.PushStack(cpu.pc)
 	cpu.pc = uint16(cpu.Acknowledge()) // set PC to the opcode from bus
-	cpu.r = (cpu.r + 1) & 0x7f
+	cpu.incR()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
@@ -41,7 +41,7 @@ func (er *OpsInterrupts) InstOpIRQ0(cpu *Z80) {
 func (er *OpsInterrupts) InstOpIRQ1(cpu *Z80) {
 	cpu.PushStack(cpu.pc)
 	cpu.pc = 0x0038
-	cpu.r = (cpu.r + 1) & 0x7f
+	cpu.incR()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
@@ -57,6 +57,6 @@ func (er *OpsInterrupts) InstOpIRQ2(cpu *Z80) {
 	lo := cpu.bus.Read(vec)
 	hi := cpu.bus.Read(vec + 1)
 	cpu.pc = uint16(hi)<<8 | uint16(lo)
-	cpu.r = (cpu.r + 1) & 0x7f
+	cpu.incR()
 	er.cu.ReturnToDispatcher(cpu)
 }

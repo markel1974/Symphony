@@ -433,41 +433,20 @@ func (er *OpsArithmetics) OpADCHL(cpu *Z80) {
 	}
 	er.adcSrc = src // Save for micro-op chain
 
-	cpu.next = er.microOpADCHLD1 // 15T total: 13 micro-op private
+	cpu.next = er.microOpADCHLD5 // 15T total: 5T ED M1/M2 + entry(1) + 9 micro-ops (D5..D13)
 }
 
-// microOpADCHLD1: D1 (T3) — fetch phase (noop, simulate operand fetch).
-func (er *OpsArithmetics) microOpADCHLD1(cpu *Z80) {
-	cpu.next = er.microOpADCHLD2
-}
-
-// microOpADCHLD2: D2 (T4) — fetch phase (noop).
-func (er *OpsArithmetics) microOpADCHLD2(cpu *Z80) {
-	cpu.next = er.microOpADCHLD3
-}
-
-// microOpADCHLD3: D3 (T5) — fetch phase (noop).
-func (er *OpsArithmetics) microOpADCHLD3(cpu *Z80) {
-	cpu.next = er.microOpADCHLD4
-}
-
-// microOpADCHLD4: D4 (T6) — load carry-in and old HL, compute WZ.
-func (er *OpsArithmetics) microOpADCHLD4(cpu *Z80) {
+// microOpADCHLD5: T7 — load carry-in/old HL and compute result, carry, half-carry, overflow.
+func (er *OpsArithmetics) microOpADCHLD5(cpu *Z80) {
 	carryIn := uint32(0)
 	if cpu.FlagIsSet(FLAG_C) {
 		carryIn = 1
 	}
 	er.adcCarryIn = carryIn
-	er.adcOldHL = cpu.EffHL() // With DD/FD prefix operate on IX/IY
-	cpu.wz = er.adcOldHL + 1  // MEMPTR rule: WZ = HL + 1
-	cpu.next = er.microOpADCHLD5
-}
-
-// microOpADCHLD5: D5 (T7) — compute result, carry, half-carry, overflow.
-func (er *OpsArithmetics) microOpADCHLD5(cpu *Z80) {
+	er.adcOldHL = cpu.EffHL()
+	cpu.wz = er.adcOldHL + 1
 	v := er.adcSrc
 	oldHL := er.adcOldHL
-	carryIn := er.adcCarryIn
 	res := uint32(oldHL) + uint32(v) + carryIn
 	carry := res > 0xFFFF
 	half := (oldHL&0x0FFF)+(v&0x0FFF)+uint16(carryIn) > 0x0FFF
@@ -548,41 +527,20 @@ func (er *OpsArithmetics) OpSBC16(cpu *Z80) {
 	}
 	er.adcSrc = src // Save for micro-op chain
 
-	cpu.next = er.microOpSBC16D1 // 15T total: 13 micro-op private
+	cpu.next = er.microOpSBC16D5 // 15T total: 5T ED M1/M2 + entry(1) + 9 micro-ops (D5..D13)
 }
 
-// microOpSBC16D1: D1 (T3) — fetch phase (noop, simulate operand fetch).
-func (er *OpsArithmetics) microOpSBC16D1(cpu *Z80) {
-	cpu.next = er.microOpSBC16D2
-}
-
-// microOpSBC16D2: D2 (T4) — fetch phase (noop).
-func (er *OpsArithmetics) microOpSBC16D2(cpu *Z80) {
-	cpu.next = er.microOpSBC16D3
-}
-
-// microOpSBC16D3: D3 (T5) — fetch phase (noop).
-func (er *OpsArithmetics) microOpSBC16D3(cpu *Z80) {
-	cpu.next = er.microOpSBC16D4
-}
-
-// microOpSBC16D4: D4 (T6) — load carry-in and old HL, compute WZ.
-func (er *OpsArithmetics) microOpSBC16D4(cpu *Z80) {
+// microOpSBC16D5: T7 — load carry-in/old HL and compute result, carry, half-carry, overflow.
+func (er *OpsArithmetics) microOpSBC16D5(cpu *Z80) {
 	carryIn := uint32(0)
 	if cpu.FlagIsSet(FLAG_C) {
 		carryIn = 1
 	}
 	er.adcCarryIn = carryIn
-	er.adcOldHL = cpu.EffHL() // With DD/FD prefix operate on IX/IY
-	cpu.wz = er.adcOldHL + 1  // MEMPTR rule: WZ = HL + 1
-	cpu.next = er.microOpSBC16D5
-}
-
-// microOpSBC16D5: D5 (T7) — compute result, carry, half-carry, overflow.
-func (er *OpsArithmetics) microOpSBC16D5(cpu *Z80) {
+	er.adcOldHL = cpu.EffHL()
+	cpu.wz = er.adcOldHL + 1
 	v := er.adcSrc
 	oldHL := er.adcOldHL
-	carryIn := er.adcCarryIn
 	res := uint32(oldHL) - uint32(v) - carryIn
 	carry := res > 0xFFFF // borrow
 	half := (oldHL & 0x0FFF) < (v&0x0FFF)+uint16(carryIn)

@@ -235,7 +235,7 @@ func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
 		sp:            c.Initial.SP,
 		pc:            c.Initial.PC,
 		i:             c.Initial.I,
-		r:             c.Initial.R & 0x7f,
+		r:             c.Initial.R,
 		ix:            c.Initial.IX,
 		iy:            c.Initial.IY,
 		im:            uint8(c.Initial.IM),
@@ -483,12 +483,10 @@ func runSSTCase(t *testing.T, c sstCase) {
 	if cpu.i != f.I {
 		t.Errorf("%s: I got 0x%02X, want 0x%02X", c.Name, cpu.i, f.I)
 	}
-	// R: compare against fixture's final.R value. The fixture contains the
-	// exact R value produced by the Z80 at the end of the instruction.
-	// Note: bit 7 of R never changes except with LD R,A; the emulator
-	// increments the 7 low bits on every opcode fetch.
-	if cpu.r&0x7f != f.R&0x7f {
-		t.Errorf("%s: R got 0x%02X, want 0x%02X", c.Name, cpu.r&0x7f, f.R&0x7f)
+	// R: compare full 8-bit R against fixture's final.R value.
+	// Bit 7 of R is written by LD R,A and preserved across M1 refresh increments.
+	if cpu.r != f.R {
+		t.Errorf("%s: R got 0x%02X, want 0x%02X", c.Name, cpu.r, f.R)
 	}
 	if cpu.im != uint8(f.IM) {
 		t.Errorf("%s: IM got %d, want %d", c.Name, cpu.im, f.IM)

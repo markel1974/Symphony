@@ -52,7 +52,7 @@ func (er *OpsED) InstOpIN(cpu *Z80) {
 	cpu.SetFlagValue(FLAG_N, false)
 	cpu.SetFlagValue(FLAG_C, c)
 
-	cpu.next = er.cu.GetT10Chain0()
+	cpu.next = er.cu.GetT6Chain0()
 }
 
 // InstOpOUT implements OUT (C),r (ED 41-79).
@@ -77,47 +77,42 @@ func (er *OpsED) InstOpOUT(cpu *Z80) {
 	}
 	cpu.bus.Out(port, val)
 
-	cpu.next = er.cu.GetT10Chain0()
+	cpu.next = er.cu.GetT6Chain0()
 }
 
-// InstOpIM0 implements IM 0: interrupt mode 0.
-// IM 0 is 8 T-states total: INI(1) + work(1) + 6 padding.
+// InstOpIM0 implements IM 0: interrupt mode 0 (8 T-states: 5T ED M1/M2 + 1T + 2T).
 //
 //go:nosplit
 func (er *OpsED) InstOpIM0(cpu *Z80) {
 	cpu.im = 0
-	cpu.next = er.cu.GetT6Chain0()
+	cpu.next = er.cu.GetT2Chain0()
 }
 
-// InstOpIM1 implements IM 1: interrupt mode 1.
-// IM 1 is 8 T-states total: INI(1) + work(1) + 6 padding.
+// InstOpIM1 implements IM 1: interrupt mode 1 (8 T-states: 5T ED M1/M2 + 1T + 2T).
 //
 //go:nosplit
 func (er *OpsED) InstOpIM1(cpu *Z80) {
 	cpu.im = 1
-	cpu.next = er.cu.GetT6Chain0()
+	cpu.next = er.cu.GetT2Chain0()
 }
 
-// InstOpIM2 implements IM 2: interrupt mode 2.
-// IM 2 is 8 T-states total: INI(1) + work(1) + 6 padding.
+// InstOpIM2 implements IM 2: interrupt mode 2 (8 T-states: 5T ED M1/M2 + 1T + 2T).
 //
 //go:nosplit
 func (er *OpsED) InstOpIM2(cpu *Z80) {
 	cpu.im = 2
-	cpu.next = er.cu.GetT6Chain0()
+	cpu.next = er.cu.GetT2Chain0()
 }
 
-// InstOpNEG implements NEG: A = -A, update flags.
-// NEG is 8 T-states total: INI(1) + EDPrefix(1) + work(1) + 5 padding.
+// InstOpNEG implements NEG: A = -A, update flags (8 T-states: 5T ED M1/M2 + 1T + 2T).
 //
 //go:nosplit
 func (er *OpsED) InstOpNEG(cpu *Z80) {
 	cpu.ExecNEG()
-	cpu.next = er.cu.GetT6Chain0()
+	cpu.next = er.cu.GetT2Chain0()
 }
 
-// InstOpLDAI implements LD A,I (0x57) or LD A,R (0x5F) based on opReg bit 3.
-// LD A,I / LD A,R is 9 T-states total: INI(1) + EDPrefix(1) + work(1) + 6 padding.
+// InstOpLDAI implements LD A,I (0x57) or LD A,R (0x5F) (9 T-states: 5T ED M1/M2 + 1T + 3T).
 //
 //go:nosplit
 func (er *OpsED) InstOpLDAI(cpu *Z80) {
@@ -126,38 +121,35 @@ func (er *OpsED) InstOpLDAI(cpu *Z80) {
 	} else {
 		cpu.ExecLDARI() // 0x57: LD A,I
 	}
-	cpu.next = er.cu.GetT7Chain0()
+	cpu.next = er.cu.GetT3Chain0()
 }
 
-// InstOpLDIAR implements LD I,A (0x47) or LD R,A (0x4F) based on opReg bit 3.
-// LD I,A / LD R,A is 9 T-states total: INI(1) + work(1) + 7 padding.
+// InstOpLDIAR implements LD I,A (0x47) or LD R,A (0x4F) (9 T-states: 5T ED M1/M2 + 1T + 3T).
 //
 //go:nosplit
 func (er *OpsED) InstOpLDIAR(cpu *Z80) {
 	if cpu.opReg&0x08 != 0 {
-		cpu.r = cpu.a & 0x7f
+		cpu.r = cpu.a
 	} else {
 		cpu.i = cpu.a
 	}
-	cpu.next = er.cu.GetT7Chain0()
+	cpu.next = er.cu.GetT3Chain0()
 }
 
-// InstOpRRD implements RRD: rotate right digits through A and (HL).
-// RRD is 18 T-states total: INI(1) + work(1) + 16 padding.
+// InstOpRRD implements RRD: rotate right digits through A and (HL) (18 T-states: 5T ED M1/M2 + 1T + 12T).
 //
 //go:nosplit
 func (er *OpsED) InstOpRRD(cpu *Z80) {
 	cpu.ExecRRD()
-	cpu.next = er.cu.GetT16Chain0()
+	cpu.next = er.cu.GetT12Chain0()
 }
 
-// InstOpRLDE implements RLD (ED prefix variant).
-// RLD is 18 T-states total: INI(1) + work(1) + 16 padding.
+// InstOpRLDE implements RLD (ED prefix variant, 18 T-states: 5T ED M1/M2 + 1T + 12T).
 //
 //go:nosplit
 func (er *OpsED) InstOpRLDE(cpu *Z80) {
 	cpu.ExecRLD()
-	cpu.next = er.cu.GetT16Chain0()
+	cpu.next = er.cu.GetT12Chain0()
 }
 
 // InstOpEDLDnnrr implements LD (nn),rr (ED 43/53/63/73).
@@ -191,8 +183,8 @@ func (er *OpsED) InstOpEDLDnnrr(cpu *Z80) {
 	// MEMPTR rule: WZ = addr + 1.
 	cpu.wz = addr + 1
 
-	// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 via T18Chain0
-	cpu.next = er.cu.GetT18Chain0()
+	// 20 T-states total: 5T ED M1/M2 + work(1) + 14 via T14Chain0
+	cpu.next = er.cu.GetT14Chain0()
 }
 
 // InstOpEDLDrrnn implements LD rr,(nn) (ED 4B/5B/6B/7B).
@@ -224,6 +216,6 @@ func (er *OpsED) InstOpEDLDrrnn(cpu *Z80) {
 		cpu.sp = val
 	}
 
-	// 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 via T18Chain0
-	cpu.next = er.cu.GetT18Chain0()
+	// 20 T-states total: 5T ED M1/M2 + work(1) + 14 via T14Chain0
+	cpu.next = er.cu.GetT14Chain0()
 }

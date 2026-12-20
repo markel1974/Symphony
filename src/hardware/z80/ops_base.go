@@ -46,26 +46,11 @@ func (er *OpsBase) OpDispatcher(cpu *Z80) {
 	cpu.prevF = cpu.f
 	cpu.fModified = false
 
-	// Fetch opcode and dispatch. M1 cycles increment R.
+	// Fetch opcode and dispatch. M1 cycles increment R (low 7 bits).
 	op := cpu.FetchByteR()
 	cpu.SetOpReg(op)
 
-	// Handle ED prefix inline to avoid extra T-state.
-	// In the real Z80, the ED prefix and following opcode are fetched in the
-	// same machine cycle, so they should only count as 1 T-state in this model.
-	if op == 0xED {
-		op = cpu.FetchByteR()
-		cpu.SetOpReg(op)
-		if fn := er.cu.GetEdTable(op); fn != nil {
-			cpu.next = fn
-			return
-		}
-		cpu.ExecEDDeprecated(op)
-		er.cu.ReturnToDispatcher(cpu)
-		return
-	}
-
-	// Look up in mode table and dispatch
+	// Look up in mode table and dispatch (0xED dispatches to OpEDPrefix).
 	if mt := er.cu.GetModeTable(op); mt != nil {
 		cpu.next = mt
 	} else {
@@ -123,47 +108,50 @@ func (er *OpsBase) OpNOP2(cpu *Z80) {
 // InstOpCBPrefix handles the CB prefix.
 // Implementation is in ops_cb.go.
 
-// OpEDPrefix handles the ED prefix: fetch the ED opcode and dispatch
-// through the ED table. Opcodes with dedicated micro-op chains run with
-// correct T-state timing; undefined ED opcodes act as 8 T-state NOPs.
+// OpEDPrefix handles the first M1 cycle of an ED-prefixed instruction after
+// OpDispatcher fetched 0xED at T1 (cyc 0). Any preceding DD/FD index prefix is
+// cancelled by ED on real Z80 silicon. After completing the 4 T-state M1 cycle
+// of 0xED (T1..T4), microOpEDPrefixFetch fetches the second opcode byte at T5
+// (cyc 4, start of the second M1 cycle) and dispatches through edTable.
 func (er *OpsBase) OpEDPrefix(cpu *Z80) {
+	cpu.indexPrefix = 0
+	cpu.next = er.microOpEDPrefixD1
+}
+
+// microOpEDPrefixD1: T3 (cyc 2) — M1 #1 refresh phase.
+func (er *OpsBase) microOpEDPrefixD1(cpu *Z80) {
+	cpu.next = er.microOpEDPrefixD2
+}
+
+// microOpEDPrefixD2: T4 (cyc 3) — M1 #1 decode/close phase.
+func (er *OpsBase) microOpEDPrefixD2(cpu *Z80) {
+	cpu.next = er.microOpEDPrefixFetch
+}
+
+// microOpEDPrefixFetch: T5 (cyc 4) — M1 #2 opcode fetch and ED dispatch.
+func (er *OpsBase) microOpEDPrefixFetch(cpu *Z80) {
 	op := cpu.FetchByteR()
 	cpu.SetOpReg(op)
 	if fn := er.cu.GetEdTable(op); fn != nil {
 		cpu.next = fn
 		return
 	}
-	// Undefined ED opcode acts as 8 T-state NOP: INI(1) + EDPrefix(1) + 6 micro-op private
+	cpu.next = er.OpEDNOP
+}
+
+// OpEDNOP completes an undefined ED-prefixed opcode as an 8 T-state NOP
+// (5T consumed by M1 #1 + M1 #2 fetch, plus 3T remaining: T6..T8).
+func (er *OpsBase) OpEDNOP(cpu *Z80) {
 	cpu.next = er.microOpEDNOPD1
 }
 
-// microOpEDNOPD1: D1 (T3) — noop.
+// microOpEDNOPD1: T7 (cyc 6) — M1 #2 refresh phase.
 func (er *OpsBase) microOpEDNOPD1(cpu *Z80) {
 	cpu.next = er.microOpEDNOPD2
 }
 
-// microOpEDNOPD2: D2 (T4) — noop.
+// microOpEDNOPD2: T8 (cyc 7) — M1 #2 close; return to dispatcher.
 func (er *OpsBase) microOpEDNOPD2(cpu *Z80) {
-	cpu.next = er.microOpEDNOPD3
-}
-
-// microOpEDNOPD3: D3 (T5) — noop.
-func (er *OpsBase) microOpEDNOPD3(cpu *Z80) {
-	cpu.next = er.microOpEDNOPD4
-}
-
-// microOpEDNOPD4: D4 (T6) — noop.
-func (er *OpsBase) microOpEDNOPD4(cpu *Z80) {
-	cpu.next = er.microOpEDNOPD5
-}
-
-// microOpEDNOPD5: D5 (T7) — noop.
-func (er *OpsBase) microOpEDNOPD5(cpu *Z80) {
-	cpu.next = er.microOpEDNOPD6
-}
-
-// microOpEDNOPD6: D6 (T8) — return to dispatcher.
-func (er *OpsBase) microOpEDNOPD6(cpu *Z80) {
 	er.cu.ReturnToDispatcher(cpu)
 }
 

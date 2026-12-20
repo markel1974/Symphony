@@ -89,6 +89,7 @@ type ControlUnit struct {
 	getInstOpDJNZ            func(cpu *Z80)
 	getInstOpCBPrefix        func(cpu *Z80)
 	getInstOpEDPrefix        func(cpu *Z80)
+	getInstOpEDNOP           func(cpu *Z80)
 	getInstOpIXPrefix        func(cpu *Z80)
 	getInstOpFDPrefix        func(cpu *Z80)
 	getInstOpDI              func(cpu *Z80)
@@ -298,6 +299,7 @@ func NewControlUnit() *ControlUnit {
 	er.addOpId(er.opsCB.InstOpCBPrefix, "instOpCBPrefix")
 	er.addOpId(er.opsCBX.InstOpIndexedCBPrefix, "instOpIndexedCBPrefix")
 	er.addOpId(er.opsBase.OpEDPrefix, "instOpEDPrefix")
+	er.addOpId(er.opsBase.OpEDNOP, "instOpEDNOP")
 	er.addOpId(er.ReturnToDispatcher, "returnToDispatcher")
 
 	er.buildAccessor()
@@ -526,7 +528,7 @@ func (er *ControlUnit) CreateModeTable() {
 	// ED instruction table — opcodes with dedicated micro-op chains.
 	// Initialize all ED opcodes to 8 T-state NOP (undefined ED opcodes).
 	for i := range er.edTable {
-		er.edTable[i] = er.GetT7Chain0()
+		er.edTable[i] = er.GetInstOpEDNOP()
 	}
 	// IN r,(C)
 	er.edTable[0x40] = er.GetInstOpIN()
@@ -937,6 +939,11 @@ func (er *ControlUnit) GetInstOpEDPrefix() func(cpu *Z80) {
 	return er.getInstOpEDPrefix
 }
 
+// GetInstOpEDNOP returns the 8 T-state undefined ED NOP completion handler.
+func (er *ControlUnit) GetInstOpEDNOP() func(cpu *Z80) {
+	return er.getInstOpEDNOP
+}
+
 // GetInstOpIXPrefix returns the instruction operation handler for the IX prefix.
 func (er *ControlUnit) GetInstOpIXPrefix() func(cpu *Z80) {
 	return er.getInstOpIXPrefix
@@ -1287,6 +1294,7 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpDJNZ = er.opsJump.InstOpDJNZ
 	er.getInstOpCBPrefix = er.opsCB.InstOpCBPrefix
 	er.getInstOpEDPrefix = er.opsBase.OpEDPrefix
+	er.getInstOpEDNOP = er.opsBase.OpEDNOP
 	er.getInstOpIXPrefix = er.opsBase.OpIXPrefix
 	er.getInstOpFDPrefix = er.opsBase.OpFDPrefix
 	er.getInstOpDI = er.opsMisc.InstOpDI

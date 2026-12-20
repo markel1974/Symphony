@@ -731,12 +731,19 @@ func (cpu *Z80) FetchByte() uint8 {
 	return v
 }
 
-// FetchByteR reads a byte from PC, advancing PC, and increments R.
+// incR increments the low 7 bits of R while preserving bit 7 (only LD R,A writes bit 7).
+//
+//go:nosplit
+func (cpu *Z80) incR() {
+	cpu.r = (cpu.r & 0x80) | ((cpu.r + 1) & 0x7f)
+}
+
+// FetchByteR reads a byte from PC, advancing PC, and increments the low 7 bits of R.
 // Used for M1 cycles (opcode fetches).
 func (cpu *Z80) FetchByteR() uint8 {
 	v := cpu.bus.Read(cpu.pc)
 	cpu.pc++
-	cpu.r = (cpu.r + 1) & 0x7F
+	cpu.incR()
 	return v
 }
 
@@ -2192,7 +2199,7 @@ func (cpu *Z80) ExecEDDeprecated(op uint8) {
 	case 0x47: // LD I,A
 		cpu.i = cpu.a
 	case 0x4F: // LD R,A
-		cpu.r = cpu.a & 0x7f
+		cpu.r = cpu.a
 	case 0x57: // LD A,I
 		cpu.a = cpu.i
 		cpu.SetFlagValue(FLAG_P, cpu.iff2)
