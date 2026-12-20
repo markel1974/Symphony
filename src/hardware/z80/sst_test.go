@@ -301,40 +301,66 @@ func newSSTHarness(cu *ControlUnit) (*Z80, *sstBus) {
 }
 
 func resetSSTCPU(cpu *Z80, c *sstCase) {
-	base := cpu.BaseComponent
-	bus := cpu.bus
-	cu := cpu.cu
+	cpu.Reset()
 
-	*cpu = Z80{
-		BaseComponent: base,
-		label:         "sst",
-		a:             c.Initial.A,
-		f:             c.Initial.F,
-		aP:            uint8(c.Initial.AFP >> 8),
-		fP:            uint8(c.Initial.AFP),
-		bc:            uint16(c.Initial.B)<<8 | uint16(c.Initial.C),
-		de:            uint16(c.Initial.D)<<8 | uint16(c.Initial.E),
-		hl:            uint16(c.Initial.H)<<8 | uint16(c.Initial.L),
-		bcP:           c.Initial.BCP,
-		deP:           c.Initial.DEP,
-		hlP:           c.Initial.HLP,
-		sp:            c.Initial.SP,
-		pc:            c.Initial.PC,
-		i:             c.Initial.I,
-		r:             c.Initial.R,
-		ix:            c.Initial.IX,
-		iy:            c.Initial.IY,
-		im:            uint8(c.Initial.IM),
-		iff1:          c.Initial.IFF1 != 0,
-		iff2:          c.Initial.IFF2 != 0,
-		eiDelay:       c.Initial.EI != 0,
-		wz:            c.Initial.WZ,
-		q:             uint8(c.Initial.Q),
-		bus:           bus,
-		cu:            cu,
-		next:          cu.GetInstOpINI(),
-	}
+	cpu.label = "sst"
+	cpu.a = c.Initial.A
+	cpu.f = c.Initial.F
+	cpu.aP = uint8(c.Initial.AFP >> 8)
+	cpu.fP = uint8(c.Initial.AFP)
+	cpu.bc = uint16(c.Initial.B)<<8 | uint16(c.Initial.C)
+	cpu.de = uint16(c.Initial.D)<<8 | uint16(c.Initial.E)
+	cpu.hl = uint16(c.Initial.H)<<8 | uint16(c.Initial.L)
+	cpu.bcP = c.Initial.BCP
+	cpu.deP = c.Initial.DEP
+	cpu.hlP = c.Initial.HLP
+	cpu.sp = c.Initial.SP
+	cpu.pc = c.Initial.PC
+	cpu.i = c.Initial.I
+	cpu.r = c.Initial.R
+	cpu.ix = c.Initial.IX
+	cpu.iy = c.Initial.IY
+	cpu.im = uint8(c.Initial.IM)
+	cpu.iff1 = c.Initial.IFF1 != 0
+	cpu.iff2 = c.Initial.IFF2 != 0
+	cpu.eiDelay = c.Initial.EI != 0
+	cpu.wz = c.Initial.WZ
+	cpu.q = uint8(c.Initial.Q)
 
+	/*
+		base := cpu.BaseComponent
+		bus := cpu.bus
+		cu := cpu.cu
+		*cpu = Z80{
+			BaseComponent: base,
+			label:         "sst",
+			a:             c.Initial.A,
+			f:             c.Initial.F,
+			aP:            uint8(c.Initial.AFP >> 8),
+			fP:            uint8(c.Initial.AFP),
+			bc:            uint16(c.Initial.B)<<8 | uint16(c.Initial.C),
+			de:            uint16(c.Initial.D)<<8 | uint16(c.Initial.E),
+			hl:            uint16(c.Initial.H)<<8 | uint16(c.Initial.L),
+			bcP:           c.Initial.BCP,
+			deP:           c.Initial.DEP,
+			hlP:           c.Initial.HLP,
+			sp:            c.Initial.SP,
+			pc:            c.Initial.PC,
+			i:             c.Initial.I,
+			r:             c.Initial.R,
+			ix:            c.Initial.IX,
+			iy:            c.Initial.IY,
+			im:            uint8(c.Initial.IM),
+			iff1:          c.Initial.IFF1 != 0,
+			iff2:          c.Initial.IFF2 != 0,
+			eiDelay:       c.Initial.EI != 0,
+			wz:            c.Initial.WZ,
+			q:             uint8(c.Initial.Q),
+			bus:           bus,
+			cu:            cu,
+			next:          cu.GetInstOpINI(),
+		}
+	*/
 }
 
 func TestSST(t *testing.T) {

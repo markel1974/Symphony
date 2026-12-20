@@ -21,7 +21,7 @@ const (
 
 // notReady represents an uninitialized or inactive state for dataRead and dataWrite in the Head struct.
 const (
-	notReady = 1
+	notReady = -1
 )
 
 // Head represents the read/write head of a disk drive, managing position, state, and data operations.
