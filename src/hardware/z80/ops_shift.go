@@ -156,25 +156,49 @@ func (er *OpsShift) instOpCCF1(cpu *Z80) {
 }
 
 // InstOpRLCA implements RLCA (rotate left circular accumulator, 4 T-states).
+// Public entry point: sets cpu.next to the private numbered chain.
 func (er *OpsShift) InstOpRLCA(cpu *Z80) {
+	cpu.next = er.instOpRLCAD1
+}
+
+// instOpRLCAD1: D1 — execute RLCA (rotate left circular) and set flags.
+func (er *OpsShift) instOpRLCAD1(cpu *Z80) {
 	cpu.ExecRLCA()
-	cpu.next = er.cu.GetT2Chain0()
+	cpu.next = er.cu.ReturnToDispatcher
 }
 
 // InstOpRRCA implements RRCA (rotate right circular accumulator, 4 T-states).
+// Public entry point: sets cpu.next to the private numbered chain.
 func (er *OpsShift) InstOpRRCA(cpu *Z80) {
+	cpu.next = er.instOpRRCAD1
+}
+
+// instOpRRCAD1: D1 — execute RRCA (rotate right circular) and set flags.
+func (er *OpsShift) instOpRRCAD1(cpu *Z80) {
 	cpu.ExecRRCA()
-	cpu.next = er.cu.GetT2Chain0()
+	cpu.next = er.cu.ReturnToDispatcher
 }
 
 // InstOpRLA implements RLA (rotate left accumulator, 4 T-states).
+// Public entry point: sets cpu.next to the private numbered chain.
 func (er *OpsShift) InstOpRLA(cpu *Z80) {
+	cpu.next = er.instOpRLAD1
+}
+
+// instOpRLAD1: D1 — execute RLA (rotate left through carry) and set flags.
+func (er *OpsShift) instOpRLAD1(cpu *Z80) {
 	cpu.ExecRLA()
-	cpu.next = er.cu.GetT2Chain0()
+	cpu.next = er.cu.ReturnToDispatcher
 }
 
 // InstOpRRA implements RRA (rotate right accumulator, 4 T-states).
+// Public entry point: sets cpu.next to the private numbered chain.
 func (er *OpsShift) InstOpRRA(cpu *Z80) {
+	cpu.next = er.instOpRRAD1
+}
+
+// instOpRRAD1: D1 — execute RRA (rotate right through carry) and set flags.
+func (er *OpsShift) instOpRRAD1(cpu *Z80) {
 	cpu.ExecRRA()
-	cpu.next = er.cu.GetT2Chain0()
+	cpu.next = er.cu.ReturnToDispatcher
 }
