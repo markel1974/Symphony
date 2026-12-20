@@ -663,7 +663,7 @@ func (cpu *Z80) SetWordReg(reg uint8, value uint16) {
 // Emulate executes exactly one micro-op — one T-state, one clock impulse.
 // It does NOT execute an instruction: the instruction's meaning is distributed
 // across the chain of micro-ops linked by cpu.next (see the Z80 type doc for
-// the three invariants). The decoder micro-op (InstOpINI) samples interrupts
+// the three invariants). The decoder micro-op (OpINI) samples interrupts
 // once per instruction boundary.
 //
 // Emulate satisfies the references.IHardware interface (Emulate() with no return
@@ -1406,9 +1406,8 @@ func (cpu *Z80) RotateFlags(v uint8) {
 	cpu.SetXY(v)
 }
 
-// ExecBlockTransfer executes a single LDI/LDD/LDIR/LDDR step.
-// Returns true if the instruction should repeat (PC rewound by 2), false if done.
-// ExecBlockTransferInc executes LDI: transfer (HL)->(DE), HL++, DE++, BC--.
+// ExecBlockTransferInc executes one Z80 LDI step, copying (HL) to (DE) and incrementing HL and DE.
+// It decrements BC and updates N, H, P/V, X, and Y flags.
 func (cpu *Z80) ExecBlockTransferInc() {
 	v := cpu.ReadEffHL()
 	cpu.bus.Write(cpu.de, v)

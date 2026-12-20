@@ -1,43 +1,31 @@
 package z80
 
-// Block transfer and I/O micro-op chains for Z80.
-//
-// These methods implement the ED-prefixed block instructions:
-// LDI, LDD, LDIR, LDDR, CPI, CPD, CPIR, CPDR, INI, IND, INIR, INDR,
-// OUTI, OUTD, OTIR, OTDR.
-//
-// Timing model: INI is the dispatcher fetch (1 T-state). Each block op
-// contributes 1 work micro-op plus padding to reach the total T-states:
-//   LDI/LDD/CPI/CPD/IND/INIR/INDR/OUTI/OUTD/OTIR/OTDR: 16 T-states
-//   LDIR/LDDR/CPIR/CPDR: 21 T-states (1 work + 1 repeat + 19 padding)
-
-// OpsBlock groups Z80 block instruction handlers and related dispatch logic for a control unit.
+// OpsBlock implements Z80 block transfer, compare, input, and output instruction handlers.
 type OpsBlock struct {
 	cu *ControlUnit
 }
 
-// NewOpsBlock creates an OpsBlock bound to the provided control unit.
+// NewOpsBlock creates an OpsBlock that uses the provided control unit.
 func NewOpsBlock(cu *ControlUnit) *OpsBlock {
 	return &OpsBlock{
 		cu: cu,
 	}
 }
 
-// InstOpLDI implements the LDI instruction (16 T-states).
-// INI(1) + LDI(1) + 14 padding = 16.
-func (er *OpsBlock) InstOpLDI(cpu *Z80) {
+// OpLDI executes the Z80 LDI block transfer, copying one byte and incrementing HL and DE.
+func (er *OpsBlock) OpLDI(cpu *Z80) {
 	cpu.ExecBlockTransferInc()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
-// InstOpLDD implements the LDD instruction (16 T-states).
-func (er *OpsBlock) InstOpLDD(cpu *Z80) {
+// OpLDD executes the Z80 LDD block transfer, decrementing source and destination, then schedules completion timing.
+func (er *OpsBlock) OpLDD(cpu *Z80) {
 	cpu.ExecBlockTransferDec()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
-// InstOpLDIR implements the LDIR instruction (21 T-states when repeating, 16 when done).
-func (er *OpsBlock) InstOpLDIR(cpu *Z80) {
+// OpLDIR executes the LDIR block transfer, repeating with extended timing until the transfer completes.
+func (er *OpsBlock) OpLDIR(cpu *Z80) {
 	if cpu.ExecBlockTransferIncRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
@@ -45,8 +33,8 @@ func (er *OpsBlock) InstOpLDIR(cpu *Z80) {
 	}
 }
 
-// InstOpLDDR implements the LDDR instruction (21 T-states when repeating, 16 when done).
-func (er *OpsBlock) InstOpLDDR(cpu *Z80) {
+// OpLDDR executes the repeated decrementing block transfer and schedules the next timing chain.
+func (er *OpsBlock) OpLDDR(cpu *Z80) {
 	if cpu.ExecBlockTransferDecRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
@@ -54,20 +42,21 @@ func (er *OpsBlock) InstOpLDDR(cpu *Z80) {
 	}
 }
 
-// InstOpCPI implements the CPI instruction (16 T-states).
-func (er *OpsBlock) InstOpCPI(cpu *Z80) {
+// OpCPI executes the Z80 CPI block compare-and-increment instruction and schedules the 14 T-state chain.
+func (er *OpsBlock) OpCPI(cpu *Z80) {
 	cpu.ExecBlockCompareInc()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
-// InstOpCPD implements the CPD instruction (16 T-states).
-func (er *OpsBlock) InstOpCPD(cpu *Z80) {
+// OpCPD executes the Z80 CPD block compare-decrement instruction and schedules the 14 T-state chain.
+func (er *OpsBlock) OpCPD(cpu *Z80) {
 	cpu.ExecBlockCompareDec()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
-// InstOpCPIR implements the CPIR instruction (21 T-states when repeating, 16 when done).
-func (er *OpsBlock) InstOpCPIR(cpu *Z80) {
+// OpCPIR executes the Z80 CPIR block compare, increment, and repeat instruction.
+// It schedules repeat or completion timing according to the compare result.
+func (er *OpsBlock) OpCPIR(cpu *Z80) {
 	if cpu.ExecBlockCompareIncRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
@@ -75,8 +64,8 @@ func (er *OpsBlock) InstOpCPIR(cpu *Z80) {
 	}
 }
 
-// InstOpCPDR implements the CPDR instruction (21 T-states when repeating, 16 when done).
-func (er *OpsBlock) InstOpCPDR(cpu *Z80) {
+// OpCPDR executes the Z80 CPDR block compare, decrementing and repeating until a match or BC reaches zero.
+func (er *OpsBlock) OpCPDR(cpu *Z80) {
 	if cpu.ExecBlockCompareDecRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
@@ -84,9 +73,8 @@ func (er *OpsBlock) InstOpCPDR(cpu *Z80) {
 	}
 }
 
-// InstOpINI is the main opcode dispatcher. It applies deferred EI,
-// checks for interrupts, handles halt, and fetches/dispatches the next opcode.
-func (er *OpsBlock) InstOpINI(cpu *Z80) {
+// OpINI dispatches the next instruction, handling interrupts, halt state, ED-prefixed opcodes, and undefined NOPs.
+func (er *OpsBlock) OpINI(cpu *Z80) {
 	// Check for interrupts and handle NMI/IRQ. Compute() also clears eiDelay.
 	if cpu.Compute() {
 		return
@@ -133,20 +121,20 @@ func (er *OpsBlock) InstOpINI(cpu *Z80) {
 	}
 }
 
-// InstOpEDINI implements the ED 0xA2 INI instruction (16 T-states).
-func (er *OpsBlock) InstOpEDINI(cpu *Z80) {
+// OpEDINI executes the ED-prefixed INI block input instruction and schedules the standard 14 T-state chain.
+func (er *OpsBlock) OpEDINI(cpu *Z80) {
 	cpu.ExecBlockInInc()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
-// InstOpIND implements the IND instruction (16 T-states).
-func (er *OpsBlock) InstOpIND(cpu *Z80) {
+// OpIND executes the Z80 IND block input instruction and schedules the 14 T-state chain.
+func (er *OpsBlock) OpIND(cpu *Z80) {
 	cpu.ExecBlockInDec()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
-// InstOpINIR implements the INIR instruction (21 T-states when repeating, 16 when done).
-func (er *OpsBlock) InstOpINIR(cpu *Z80) {
+// OpINIR executes the Z80 INIR block input instruction, repeating until the block count reaches zero.
+func (er *OpsBlock) OpINIR(cpu *Z80) {
 	if cpu.ExecBlockInIncRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
@@ -154,8 +142,8 @@ func (er *OpsBlock) InstOpINIR(cpu *Z80) {
 	}
 }
 
-// InstOpINDR implements the INDR instruction (21 T-states when repeating, 16 when done).
-func (er *OpsBlock) InstOpINDR(cpu *Z80) {
+// OpINDR executes the Z80 INDR block input instruction, repeating with decrement until the repeat condition ends.
+func (er *OpsBlock) OpINDR(cpu *Z80) {
 	if cpu.ExecBlockInDecRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
@@ -163,20 +151,20 @@ func (er *OpsBlock) InstOpINDR(cpu *Z80) {
 	}
 }
 
-// InstOpOUTI implements the OUTI instruction (16 T-states).
-func (er *OpsBlock) InstOpOUTI(cpu *Z80) {
+// OpOUTI executes the Z80 OUTI block output instruction and schedules the 14 T-state continuation.
+func (er *OpsBlock) OpOUTI(cpu *Z80) {
 	cpu.ExecBlockOutInc()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
-// InstOpOUTD implements the OUTD instruction (16 T-states).
-func (er *OpsBlock) InstOpOUTD(cpu *Z80) {
+// OpOUTD executes the Z80 OUTD block output instruction and schedules the standard 14 T-state chain.
+func (er *OpsBlock) OpOUTD(cpu *Z80) {
 	cpu.ExecBlockOutDec()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
-// InstOpOTIR implements the OTIR instruction (21 T-states when repeating, 16 when done).
-func (er *OpsBlock) InstOpOTIR(cpu *Z80) {
+// OpOTIR executes the Z80 OTIR block output instruction and schedules the repeat or completion timing.
+func (er *OpsBlock) OpOTIR(cpu *Z80) {
 	if cpu.ExecBlockOutIncRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
@@ -184,8 +172,8 @@ func (er *OpsBlock) InstOpOTIR(cpu *Z80) {
 	}
 }
 
-// InstOpOTDR implements the OTDR instruction (21 T-states when repeating, 16 when done).
-func (er *OpsBlock) InstOpOTDR(cpu *Z80) {
+// OpOTDR executes the Z80 OTDR block output decrement-repeat instruction and schedules the next timing chain.
+func (er *OpsBlock) OpOTDR(cpu *Z80) {
 	if cpu.ExecBlockOutDecRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
@@ -193,44 +181,44 @@ func (er *OpsBlock) InstOpOTDR(cpu *Z80) {
 	}
 }
 
-// InstOpLDDR1 performs one iteration of LDDR.
-func (er *OpsBlock) InstOpLDDR1(cpu *Z80) {
+// OpLDDR1 executes a decrementing block transfer step and returns control to the instruction dispatcher.
+func (er *OpsBlock) OpLDDR1(cpu *Z80) {
 	cpu.ExecBlockTransferDec()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
-// InstOpCPIR1 performs one iteration of CPIR.
-func (er *OpsBlock) InstOpCPIR1(cpu *Z80) {
+// OpCPIR1 executes the repeated incrementing block compare step and returns to the dispatcher.
+func (er *OpsBlock) OpCPIR1(cpu *Z80) {
 	cpu.ExecBlockCompareIncRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
-// InstOpCPDR1 performs one iteration of CPDR.
-func (er *OpsBlock) InstOpCPDR1(cpu *Z80) {
+// OpCPDR1 executes the repeated decrementing block compare step and returns control to the dispatcher.
+func (er *OpsBlock) OpCPDR1(cpu *Z80) {
 	cpu.ExecBlockCompareDecRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
-// InstOpINIR1 performs one iteration of INIR.
-func (er *OpsBlock) InstOpINIR1(cpu *Z80) {
+// OpINIR1 executes the INIR repeat micro-op and returns control to the instruction dispatcher.
+func (er *OpsBlock) OpINIR1(cpu *Z80) {
 	cpu.ExecBlockInIncRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
-// InstOpINDR1 performs one iteration of INDR.
-func (er *OpsBlock) InstOpINDR1(cpu *Z80) {
+// OpINDR1 completes the INDR repeat operation by executing decrementing block input and returning to the dispatcher.
+func (er *OpsBlock) OpINDR1(cpu *Z80) {
 	cpu.ExecBlockInDecRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
-// InstOpOTIR1 performs one iteration of OTIR.
-func (er *OpsBlock) InstOpOTIR1(cpu *Z80) {
+// OpOTIR1 executes one repeat step of the OTIR block output instruction and returns to the dispatcher.
+func (er *OpsBlock) OpOTIR1(cpu *Z80) {
 	cpu.ExecBlockOutIncRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
-// InstOpOTDR1 performs one iteration of OTDR.
-func (er *OpsBlock) InstOpOTDR1(cpu *Z80) {
+// OpOTDR1 executes the repeated decrementing block output step and returns control to the dispatcher.
+func (er *OpsBlock) OpOTDR1(cpu *Z80) {
 	cpu.ExecBlockOutDecRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }

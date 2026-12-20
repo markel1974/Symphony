@@ -216,7 +216,7 @@ func NewControlUnit() *ControlUnit {
 	er.opsMisc = NewOpsMisc(er)
 
 	// Instruction fetch / decode
-	er.addOpId(er.opsBlock.InstOpINI, "instOpINI")
+	er.addOpId(er.opsBlock.OpINI, "instOpINI")
 	er.addOpId(er.opsBase.OpHalt, "instOpHalt")
 
 	// Interrupt handlers
@@ -266,31 +266,31 @@ func NewControlUnit() *ControlUnit {
 	er.addOpId(er.opsShift.OpDAA, "instOpDAA")
 
 	// Search
-	er.addOpId(er.opsBlock.InstOpCPI, "instOpCPI")
-	er.addOpId(er.opsBlock.InstOpCPD, "instOpCPD")
-	er.addOpId(er.opsBlock.InstOpCPIR, "instOpCPIR")
-	er.addOpId(er.opsBlock.InstOpCPIR1, "instOpCPIR1")
-	er.addOpId(er.opsBlock.InstOpCPDR, "instOpCPDR")
-	er.addOpId(er.opsBlock.InstOpCPDR1, "instOpCPDR1")
-	er.addOpId(er.opsBlock.InstOpLDD, "instOpLDD")
-	er.addOpId(er.opsBlock.InstOpLDDR, "instOpLDDR")
-	er.addOpId(er.opsBlock.InstOpLDDR1, "instOpLDDR1")
-	er.addOpId(er.opsBlock.InstOpLDI, "instOpLDI")
-	er.addOpId(er.opsBlock.InstOpLDIR, "instOpLDIR")
+	er.addOpId(er.opsBlock.OpCPI, "instOpCPI")
+	er.addOpId(er.opsBlock.OpCPD, "instOpCPD")
+	er.addOpId(er.opsBlock.OpCPIR, "instOpCPIR")
+	er.addOpId(er.opsBlock.OpCPIR1, "instOpCPIR1")
+	er.addOpId(er.opsBlock.OpCPDR, "instOpCPDR")
+	er.addOpId(er.opsBlock.OpCPDR1, "instOpCPDR1")
+	er.addOpId(er.opsBlock.OpLDD, "instOpLDD")
+	er.addOpId(er.opsBlock.OpLDDR, "instOpLDDR")
+	er.addOpId(er.opsBlock.OpLDDR1, "instOpLDDR1")
+	er.addOpId(er.opsBlock.OpLDI, "instOpLDI")
+	er.addOpId(er.opsBlock.OpLDIR, "instOpLDIR")
 
 	// Block I/O
-	er.addOpId(er.opsBlock.InstOpINI, "instOpINI")
-	er.addOpId(er.opsBlock.InstOpINIR, "instOpINIR")
-	er.addOpId(er.opsBlock.InstOpINIR1, "instOpINIR1")
-	er.addOpId(er.opsBlock.InstOpIND, "instOpIND")
-	er.addOpId(er.opsBlock.InstOpINDR, "instOpINDR")
-	er.addOpId(er.opsBlock.InstOpINDR1, "instOpINDR1")
-	er.addOpId(er.opsBlock.InstOpOUTI, "instOpOUTI")
-	er.addOpId(er.opsBlock.InstOpOTIR, "instOpOTIR")
-	er.addOpId(er.opsBlock.InstOpOTIR1, "instOpOTIR1")
-	er.addOpId(er.opsBlock.InstOpOUTD, "instOpOUTD")
-	er.addOpId(er.opsBlock.InstOpOTDR, "instOpOTDR")
-	er.addOpId(er.opsBlock.InstOpOTDR1, "instOpOTDR1")
+	er.addOpId(er.opsBlock.OpINI, "instOpINI")
+	er.addOpId(er.opsBlock.OpINIR, "instOpINIR")
+	er.addOpId(er.opsBlock.OpINIR1, "instOpINIR1")
+	er.addOpId(er.opsBlock.OpIND, "instOpIND")
+	er.addOpId(er.opsBlock.OpINDR, "instOpINDR")
+	er.addOpId(er.opsBlock.OpINDR1, "instOpINDR1")
+	er.addOpId(er.opsBlock.OpOUTI, "instOpOUTI")
+	er.addOpId(er.opsBlock.OpOTIR, "instOpOTIR")
+	er.addOpId(er.opsBlock.OpOTIR1, "instOpOTIR1")
+	er.addOpId(er.opsBlock.OpOUTD, "instOpOUTD")
+	er.addOpId(er.opsBlock.OpOTDR, "instOpOTDR")
+	er.addOpId(er.opsBlock.OpOTDR1, "instOpOTDR1")
 
 	// Misc
 	er.addOpId(er.opsED.InstOpNEG, "instOpNEG")
@@ -1231,7 +1231,7 @@ func (er *ControlUnit) GetInstOpOTDR() func(cpu *Z80) {
 
 // buildAccessor initializes cached instruction and timing accessor closures to avoid getter allocations.
 func (er *ControlUnit) buildAccessor() {
-	er.getInstOpINI = er.opsBlock.InstOpINI
+	er.getInstOpINI = er.opsBlock.OpINI
 	er.getInstOpHalt = er.opsBase.OpHalt
 	er.getInstOpNOP = er.opsBase.OpNOP
 	er.getInstOpNOP1 = er.opsBase.OpNOP1
@@ -1335,22 +1335,22 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpLDHLhl = er.opsLoad.InstOpLDHLhl
 	er.getInstOpADCHL = er.opsArithmetics.OpADCHL
 	er.getInstOpSBC16 = er.opsArithmetics.OpSBC16
-	er.getInstOpLDI = er.opsBlock.InstOpLDI
-	er.getInstOpLDD = er.opsBlock.InstOpLDD
-	er.getInstOpLDIR = er.opsBlock.InstOpLDIR
-	er.getInstOpLDDR = er.opsBlock.InstOpLDDR
-	er.getInstOpCPI = er.opsBlock.InstOpCPI
-	er.getInstOpCPD = er.opsBlock.InstOpCPD
-	er.getInstOpCPIR = er.opsBlock.InstOpCPIR
-	er.getInstOpCPDR = er.opsBlock.InstOpCPDR
-	er.getInstOpIND = er.opsBlock.InstOpIND
-	er.getInstOpINIR = er.opsBlock.InstOpINIR
-	er.getInstOpINDR = er.opsBlock.InstOpINDR
-	er.getInstOpEDINI = er.opsBlock.InstOpEDINI
-	er.getInstOpOUTI = er.opsBlock.InstOpOUTI
-	er.getInstOpOUTD = er.opsBlock.InstOpOUTD
-	er.getInstOpOTIR = er.opsBlock.InstOpOTIR
-	er.getInstOpOTDR = er.opsBlock.InstOpOTDR
+	er.getInstOpLDI = er.opsBlock.OpLDI
+	er.getInstOpLDD = er.opsBlock.OpLDD
+	er.getInstOpLDIR = er.opsBlock.OpLDIR
+	er.getInstOpLDDR = er.opsBlock.OpLDDR
+	er.getInstOpCPI = er.opsBlock.OpCPI
+	er.getInstOpCPD = er.opsBlock.OpCPD
+	er.getInstOpCPIR = er.opsBlock.OpCPIR
+	er.getInstOpCPDR = er.opsBlock.OpCPDR
+	er.getInstOpIND = er.opsBlock.OpIND
+	er.getInstOpINIR = er.opsBlock.OpINIR
+	er.getInstOpINDR = er.opsBlock.OpINDR
+	er.getInstOpEDINI = er.opsBlock.OpEDINI
+	er.getInstOpOUTI = er.opsBlock.OpOUTI
+	er.getInstOpOUTD = er.opsBlock.OpOUTD
+	er.getInstOpOTIR = er.opsBlock.OpOTIR
+	er.getInstOpOTDR = er.opsBlock.OpOTDR
 
 	er.getMasterChain0 = er.MasterChain0
 	er.getMasterChain1 = er.MasterChain1

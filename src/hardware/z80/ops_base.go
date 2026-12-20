@@ -11,7 +11,7 @@ package z80
 // Instruction fetch / decode
 // ---------------------------------------------------------------------------
 
-// InstOpINI is the instruction fetch entry point: check for interrupts,
+// OpINI is the instruction fetch entry point: check for interrupts,
 // fetch the opcode, and dispatch to the first micro-op of the instruction.
 // NOTE: The actual implementation is in ops_block.go as a thin wrapper around
 // the verified execMain dispatcher. This file only contains other micro-ops.
