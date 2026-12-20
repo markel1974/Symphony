@@ -631,7 +631,7 @@ func (er *OpsArithmetics) OpINC8Reg(cpu *Z80) {
 // microOpINC8RegD1: D1 (T3) — first micro-op of T2 chain: read + inc + write + flags.
 func (er *OpsArithmetics) microOpINC8RegD1(cpu *Z80) {
 	reg := (cpu.opReg >> 3) & 0x07
-	cpu.IncDecReg(reg, true) // Read + inc + write + flags in one step
+	cpu.IncReg(reg) // Read + inc + write + flags in one step
 	cpu.next = er.microOpINC8RegD2
 }
 
@@ -648,7 +648,7 @@ func (er *OpsArithmetics) OpDEC8Reg(cpu *Z80) {
 // microOpDEC8RegD1: D1 (T3) — first micro-op of T2 chain: read + dec + write + flags.
 func (er *OpsArithmetics) microOpDEC8RegD1(cpu *Z80) {
 	reg := (cpu.opReg >> 3) & 0x07
-	cpu.IncDecReg(reg, false) // Read + dec + write + flags in one step
+	cpu.DecReg(reg) // Read + dec + write + flags in one step
 	cpu.next = er.microOpDEC8RegD2
 }
 
@@ -662,9 +662,7 @@ func (er *OpsArithmetics) OpINC8HL(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
 		cpu.DispByte() // Compute effAddr from displacement
 	}
-	v := cpu.IncReg(6, true)
-	_ = v
-	cpu.WriteEffHL(v)
+	cpu.IncReg(6) // Read + inc + write + flags in one step (case 6 uses ReadEffHL/WriteEffHL)
 	if cpu.indexPrefix != 0 {
 		cpu.next = er.microOpINC8HLPrefD1 // 23T total: 4 prefix + 1 INI + 1 entry + 17 micro-op private
 	} else {
@@ -807,8 +805,7 @@ func (er *OpsArithmetics) OpDEC8HL(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
 		cpu.DispByte() // Compute effAddr from displacement
 	}
-	v := cpu.IncReg(6, false)
-	cpu.WriteEffHL(v)
+	cpu.DecReg(6) // Read + dec + write + flags in one step (case 6 uses ReadEffHL/WriteEffHL)
 	if cpu.indexPrefix != 0 {
 		cpu.next = er.microOpDEC8HLPrefD1 // 23T total: 4 prefix + 1 INI + 1 entry + 17 micro-op private
 	} else {
