@@ -115,7 +115,7 @@ type ControlUnit struct {
 	getInstOpRRCA      func(cpu *Z80)
 	getInstOpRLA       func(cpu *Z80)
 	getInstOpRRA       func(cpu *Z80)
-	getCB1             func(cpu *Z80)
+	//getCB1             func(cpu *Z80)
 	//getCB2Reg                func(cpu *Z80)
 	//getCB2Mem                func(cpu *Z80)
 	getCBX1                  func(cpu *Z80)
@@ -1070,9 +1070,9 @@ func (er *ControlUnit) GetInstOpRRA() func(cpu *Z80) {
 }
 
 // GetCB1 returns the control callback for the next CB-prefixed instruction step.
-func (er *ControlUnit) GetCB1() func(cpu *Z80) {
-	return er.getCB1
-}
+//func (er *ControlUnit) GetCB1() func(cpu *Z80) {
+//	return er.getCB1
+//}
 
 // GetCB2Reg returns the control-unit step that writes a CB-prefixed result back to a register.
 //func (er *ControlUnit) GetCB2Reg() func(cpu *Z80) {
@@ -1320,7 +1320,7 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpRRCA = er.opsShift.OpRRCA
 	er.getInstOpRLA = er.opsShift.OpRLA
 	er.getInstOpRRA = er.opsShift.OpRRA
-	er.getCB1 = er.opsCB.OpCB1
+	//er.getCB1 = er.opsCB.OpCB1
 	//er.getCB2Reg = er.opsCB.OpCB2Reg
 	//er.getCB2Mem = er.opsCB.OpCB2Mem
 	er.getCBX1 = er.opsCBX.CBX1

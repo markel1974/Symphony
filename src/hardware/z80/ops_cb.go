@@ -28,10 +28,11 @@ func (er *OpsCB) OpCBPrefix(cpu *Z80) {
 	} else if cpu.cbPrefixReg == 6 {
 		cpu.effAddr = cpu.ReadEffAddr16()
 	}
-	cpu.next = er.cu.GetCB1()
+	cpu.next = er.dispatch
 }
 
-func (er *OpsCB) OpCB1(cpu *Z80) {
+// dispatch executes the decoded CB-prefixed operation, updates CPU state and flags, and schedules completion cycles.
+func (er *OpsCB) dispatch(cpu *Z80) {
 	reg := int(cpu.cbPrefixReg)
 	switch cpu.cbPrefixType {
 	case 0:
