@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/markel1974/symphony/src/kernel/component"
 )
@@ -145,37 +146,68 @@ func loadSSTCases(t *testing.T, path string) []sstCase {
 	return cases
 }
 
+type sstFile struct {
+	name  string
+	cases []sstCase
+}
+
 func TestSST(t *testing.T) {
 	dir := filepath.Join("..", "..", "..", "testdata", "sst", "v1")
 	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil || len(files) == 0 {
 		t.Skip("no SST fixtures; run .devcontainer/post_create.sh")
 	}
+
+	// Fase 1: caricamento completo in memoria
+	loadStart := time.Now()
+	loaded := make([]sstFile, 0, len(files))
 	total := 0
 	for _, file := range files {
-		file := file
-		base := filepath.Base(file)
-		t.Run(base, func(t *testing.T) {
-			cases := loadSSTCases(t, file)
-			total += len(cases)
-			for _, c := range cases {
-				t.Run(c.Name, func(t *testing.T) {
-					defer func() {
-						if t.Failed() {
-							failCount++
-							failedCases = append(failedCases, c.Name)
-						} else {
-							passCount++
-						}
-					}()
-					runSSTCase(t, c)
-				})
+		cases := loadSSTCases(t, file)
+		loaded = append(loaded, sstFile{
+			name:  filepath.Base(file),
+			cases: cases,
+		})
+		total += len(cases)
+	}
+	loadDur := time.Since(loadStart)
+	t.Logf("loaded %d files (%d cases) in %v", len(loaded), total, loadDur)
+
+	// Reset contatori globali e lettura env una sola volta
+	passCount = 0
+	failCount = 0
+	failedCases = failedCases[:0]
+	traceEnabled := os.Getenv("SST_TRACE") != ""
+	debugEnabled := os.Getenv("SST_DEBUG") != ""
+	cu := NewControlUnit()
+
+	// Fase 2: esecuzione pura da memoria
+	var totalTStates int64
+	runStart := time.Now()
+	for i := range loaded {
+		sf := &loaded[i]
+		t.Run(sf.name, func(t *testing.T) {
+			for j := range sf.cases {
+				c := &sf.cases[j]
+				beforeFailed := t.Failed()
+				totalTStates += int64(runSSTCase(t, cu, c, traceEnabled, debugEnabled))
+				if t.Failed() && !beforeFailed {
+					failCount++
+					failedCases = append(failedCases, c.Name)
+				} else {
+					passCount++
+				}
 			}
 		})
 	}
-	t.Logf("ran %d SST cases", total)
+	runDur := time.Since(runStart)
 
-	// Write summary report to test output file
+	nsPerT := float64(runDur.Nanoseconds()) / float64(totalTStates)
+	mhz := float64(totalTStates) / runDur.Seconds() / 1e6
+	t.Logf("ran %d SST cases (%d T-states) in %v (%.1f ns/T, %.2f MHz)",
+		total, totalTStates, runDur, nsPerT, mhz)
+
+	// Report su file
 	reportFile := filepath.Join(os.TempDir(), "sst-test-results.txt")
 	f, err := os.Create(reportFile)
 	if err != nil {
@@ -186,7 +218,8 @@ func TestSST(t *testing.T) {
 
 	_, _ = fmt.Fprintf(f, "SST Test Suite Results\n")
 	_, _ = fmt.Fprintf(f, "======================\n\n")
-	_, _ = fmt.Fprintf(f, "Total SST cases run: %d\n\n", total)
+	_, _ = fmt.Fprintf(f, "Total SST cases run: %d\n", total)
+	_, _ = fmt.Fprintf(f, "Load time: %v | Run time: %v (%.1f ns/T, %.2f MHz)\n\n", loadDur, runDur, nsPerT, mhz)
 
 	if passCount > 0 || failCount > 0 {
 		_, _ = fmt.Fprintf(f, "Pass rate: %.2f%% (%d passed, %d failed)\n", float64(passCount*100)/float64(passCount+failCount), passCount, failCount)
@@ -199,16 +232,13 @@ func TestSST(t *testing.T) {
 	}
 }
 
-func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
+func newSSTCPU(cu *ControlUnit, mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
 	bus := &sstBus{
 		mem:   mem,
 		ioMem: map[uint16]uint8{},
 	}
 	bus.inHandler = bus.inRead
 	bus.outHandler = bus.outWrite
-	// Seed I/O port values from the fixture's "ports" list. Each entry is
-	// [full16addr, data, "r"|"w"]; the CPU's In/Out calls use the full
-	// 16-bit address (A or B on the upper byte, n or C on the lower).
 	for _, p := range c.Ports {
 		if len(p) < 2 {
 			continue
@@ -241,12 +271,9 @@ func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
 		im:            uint8(c.Initial.IM),
 		iff1:          c.Initial.IFF1 != 0,
 		iff2:          c.Initial.IFF2 != 0,
-		// initial.ei is the deferred-enable (EI-pending) state at CPU
-		// construction — a randomized initial condition, not a marker
-		// that the instruction under test is EI.
-		eiDelay: c.Initial.EI != 0,
-		wz:      c.Initial.WZ,
-		q:       uint8(c.Initial.Q),
+		eiDelay:       c.Initial.EI != 0,
+		wz:            c.Initial.WZ,
+		q:             uint8(c.Initial.Q),
 		bus: &Bus{
 			BaseComponent: component.NewBaseComponent(),
 			Read:          bus.Read,
@@ -254,7 +281,7 @@ func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
 			In:            bus.inHandler,
 			Out:           bus.outHandler,
 		},
-		cu: NewControlUnit(),
+		cu: cu,
 	}
 	cpu.next = cpu.cu.GetInstOpINI()
 	return cpu, bus
@@ -264,31 +291,18 @@ func newSSTCPU(mem map[uint16]uint8, c *sstCase) (*Z80, *sstBus) {
 // In the micro-op model, each Emulate() call executes one micro-op (one machine
 // cycle). We run the dispatcher first, then run micro-ops until the instruction
 // completes (detected by the atInstructionBoundary flag).
-func runOneInstruction(t *testing.T, cpu *Z80, bus *sstBus) {
-	// Clear the boundary flag and run the dispatcher
+func runOneInstruction(t *testing.T, cpu *Z80, bus *sstBus, traceEnabled bool) {
 	cpu.atInstructionBoundary = false
-
-	// Count machine cycles as we execute micro-ops
 	cycles := 0
-	bus.cycles = 0 // Initialize cycle counter for bus logging
-	traceEnabled := os.Getenv("SST_TRACE") != ""
+	bus.cycles = 0
 	for {
 		cpu.Emulate()
 		cycles++
-		bus.cycles++ // Increment so bus.Read/Write see the current cycle number
-		//_totalCycles++
-
+		bus.cycles++
 		if traceEnabled {
 			t.Logf("  T%d: PC=0x%04X, A=0x%02X, B=0x%02X", cycles, cpu.pc, cpu.a, cpu.GetB())
 		}
-
-		// Stop when we reach an instruction boundary
-		if cpu.atInstructionBoundary {
-			break
-		}
-
-		// Safety limit
-		if cycles > 100 {
+		if cpu.atInstructionBoundary || cycles > 100 {
 			break
 		}
 	}
@@ -301,21 +315,15 @@ var (
 	failedCases []string
 )
 
-func runSSTCase(t *testing.T, c sstCase) {
+func runSSTCase(t *testing.T, cu *ControlUnit, c *sstCase, traceEnabled, debugEnabled bool) int {
 	t.Helper()
 
-	mem := map[uint16]uint8{}
+	mem := make(map[uint16]uint8, len(c.Initial.RAM))
 	for _, p := range c.Initial.RAM {
 		mem[p[0]] = uint8(p[1])
 	}
-	cpu, bus := newSSTCPU(mem, &c)
+	cpu, bus := newSSTCPU(cu, mem, c)
 
-	// Expected trace: SST records every T-state as [addr, data|null, "rwmi"]
-	// where the pin string is RD,WR,MREQ,IORQ ('-' = inactive). Memory
-	// accesses assert MREQ (index 2). Note: SST places the data-bus value
-	// on a *later* internal cycle for reads, so the data field in the MREQ
-	// cycle is null for reads and only meaningful for writes. We therefore
-	// compare address + direction only (data is verified via final RAM).
 	type expAccess struct {
 		cycle int
 		addr  uint16
@@ -327,32 +335,24 @@ func runSSTCase(t *testing.T, c sstCase) {
 			continue
 		}
 		s, ok := entry[2].(string)
-		if !ok || len(s) != 4 {
+		if !ok || len(s) != 4 || s[2] != 'm' {
 			continue
 		}
-		if s[2] != 'm' { // MREQ at index 2
-			continue
-		}
-		// Only the T+1 cycle of each memory access is the actual data transfer
-		// (T+0 = address setup, T+1 = MREQ+RD/WR, T+2 = cycle close)
 		if cycIdx > 0 && cycIdx < len(c.Cycles)-1 &&
 			c.Cycles[cycIdx-1][2] == s && c.Cycles[cycIdx+1][2] == s {
-			// This is a middle cycle of a multi-cycle access - skip
 			continue
 		}
 		addr := uint16(entry[0].(float64))
 		expected = append(expected, expAccess{cycle: cycIdx, addr: addr, write: s[1] == 'w'})
 	}
 
-	// Debug: print CPU state before execution
-	if os.Getenv("SST_DEBUG") != "" && c.Name == "01 0000" {
+	if debugEnabled && c.Name == "01 0000" {
 		t.Logf("BEFORE: PC=0x%04X, B=0x%02X, C=0x%02X, next=%v", cpu.pc, cpu.GetB(), cpu.GetC(), cpu.next != nil)
 	}
 
-	runOneInstruction(t, cpu, bus)
+	runOneInstruction(t, cpu, bus, traceEnabled)
 
-	// Debug: print CPU state after execution
-	if os.Getenv("SST_DEBUG") != "" && c.Name == "01 0000" {
+	if debugEnabled && c.Name == "01 0000" {
 		t.Logf("AFTER: PC=0x%04X, B=0x%02X, C=0x%02X", cpu.pc, cpu.GetB(), cpu.GetC())
 	}
 
@@ -362,10 +362,6 @@ func runSSTCase(t *testing.T, c sstCase) {
 		t.Errorf("%s: T-states got %d, want %d", c.Name, gotT, wantT)
 	}
 
-	// Compare the sequence of memory accesses (address + direction). Data
-	// values are not compared here: SST records read data on a later cycle
-	// and the fixture's MREQ-cycle data is null. Memory contents are
-	// verified separately against final.RAM below.
 	if len(bus.log) != len(expected) {
 		t.Errorf("%s: memory accesses got %d, want %d", c.Name, len(bus.log), len(expected))
 		for i := range bus.log {
@@ -387,15 +383,12 @@ func runSSTCase(t *testing.T, c sstCase) {
 		}
 	}
 
-	// Verify final memory contents.
 	for _, av := range c.Final.RAM {
 		if got := mem[av[0]]; uint16(got) != av[1] {
 			t.Errorf("%s: ram[0x%04X] = 0x%02X, want 0x%02X", c.Name, av[0], got, av[1])
 		}
 	}
 
-	// Compare I/O accesses. SST "ports" entries are [addr, data, "r"|"w"].
-	// We only check address + direction (data is not compared for reads).
 	type expIO struct {
 		cycle int
 		addr  uint16
@@ -433,7 +426,6 @@ func runSSTCase(t *testing.T, c sstCase) {
 		}
 	}
 
-	// Compare final registers.
 	f := c.Final
 	if uint16(cpu.a) != uint16(f.A) || cpu.f != f.F {
 		t.Errorf("%s: AF got 0x%04X, want 0x%04X", c.Name, uint16(cpu.a)<<8|uint16(cpu.f), uint16(f.A)<<8|uint16(f.F))
@@ -483,23 +475,18 @@ func runSSTCase(t *testing.T, c sstCase) {
 	if cpu.i != f.I {
 		t.Errorf("%s: I got 0x%02X, want 0x%02X", c.Name, cpu.i, f.I)
 	}
-	// R: compare full 8-bit R against fixture's final.R value.
-	// Bit 7 of R is written by LD R,A and preserved across M1 refresh increments.
 	if cpu.r != f.R {
 		t.Errorf("%s: R got 0x%02X, want 0x%02X", c.Name, cpu.r, f.R)
 	}
 	if cpu.im != uint8(f.IM) {
 		t.Errorf("%s: IM got %d, want %d", c.Name, cpu.im, f.IM)
 	}
-	// IFF1/IFF2 and the deferred-enable (EI-pending) state. SST "ei" is a
-	// randomized initial condition (initial.ei), not a marker that the
-	// instruction is EI. EI (0xFB) sets iff1/iff2 immediately and arms the
-	// flop (final.ei=1); DI (0xF3) clears both immediately (final.ei=0).
-	// Any other instruction leaves iff1/iff2/eiDelay unchanged.
 	if cpu.iff1 != (f.IFF1 != 0) || cpu.iff2 != (f.IFF2 != 0) {
 		t.Errorf("%s: iff got %v/%v, want %v/%v", c.Name, cpu.iff1, cpu.iff2, f.IFF1 != 0, f.IFF2 != 0)
 	}
 	if cpu.eiDelay != (f.EI != 0) {
 		t.Errorf("%s: eiDelay got %v, want %v", c.Name, cpu.eiDelay, f.EI != 0)
 	}
+
+	return gotT
 }
