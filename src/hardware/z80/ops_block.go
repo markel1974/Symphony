@@ -192,3 +192,45 @@ func (er *OpsBlock) InstOpOTDR(cpu *Z80) {
 		cpu.next = er.cu.GetT14Chain0() // 16 T-states total
 	}
 }
+
+// InstOpLDDR1 performs one iteration of LDDR.
+func (er *OpsBlock) InstOpLDDR1(cpu *Z80) {
+	cpu.ExecBlockTransferDec()
+	er.cu.ReturnToDispatcher(cpu)
+}
+
+// InstOpCPIR1 performs one iteration of CPIR.
+func (er *OpsBlock) InstOpCPIR1(cpu *Z80) {
+	cpu.ExecBlockCompareIncRepeat()
+	er.cu.ReturnToDispatcher(cpu)
+}
+
+// InstOpCPDR1 performs one iteration of CPDR.
+func (er *OpsBlock) InstOpCPDR1(cpu *Z80) {
+	cpu.ExecBlockCompareDecRepeat()
+	er.cu.ReturnToDispatcher(cpu)
+}
+
+// InstOpINIR1 performs one iteration of INIR.
+func (er *OpsBlock) InstOpINIR1(cpu *Z80) {
+	cpu.ExecBlockInIncRepeat()
+	er.cu.ReturnToDispatcher(cpu)
+}
+
+// InstOpINDR1 performs one iteration of INDR.
+func (er *OpsBlock) InstOpINDR1(cpu *Z80) {
+	cpu.ExecBlockInDecRepeat()
+	er.cu.ReturnToDispatcher(cpu)
+}
+
+// InstOpOTIR1 performs one iteration of OTIR.
+func (er *OpsBlock) InstOpOTIR1(cpu *Z80) {
+	cpu.ExecBlockOutIncRepeat()
+	er.cu.ReturnToDispatcher(cpu)
+}
+
+// InstOpOTDR1 performs one iteration of OTDR.
+func (er *OpsBlock) InstOpOTDR1(cpu *Z80) {
+	cpu.ExecBlockOutDecRepeat()
+	er.cu.ReturnToDispatcher(cpu)
+}

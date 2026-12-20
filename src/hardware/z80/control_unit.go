@@ -190,7 +190,6 @@ type ControlUnit struct {
 	opsJump        *OpsJump
 	opsShift       *OpsShift
 	opsInterrupts  *OpsInterrupts
-	opsIterations  *OpsIterations
 	opsMisc        *OpsMisc
 }
 
@@ -214,7 +213,6 @@ func NewControlUnit() *ControlUnit {
 	er.opsJump = NewOpsJump(er)
 	er.opsShift = NewOpsShift(er)
 	er.opsInterrupts = NewOpsInterrupts(er)
-	er.opsIterations = NewOpsIterations(er)
 	er.opsMisc = NewOpsMisc(er)
 
 	// Instruction fetch / decode
@@ -271,28 +269,28 @@ func NewControlUnit() *ControlUnit {
 	er.addOpId(er.opsBlock.InstOpCPI, "instOpCPI")
 	er.addOpId(er.opsBlock.InstOpCPD, "instOpCPD")
 	er.addOpId(er.opsBlock.InstOpCPIR, "instOpCPIR")
-	er.addOpId(er.opsIterations.InstOpCPIR1, "instOpCPIR1")
+	er.addOpId(er.opsBlock.InstOpCPIR1, "instOpCPIR1")
 	er.addOpId(er.opsBlock.InstOpCPDR, "instOpCPDR")
-	er.addOpId(er.opsIterations.InstOpCPDR1, "instOpCPDR1")
+	er.addOpId(er.opsBlock.InstOpCPDR1, "instOpCPDR1")
 	er.addOpId(er.opsBlock.InstOpLDD, "instOpLDD")
 	er.addOpId(er.opsBlock.InstOpLDDR, "instOpLDDR")
-	er.addOpId(er.opsIterations.InstOpLDDR1, "instOpLDDR1")
+	er.addOpId(er.opsBlock.InstOpLDDR1, "instOpLDDR1")
 	er.addOpId(er.opsBlock.InstOpLDI, "instOpLDI")
 	er.addOpId(er.opsBlock.InstOpLDIR, "instOpLDIR")
 
 	// Block I/O
 	er.addOpId(er.opsBlock.InstOpINI, "instOpINI")
 	er.addOpId(er.opsBlock.InstOpINIR, "instOpINIR")
-	er.addOpId(er.opsIterations.InstOpINIR1, "instOpINIR1")
+	er.addOpId(er.opsBlock.InstOpINIR1, "instOpINIR1")
 	er.addOpId(er.opsBlock.InstOpIND, "instOpIND")
 	er.addOpId(er.opsBlock.InstOpINDR, "instOpINDR")
-	er.addOpId(er.opsIterations.InstOpINDR1, "instOpINDR1")
+	er.addOpId(er.opsBlock.InstOpINDR1, "instOpINDR1")
 	er.addOpId(er.opsBlock.InstOpOUTI, "instOpOUTI")
 	er.addOpId(er.opsBlock.InstOpOTIR, "instOpOTIR")
-	er.addOpId(er.opsIterations.InstOpOTIR1, "instOpOTIR1")
+	er.addOpId(er.opsBlock.InstOpOTIR1, "instOpOTIR1")
 	er.addOpId(er.opsBlock.InstOpOUTD, "instOpOUTD")
 	er.addOpId(er.opsBlock.InstOpOTDR, "instOpOTDR")
-	er.addOpId(er.opsIterations.InstOpOTDR1, "instOpOTDR1")
+	er.addOpId(er.opsBlock.InstOpOTDR1, "instOpOTDR1")
 
 	// Misc
 	er.addOpId(er.opsED.InstOpNEG, "instOpNEG")
