@@ -191,7 +191,6 @@ type ControlUnit struct {
 	opsShift       *OpsShift
 	opsInterrupts  *OpsInterrupts
 	opsIterations  *OpsIterations
-	opsSplit       *OpsSplit
 	opsMisc        *OpsMisc
 }
 
@@ -216,7 +215,6 @@ func NewControlUnit() *ControlUnit {
 	er.opsShift = NewOpsShift(er)
 	er.opsInterrupts = NewOpsInterrupts(er)
 	er.opsIterations = NewOpsIterations(er)
-	er.opsSplit = NewOpsSplit(er)
 	er.opsMisc = NewOpsMisc(er)
 
 	// Instruction fetch / decode
@@ -1262,25 +1260,25 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpLDAI = er.opsED.InstOpLDAI
 	er.getInstOpEXAF = er.opsExchange.InstOpEXAF
 	er.getInstOpEXX = er.opsExchange.InstOpEXX
-	er.getInstOpINC8Reg = er.opsSplit.InstOpINC8Reg
-	er.getInstOpINC8HL = er.opsSplit.InstOpINC8HL
-	er.getInstOpDEC8Reg = er.opsSplit.InstOpDEC8Reg
-	er.getInstOpDEC8HL = er.opsSplit.InstOpDEC8HL
-	er.getInstOpLD8ImmA = er.opsSplit.InstOpLD8ImmA
-	er.getInstOpLD8ImmReg = er.opsSplit.InstOpLD8ImmReg
-	er.getInstOpLD8RegReg = er.opsSplit.InstOpLD8RegReg
-	er.getInstOpLD8ImmHL = er.opsSplit.InstOpLD8ImmHL
-	er.getInstOpLD8HL = er.opsSplit.InstOpLD8HL
-	er.getInstOpLD8RegHL = er.opsSplit.InstOpLD8RegHL
-	er.getInstOpLDAHL = er.opsSplit.InstOpLDAHL
-	er.getInstOpLDHLA = er.opsSplit.InstOpLDHLA
-	er.getInstOpLDAIX = er.opsSplit.InstOpLDAIX
-	er.getInstOpLDHLAIX = er.opsSplit.InstOpLDHLAIX
-	er.getInstOpLDnnHL = er.opsSplit.InstOpLDnnHL
-	er.getInstOpLDHLnn = er.opsSplit.InstOpLDHLnn
-	er.getInstOpLDnnA2 = er.opsSplit.InstOpLDnnA2
-	er.getInstOpLDAIX2 = er.opsSplit.InstOpLDAIX2
-	er.getInstOpLDAHLD = er.opsSplit.InstOpLDnnA
+	er.getInstOpINC8Reg = er.opsArithmetics.InstOpINC8Reg
+	er.getInstOpINC8HL = er.opsArithmetics.InstOpINC8HL
+	er.getInstOpDEC8Reg = er.opsArithmetics.InstOpDEC8Reg
+	er.getInstOpDEC8HL = er.opsArithmetics.InstOpDEC8HL
+	er.getInstOpLD8ImmA = er.opsLoad.InstOpLD8ImmA
+	er.getInstOpLD8ImmReg = er.opsLoad.InstOpLD8ImmReg
+	er.getInstOpLD8RegReg = er.opsLoad.InstOpLD8RegReg
+	er.getInstOpLD8ImmHL = er.opsLoad.InstOpLD8ImmHL
+	er.getInstOpLD8HL = er.opsLoad.InstOpLD8HL
+	er.getInstOpLD8RegHL = er.opsLoad.InstOpLD8RegHL
+	er.getInstOpLDAHL = er.opsLoad.InstOpLDAHL
+	er.getInstOpLDHLA = er.opsLoad.InstOpLDHLA
+	er.getInstOpLDAIX = er.opsLoad.InstOpLDAIX
+	er.getInstOpLDHLAIX = er.opsLoad.InstOpLDHLAIX
+	er.getInstOpLDnnHL = er.opsLoad.InstOpLDnnHL
+	er.getInstOpLDHLnn = er.opsLoad.InstOpLDHLnn
+	er.getInstOpLDnnA2 = er.opsLoad.InstOpLDnnA2
+	er.getInstOpLDAIX2 = er.opsLoad.InstOpLDAIX2
+	er.getInstOpLDAHLD = er.opsLoad.InstOpLDnnA
 	er.getInstOpADDHL = er.opsArithmetics.InstOpADDHL
 	er.getInstOpNEG = er.opsED.InstOpNEG
 	er.getInstOpRRD = er.opsED.InstOpRRD
@@ -1334,9 +1332,9 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpIndexWait1 = er.opsBase.InstOpIndexWait1
 	er.getInstOpIndexWait2 = er.opsBase.InstOpIndexWait2
 	er.getInstOpIndexWait3 = er.opsBase.InstOpIndexWait3
-	er.getInstOpLDHLbc = er.opsSplit.InstOpLDHLbc
-	er.getInstOpLDHLde = er.opsSplit.InstOpLDHLde
-	er.getInstOpLDHLhl = er.opsSplit.InstOpLDHLhl
+	er.getInstOpLDHLbc = er.opsLoad.InstOpLDHLbc
+	er.getInstOpLDHLde = er.opsLoad.InstOpLDHLde
+	er.getInstOpLDHLhl = er.opsLoad.InstOpLDHLhl
 	er.getInstOpADCHL = er.opsArithmetics.InstOpADCHL
 	er.getInstOpSBC16 = er.opsArithmetics.InstOpSBC16
 	er.getInstOpLDI = er.opsBlock.InstOpLDI

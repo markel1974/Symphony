@@ -898,9 +898,9 @@ func (er *OpsALU) instOpOrHLIdx13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 func (er *OpsALU) InstOpCpA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	switch {
-	case op&0xC0 == 0xC0: // immediate form: CP nn
+	case (op & 0xC0) == 0xC0: // immediate form: CP nn
 		cpu.next = er.instOpCpImm1
-	case op&0x07 == 6: // (HL) form
+	case (op & 0x07) == 6: // (HL) form
 		if cpu.indexPrefix != 0 {
 			cpu.next = er.instOpCpHLIdx1 // prefixed: 19T total
 		} else {

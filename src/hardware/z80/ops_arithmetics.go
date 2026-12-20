@@ -171,6 +171,52 @@ func (er *OpsArithmetics) InstOpDEC16(cpu *Z80) {
 	cpu.next = er.cu.GetT4Chain0()
 }
 
+// InstOpINC8Reg implements INC r (4 T-states).
+func (er *OpsArithmetics) InstOpINC8Reg(cpu *Z80) {
+	reg := (cpu.opReg >> 3) & 0x07
+	v := cpu.IncDecFlags(cpu.GetReg8Idx(reg), true)
+	cpu.SetReg8Idx(reg, v)
+	cpu.next = er.cu.GetT2Chain0()
+}
+
+// InstOpDEC8Reg implements DEC r (4 T-states).
+func (er *OpsArithmetics) InstOpDEC8Reg(cpu *Z80) {
+	reg := (cpu.opReg >> 3) & 0x07
+	v := cpu.IncDecFlags(cpu.GetReg8Idx(reg), false)
+	cpu.SetReg8Idx(reg, v)
+	cpu.next = er.cu.GetT2Chain0()
+}
+
+// InstOpINC8HL implements INC (HL) (11 T-states; 23 with DD/FD prefix).
+func (er *OpsArithmetics) InstOpINC8HL(cpu *Z80) {
+	if cpu.indexPrefix != 0 {
+		cpu.DispByte() // Compute effAddr from displacement
+	}
+	v := cpu.IncReg(6, true)
+	_ = v
+	cpu.WriteEffHL(v)
+	if cpu.indexPrefix != 0 {
+		cpu.next = er.cu.GetT17Chain0() // 4 prefix + 1 INI + 1 work + 17 padding = 23T
+	} else {
+		cpu.next = er.cu.GetT9Chain0() // 1 INI + 1 work + 9 padding = 11T
+	}
+}
+
+// InstOpDEC8HL implements DEC (HL) (11 T-states; 23 with DD/FD prefix).
+func (er *OpsArithmetics) InstOpDEC8HL(cpu *Z80) {
+	if cpu.indexPrefix != 0 {
+		cpu.DispByte() // Compute effAddr from displacement
+	}
+	v := cpu.IncReg(6, false)
+	_ = v
+	cpu.WriteEffHL(v)
+	if cpu.indexPrefix != 0 {
+		cpu.next = er.cu.GetT17Chain0() // 4 prefix + 1 INI + 1 work + 17 padding = 23T
+	} else {
+		cpu.next = er.cu.GetT9Chain0() // 1 INI + 1 work + 9 padding = 11T
+	}
+}
+
 // InstOpADDHL implements ADD HL,rr (11 T-states).
 func (er *OpsArithmetics) InstOpADDHL(cpu *Z80) {
 	var src uint16
