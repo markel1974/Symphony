@@ -26,19 +26,19 @@ func NewOpsBlock(cu *ControlUnit) *OpsBlock {
 // InstOpLDI implements the LDI instruction (16 T-states).
 // INI(1) + LDI(1) + 14 padding = 16.
 func (er *OpsBlock) InstOpLDI(cpu *Z80) {
-	cpu.ExecBlockTransfer(false, false)
+	cpu.ExecBlockTransferInc()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
 // InstOpLDD implements the LDD instruction (16 T-states).
 func (er *OpsBlock) InstOpLDD(cpu *Z80) {
-	cpu.ExecBlockTransfer(false, true)
+	cpu.ExecBlockTransferDec()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
 // InstOpLDIR implements the LDIR instruction (21 T-states when repeating, 16 when done).
 func (er *OpsBlock) InstOpLDIR(cpu *Z80) {
-	if cpu.ExecBlockTransfer(true, false) {
+	if cpu.ExecBlockTransferIncRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
 		cpu.next = er.cu.GetT14Chain0() // 16 T-states total
@@ -47,7 +47,7 @@ func (er *OpsBlock) InstOpLDIR(cpu *Z80) {
 
 // InstOpLDDR implements the LDDR instruction (21 T-states when repeating, 16 when done).
 func (er *OpsBlock) InstOpLDDR(cpu *Z80) {
-	if cpu.ExecBlockTransfer(true, true) {
+	if cpu.ExecBlockTransferDecRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
 		cpu.next = er.cu.GetT14Chain0() // 16 T-states total
@@ -56,19 +56,19 @@ func (er *OpsBlock) InstOpLDDR(cpu *Z80) {
 
 // InstOpCPI implements the CPI instruction (16 T-states).
 func (er *OpsBlock) InstOpCPI(cpu *Z80) {
-	cpu.ExecBlockCompare(false, false)
+	cpu.ExecBlockCompareInc()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
 // InstOpCPD implements the CPD instruction (16 T-states).
 func (er *OpsBlock) InstOpCPD(cpu *Z80) {
-	cpu.ExecBlockCompare(false, true)
+	cpu.ExecBlockCompareDec()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
 // InstOpCPIR implements the CPIR instruction (21 T-states when repeating, 16 when done).
 func (er *OpsBlock) InstOpCPIR(cpu *Z80) {
-	if cpu.ExecBlockCompare(true, false) {
+	if cpu.ExecBlockCompareIncRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
 		cpu.next = er.cu.GetT14Chain0() // 16 T-states total
@@ -77,7 +77,7 @@ func (er *OpsBlock) InstOpCPIR(cpu *Z80) {
 
 // InstOpCPDR implements the CPDR instruction (21 T-states when repeating, 16 when done).
 func (er *OpsBlock) InstOpCPDR(cpu *Z80) {
-	if cpu.ExecBlockCompare(true, true) {
+	if cpu.ExecBlockCompareDecRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
 		cpu.next = er.cu.GetT14Chain0() // 16 T-states total
@@ -135,19 +135,19 @@ func (er *OpsBlock) InstOpINI(cpu *Z80) {
 
 // InstOpEDINI implements the ED 0xA2 INI instruction (16 T-states).
 func (er *OpsBlock) InstOpEDINI(cpu *Z80) {
-	cpu.ExecBlockIn(false, false)
+	cpu.ExecBlockInInc()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
 // InstOpIND implements the IND instruction (16 T-states).
 func (er *OpsBlock) InstOpIND(cpu *Z80) {
-	cpu.ExecBlockIn(false, true)
+	cpu.ExecBlockInDec()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
 // InstOpINIR implements the INIR instruction (21 T-states when repeating, 16 when done).
 func (er *OpsBlock) InstOpINIR(cpu *Z80) {
-	if cpu.ExecBlockIn(true, false) {
+	if cpu.ExecBlockInIncRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
 		cpu.next = er.cu.GetT14Chain0() // 16 T-states total
@@ -156,7 +156,7 @@ func (er *OpsBlock) InstOpINIR(cpu *Z80) {
 
 // InstOpINDR implements the INDR instruction (21 T-states when repeating, 16 when done).
 func (er *OpsBlock) InstOpINDR(cpu *Z80) {
-	if cpu.ExecBlockIn(true, true) {
+	if cpu.ExecBlockInDecRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
 		cpu.next = er.cu.GetT14Chain0() // 16 T-states total
@@ -165,19 +165,19 @@ func (er *OpsBlock) InstOpINDR(cpu *Z80) {
 
 // InstOpOUTI implements the OUTI instruction (16 T-states).
 func (er *OpsBlock) InstOpOUTI(cpu *Z80) {
-	cpu.ExecBlockOut(false, false)
+	cpu.ExecBlockOutInc()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
 // InstOpOUTD implements the OUTD instruction (16 T-states).
 func (er *OpsBlock) InstOpOUTD(cpu *Z80) {
-	cpu.ExecBlockOut(false, true)
+	cpu.ExecBlockOutDec()
 	cpu.next = er.cu.GetT14Chain0()
 }
 
 // InstOpOTIR implements the OTIR instruction (21 T-states when repeating, 16 when done).
 func (er *OpsBlock) InstOpOTIR(cpu *Z80) {
-	if cpu.ExecBlockOut(true, false) {
+	if cpu.ExecBlockOutIncRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
 		cpu.next = er.cu.GetT14Chain0() // 16 T-states total
@@ -186,7 +186,7 @@ func (er *OpsBlock) InstOpOTIR(cpu *Z80) {
 
 // InstOpOTDR implements the OTDR instruction (21 T-states when repeating, 16 when done).
 func (er *OpsBlock) InstOpOTDR(cpu *Z80) {
-	if cpu.ExecBlockOut(true, true) {
+	if cpu.ExecBlockOutDecRepeat() {
 		cpu.next = er.cu.GetT19Chain0() // 21 T-states total
 	} else {
 		cpu.next = er.cu.GetT14Chain0() // 16 T-states total

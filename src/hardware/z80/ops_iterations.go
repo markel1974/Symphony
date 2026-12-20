@@ -14,42 +14,42 @@ func NewOpsIterations(cu *ControlUnit) *OpsIterations {
 
 // InstOpLDDR1 performs one iteration of LDDR.
 func (er *OpsIterations) InstOpLDDR1(cpu *Z80) {
-	cpu.ExecBlockTransfer(false, true)
+	cpu.ExecBlockTransferDec()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
 // InstOpCPIR1 performs one iteration of CPIR.
 func (er *OpsIterations) InstOpCPIR1(cpu *Z80) {
-	cpu.ExecBlockCompare(true, false)
+	cpu.ExecBlockCompareIncRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
 // InstOpCPDR1 performs one iteration of CPDR.
 func (er *OpsIterations) InstOpCPDR1(cpu *Z80) {
-	cpu.ExecBlockCompare(false, true)
+	cpu.ExecBlockCompareDecRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
 // InstOpINIR1 performs one iteration of INIR.
 func (er *OpsIterations) InstOpINIR1(cpu *Z80) {
-	cpu.ExecBlockIn(true, false)
+	cpu.ExecBlockInIncRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
 // InstOpINDR1 performs one iteration of INDR.
 func (er *OpsIterations) InstOpINDR1(cpu *Z80) {
-	cpu.ExecBlockIn(false, true)
+	cpu.ExecBlockInDecRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
 // InstOpOTIR1 performs one iteration of OTIR.
 func (er *OpsIterations) InstOpOTIR1(cpu *Z80) {
-	cpu.ExecBlockOut(true, false)
+	cpu.ExecBlockOutIncRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }
 
 // InstOpOTDR1 performs one iteration of OTDR.
 func (er *OpsIterations) InstOpOTDR1(cpu *Z80) {
-	cpu.ExecBlockOut(false, true)
+	cpu.ExecBlockOutDecRepeat()
 	er.cu.ReturnToDispatcher(cpu)
 }
