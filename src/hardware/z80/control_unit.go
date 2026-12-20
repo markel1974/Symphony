@@ -269,28 +269,21 @@ func NewControlUnit() *ControlUnit {
 	er.addOpId(er.opsBlock.OpCPI, "instOpCPI")
 	er.addOpId(er.opsBlock.OpCPD, "instOpCPD")
 	er.addOpId(er.opsBlock.OpCPIR, "instOpCPIR")
-	er.addOpId(er.opsBlock.OpCPIR1, "instOpCPIR1")
 	er.addOpId(er.opsBlock.OpCPDR, "instOpCPDR")
-	er.addOpId(er.opsBlock.OpCPDR1, "instOpCPDR1")
 	er.addOpId(er.opsBlock.OpLDD, "instOpLDD")
 	er.addOpId(er.opsBlock.OpLDDR, "instOpLDDR")
-	er.addOpId(er.opsBlock.OpLDDR1, "instOpLDDR1")
 	er.addOpId(er.opsBlock.OpLDI, "instOpLDI")
 	er.addOpId(er.opsBlock.OpLDIR, "instOpLDIR")
 
 	// Block I/O
 	//er.addOpId(er.opsBase.OpDispatcher, "instOpINI")
 	er.addOpId(er.opsBlock.OpINIR, "instOpINIR")
-	er.addOpId(er.opsBlock.OpINIR1, "instOpINIR1")
 	er.addOpId(er.opsBlock.OpIND, "instOpIND")
 	er.addOpId(er.opsBlock.OpINDR, "instOpINDR")
-	er.addOpId(er.opsBlock.OpINDR1, "instOpINDR1")
 	er.addOpId(er.opsBlock.OpOUTI, "instOpOUTI")
 	er.addOpId(er.opsBlock.OpOTIR, "instOpOTIR")
-	er.addOpId(er.opsBlock.OpOTIR1, "instOpOTIR1")
 	er.addOpId(er.opsBlock.OpOUTD, "instOpOUTD")
 	er.addOpId(er.opsBlock.OpOTDR, "instOpOTDR")
-	er.addOpId(er.opsBlock.OpOTDR1, "instOpOTDR1")
 
 	// Misc
 	er.addOpId(er.opsED.InstOpNEG, "instOpNEG")

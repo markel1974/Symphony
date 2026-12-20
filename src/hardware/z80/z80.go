@@ -37,6 +37,7 @@ const (
 )
 
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
 // Flag bit indexes (F: 7=S 6=Z 5=Y 4=H 3=X 2=PV 1=N 0=C)
 // ---------------------------------------------------------------------------
 
@@ -165,6 +166,10 @@ type Z80 struct {
 	cbPrefixBit   uint8
 	cbPrefixReg   uint8
 	cbPrefixPhase uint8
+
+	// blockSrc caches the source operand byte of a block transfer/compare
+	// between the memory-read micro step and the arithmetic micro step.
+	blockSrc uint8
 
 	// Undocumented internal registers (verified by SST fixtures)
 	wz        uint16 // MEMPTR: tracks last memory address accessed (for X/Y flag bits)
@@ -1680,7 +1685,7 @@ func (cpu *Z80) ExecBlockInDecRepeat() bool {
 
 	c := uint8(cpu.bc)
 	cpu.hl--
-	k := uint16(val) + uint16(uint8(c-1))
+	k := uint16(val) + uint16(c-1)
 
 	cpu.SetFlagValue(FLAG_Z, b == 0)
 	cpu.SetFlagValue(FLAG_S, b&0x80 != 0)
@@ -1840,6 +1845,190 @@ func (cpu *Z80) ExecBlockOutDecRepeat() bool {
 		return true
 	}
 	return false
+}
+
+// ---- Block-op micro steps --------------------------------------------------
+// Granular Z80 actions for the block-op micro-op chains in ops_block.go.
+// Each method performs one hardware action that happens in one T-state of
+// the instruction; the ExecBlock* methods above remain the single-call
+// reference used by the tests.
+
+// BlockReadSrc reads the source byte at (HL) into the block latch.
+// ED-prefixed block instructions always address (HL) directly, ignoring any DD/FD prefix.
+func (cpu *Z80) BlockReadSrc() {
+	cpu.blockSrc = cpu.bus.Read(cpu.hl)
+}
+
+// BlockReadPort reads one byte from I/O port (BC) into the block latch
+// before B is decremented (used by INI/IND/INIR/INDR during the IORQ T-state).
+func (cpu *Z80) BlockReadPort() {
+	cpu.blockSrc = cpu.bus.In(cpu.bc)
+}
+
+// BlockTransferStep performs the transfer write and register/flag updates
+// (reference ExecBlockTransfer* semantics): writes the latched source byte to
+// (DE), advances HL/DE by inc (+1/-1), decrements BC, and updates flags
+// N=0, H=0, P/V=(BC!=0), X/Y from n := A + src bits 3/1.
+func (cpu *Z80) BlockTransferStep(inc int) {
+	cpu.bus.Write(cpu.de, cpu.blockSrc)
+	if inc > 0 {
+		cpu.hl++
+		cpu.de++
+	} else {
+		cpu.hl--
+		cpu.de--
+	}
+	cpu.bc--
+
+	n := cpu.a + cpu.blockSrc
+	cpu.SetFlagValue(FLAG_N, false)
+	cpu.SetFlagValue(FLAG_H, false)
+	cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
+	cpu.SetFlagValue(FLAG_X, n&0x08 != 0)
+	cpu.SetFlagValue(FLAG_Y, n&0x02 != 0)
+}
+
+// BlockCompareStep performs the compare arithmetic (reference ExecBlockCompare*
+// semantics): diff := A - blockSrc, half-carry from the low nibbles, HL/BC/WZ
+// updated, flags N=1, H=half, P/V=(BC!=0), Z=(diff==0), S=(diff&0x80), and
+// X/Y from n := diff (decremented when half) bits 3/1.
+func (cpu *Z80) BlockCompareStep(inc int) {
+	a := cpu.a
+	v := cpu.blockSrc
+
+	if inc > 0 {
+		cpu.hl++
+	} else {
+		cpu.hl--
+	}
+	cpu.bc--
+
+	diff := a - v
+	half := (a & 0x0F) < (v & 0x0F)
+
+	cpu.SetFlagValue(FLAG_N, true)
+	cpu.SetFlagValue(FLAG_H, half)
+	cpu.SetFlagValue(FLAG_P, cpu.bc != 0)
+	cpu.SetFlagValue(FLAG_Z, diff == 0)
+	cpu.SetFlagValue(FLAG_S, diff&0x80 != 0)
+
+	n := diff
+	if half {
+		n--
+	}
+	cpu.SetFlagValue(FLAG_X, n&0x08 != 0)
+	cpu.SetFlagValue(FLAG_Y, n&0x02 != 0)
+
+	if inc > 0 {
+		cpu.wz++
+	} else {
+		cpu.wz--
+	}
+}
+
+// BlockInputStep performs the INI/IND memory write and register/flag updates
+// (reference ExecBlockIn* semantics): stores the byte latched by BlockReadPort
+// at (HL), updates WZ from pre-decrement BC (+/- 1), decrements B, advances HL,
+// and sets flags Z/S from B, N from bit 7 of the input byte, C/H from
+// k := val + uint8(C +/- 1), P/V from parityEven[(k&0x07)^B], and X/Y from B.
+func (cpu *Z80) BlockInputStep(inc int) {
+	val := cpu.blockSrc
+	cpu.bus.Write(cpu.hl, val)
+
+	if inc > 0 {
+		cpu.wz = cpu.bc + 1
+	} else {
+		cpu.wz = cpu.bc - 1
+	}
+
+	b := uint8(cpu.bc>>8) - 1
+	cpu.bc = uint16(b)<<8 | (cpu.bc & 0x00ff)
+
+	c := uint8(cpu.bc)
+	var k uint16
+	if inc > 0 {
+		cpu.hl++
+		k = uint16(val) + uint16(uint8(c+1))
+	} else {
+		cpu.hl--
+		k = uint16(val) + uint16(uint8(c-1))
+	}
+
+	cpu.SetFlagValue(FLAG_Z, b == 0)
+	cpu.SetFlagValue(FLAG_S, b&0x80 != 0)
+	cpu.SetFlagValue(FLAG_N, val&0x80 != 0)
+	cpu.SetFlagValue(FLAG_C, k > 0xff)
+	cpu.SetFlagValue(FLAG_H, k > 0xff)
+	cpu.SetFlagValue(FLAG_P, parityEven[(uint8(k)&0x07)^b])
+	cpu.SetXY(b)
+}
+
+// BlockOutputStep performs the OUTI/OUTD port write and register/flag updates
+// (reference ExecBlockOut* semantics): uses the byte latched in blockSrc by
+// BlockReadSrc, decrements B, updates WZ from the new BC (+/- 1), outputs the
+// byte to port BC, advances HL, and sets flags Z/S from B, N from bit 7 of the
+// output byte, C/H from k := val + L_after, P/V from parityEven[(k&0x07)^B],
+// and X/Y from B.
+func (cpu *Z80) BlockOutputStep(inc int) {
+	val := cpu.blockSrc
+
+	b := uint8(cpu.bc>>8) - 1
+	cpu.bc = uint16(b)<<8 | (cpu.bc & 0x00ff)
+	if inc > 0 {
+		cpu.wz = cpu.bc + 1
+	} else {
+		cpu.wz = cpu.bc - 1
+	}
+	cpu.bus.Out(cpu.bc, val)
+
+	if inc > 0 {
+		cpu.hl++
+	} else {
+		cpu.hl--
+	}
+
+	k := uint16(val) + uint16(uint8(cpu.hl))
+	cpu.SetFlagValue(FLAG_Z, b == 0)
+	cpu.SetFlagValue(FLAG_S, b&0x80 != 0)
+	cpu.SetFlagValue(FLAG_N, val&0x80 != 0)
+	cpu.SetFlagValue(FLAG_C, k > 0xff)
+	cpu.SetFlagValue(FLAG_H, k > 0xff)
+	cpu.SetFlagValue(FLAG_P, parityEven[(uint8(k)&0x07)^b])
+	cpu.SetXY(b)
+}
+
+// BlockRepeatFlagFix applies the P/V and H flag correction for repeating block
+// I/O ops (INIR/INDR/OTIR/OTDR) when B != 0 after the step (reference
+// ExecBlockIn/Out*Repeat semantics), using FLAG_C (k > 0xff) and blockSrc bit 7.
+func (cpu *Z80) BlockRepeatFlagFix() {
+	b := uint8(cpu.bc >> 8)
+	if b == 0 {
+		return
+	}
+	pv := cpu.GetFlag(FLAG_P)
+	if cpu.GetFlag(FLAG_C) {
+		if cpu.blockSrc&0x80 != 0 {
+			pv = pv == parityEven[(b-1)&0x07]
+			cpu.SetFlagValue(FLAG_H, (b&0x0f) == 0x00)
+		} else {
+			pv = pv == parityEven[(b+1)&0x07]
+			cpu.SetFlagValue(FLAG_H, (b&0x0f) == 0x0f)
+		}
+	} else {
+		pv = pv == parityEven[b&0x07]
+		cpu.SetFlagValue(FLAG_H, false)
+	}
+	cpu.SetFlagValue(FLAG_P, pv)
+}
+
+// BlockRepeatRewind is the +5 T-state tail of the R-prefixed block ops
+// (reference ExecBlock*Repeat semantics): rewinds the program counter by two
+// so the opcode is re-executed, sets wz to the new PC+1, and Y/X to the high
+// byte of the new PC.
+func (cpu *Z80) BlockRepeatRewind() {
+	cpu.pc -= 2
+	cpu.wz = cpu.pc + 1
+	cpu.SetXY(uint8(cpu.pc >> 8))
 }
 
 // ExecEDDeprecated executes legacy ED-prefixed Z80 opcodes not handled by the main ED dispatch table.
