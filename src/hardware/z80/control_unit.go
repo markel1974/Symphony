@@ -118,10 +118,10 @@ type ControlUnit struct {
 	//getCB1             func(cpu *Z80)
 	//getCB2Reg                func(cpu *Z80)
 	//getCB2Mem                func(cpu *Z80)
-	getCBX1                  func(cpu *Z80)
-	getCBX2                  func(cpu *Z80)
-	getCBX3                  func(cpu *Z80)
-	getCBX4                  func(cpu *Z80)
+	//getCBX1 func(cpu *Z80)
+	//getCBX2                  func(cpu *Z80)
+	//getCBX3                  func(cpu *Z80)
+	//getCBX4                  func(cpu *Z80)
 	getInstOpIndexedCBPrefix func(cpu *Z80)
 	getInstOpIndexWait1      func(cpu *Z80)
 	getInstOpIndexWait2      func(cpu *Z80)
@@ -287,17 +287,17 @@ func NewControlUnit() *ControlUnit {
 	er.addOpId(er.opsBlock.OpOTDR, "instOpOTDR")
 
 	// Misc
-	er.addOpId(er.opsED.InstOpNEG, "instOpNEG")
-	er.addOpId(er.opsED.InstOpRRD, "instOpRRD")
-	er.addOpId(er.opsED.InstOpRLDE, "instOpRLDE")
-	er.addOpId(er.opsED.InstOpLDIAR, "instOpLDIAR")
+	er.addOpId(er.opsED.OpNEG, "instOpNEG")
+	er.addOpId(er.opsED.OpRRD, "instOpRRD")
+	er.addOpId(er.opsED.OpRLDE, "instOpRLDE")
+	er.addOpId(er.opsED.OpLDIAR, "instOpLDIAR")
 	er.addOpId(er.opsBase.OpNOP, "instOpNOP")
 	er.addOpId(er.opsBase.OpNOP1, "instOpNOP1")
 	er.addOpId(er.opsBase.OpNOP2, "instOpNOP2")
 
 	// Prefix ops
 	er.addOpId(er.opsCB.OpCBPrefix, "instOpCBPrefix")
-	er.addOpId(er.opsCBX.InstOpIndexedCBPrefix, "instOpIndexedCBPrefix")
+	er.addOpId(er.opsCBX.OpIndexedCBPrefix, "instOpIndexedCBPrefix")
 	er.addOpId(er.opsBase.OpEDPrefix, "instOpEDPrefix")
 	er.addOpId(er.opsBase.OpEDNOP, "instOpEDNOP")
 	er.addOpId(er.ReturnToDispatcher, "returnToDispatcher")
@@ -1085,24 +1085,24 @@ func (er *ControlUnit) GetInstOpRRA() func(cpu *Z80) {
 //}
 
 // GetCBX1 returns the first indexed CB-prefix micro-op handler.
-func (er *ControlUnit) GetCBX1() func(cpu *Z80) {
-	return er.getCBX1
-}
+//func (er *ControlUnit) GetCBX1() func(cpu *Z80) {
+//	return er.getCBX1
+//}
 
 // GetCBX2 returns the control step for the indexed CB write-back phase.
-func (er *ControlUnit) GetCBX2() func(cpu *Z80) {
-	return er.getCBX2
-}
+//func (er *ControlUnit) GetCBX2() func(cpu *Z80) {
+//	return er.getCBX2
+//}
 
-// GetCBX3 returns the CBX3 execution handler for use with a Z80 CPU.
-func (er *ControlUnit) GetCBX3() func(cpu *Z80) {
-	return er.getCBX3
-}
+// GetCBX3 returns the microOpIndexedCBPrefixD3 execution handler for use with a Z80 CPU.
+//func (er *ControlUnit) GetCBX3() func(cpu *Z80) {
+//	return er.getCBX3
+//}
 
-// GetCBX4 returns the CBX4 control step for continuing DD/FD CB instruction padding.
-func (er *ControlUnit) GetCBX4() func(cpu *Z80) {
-	return er.getCBX4
-}
+// GetCBX4 returns the microOpIndexedCBPrefixD4 control step for continuing DD/FD CB instruction padding.
+//func (er *ControlUnit) GetCBX4() func(cpu *Z80) {
+//	return er.getCBX4
+//}
 
 // GetInstOpIndexedCBPrefix returns the operation handler for DD/FD CB indexed-bit instruction prefixes.
 func (er *ControlUnit) GetInstOpIndexedCBPrefix() func(cpu *Z80) {
@@ -1255,7 +1255,7 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpPOP = er.opsStack.InstOpPOP
 	er.getInstOpLDSPHL = er.opsLoad.InstOpLDSPHL
 	er.getInstOpLDSPnn = er.opsLoad.InstOpLDSPnn
-	er.getInstOpLDAI = er.opsED.InstOpLDAI
+	er.getInstOpLDAI = er.opsED.OpLDAI
 	er.getInstOpEXAF = er.opsExchange.InstOpEXAF
 	er.getInstOpEXX = er.opsExchange.InstOpEXX
 	er.getInstOpINC8Reg = er.opsArithmetics.OpINC8Reg
@@ -1278,19 +1278,19 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpLDAIX2 = er.opsLoad.InstOpLDAIX2
 	er.getInstOpLDAHLD = er.opsLoad.InstOpLDnnA
 	er.getInstOpADDHL = er.opsArithmetics.OpADDHL
-	er.getInstOpNEG = er.opsED.InstOpNEG
-	er.getInstOpRRD = er.opsED.InstOpRRD
-	er.getInstOpRLDE = er.opsED.InstOpRLDE
-	er.getInstOpEDLDnnrr = er.opsED.InstOpEDLDnnrr
-	er.getInstOpEDLDrrnn = er.opsED.InstOpEDLDrrnn
-	er.getInstOpLDIAR = er.opsED.InstOpLDIAR
-	er.getInstOpIN = er.opsED.InstOpIN
-	er.getInstOpOUT = er.opsED.InstOpOUT
+	er.getInstOpNEG = er.opsED.OpNEG
+	er.getInstOpRRD = er.opsED.OpRRD
+	er.getInstOpRLDE = er.opsED.OpRLDE
+	er.getInstOpEDLDnnrr = er.opsED.OpEDLDnnrr
+	er.getInstOpEDLDrrnn = er.opsED.OpEDLDrrnn
+	er.getInstOpLDIAR = er.opsED.OpLDIAR
+	er.getInstOpIN = er.opsED.OpIN
+	er.getInstOpOUT = er.opsED.OpOUT
 	er.getInstOpOUTn = er.opsMisc.InstOpOUTn
 	er.getInstOpINn = er.opsMisc.InstOpINn
-	er.getInstOpIM0 = er.opsED.InstOpIM0
-	er.getInstOpIM1 = er.opsED.InstOpIM1
-	er.getInstOpIM2 = er.opsED.InstOpIM2
+	er.getInstOpIM0 = er.opsED.OpIM0
+	er.getInstOpIM1 = er.opsED.OpIM1
+	er.getInstOpIM2 = er.opsED.OpIM2
 	er.getInstOpDJNZ = er.opsJump.InstOpDJNZ
 	er.getInstOpCBPrefix = er.opsCB.OpCBPrefix
 	er.getInstOpEDPrefix = er.opsBase.OpEDPrefix
@@ -1323,11 +1323,11 @@ func (er *ControlUnit) buildAccessor() {
 	//er.getCB1 = er.opsCB.OpCB1
 	//er.getCB2Reg = er.opsCB.OpCB2Reg
 	//er.getCB2Mem = er.opsCB.OpCB2Mem
-	er.getCBX1 = er.opsCBX.CBX1
-	er.getCBX2 = er.opsCBX.CBX2
-	er.getCBX3 = er.opsCBX.CBX3
-	er.getCBX4 = er.opsCBX.CBX4
-	er.getInstOpIndexedCBPrefix = er.opsCBX.InstOpIndexedCBPrefix
+	//er.getCBX1 = er.opsCBX.microOpIndexedCBPrefixD1
+	//er.getCBX2 = er.opsCBX.microOpIndexedCBPrefixD2
+	//er.getCBX3 = er.opsCBX.microOpIndexedCBPrefixD3
+	//er.getCBX4 = er.opsCBX.microOpIndexedCBPrefixD4
+	er.getInstOpIndexedCBPrefix = er.opsCBX.OpIndexedCBPrefix
 	er.getInstOpIndexWait1 = er.opsBase.OpIndexWait1
 	er.getInstOpIndexWait2 = er.opsBase.OpIndexWait2
 	er.getInstOpIndexWait3 = er.opsBase.OpIndexWait3

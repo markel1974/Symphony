@@ -1,34 +1,21 @@
 package z80
 
 // ops_cbx.go — DD/FD-prefixed 0xCB instruction chains (cycle-accurate).
-//
-// These are the indexed variants of the CB ops: after the DD/FD prefix the
-// opcode is 0xCB, then the displacement byte, then the CB operation itself.
-//
-// Timing model (from SST fixtures):
-//   - register form: 20 T-states, 5 MREQ accesses (the operand byte at IX+d IS
-//     read even though its value is unused)
-//   - memory form:   23 T-states, 6 MREQ accesses
-//
-// The INI fetch is 1 T-state, so the chain below supplies 19 (reg) / 22 (mem)
-// more micro-ops before returning to the dispatcher.
 
-// OpsCBX implements indexed CB-prefixed Z80 instruction micro-operations for DD/FD CB opcode handling.
+// OpsCBX implements indexed CB-prefixed Z80 operations using the associated control unit.
 type OpsCBX struct {
 	cu *ControlUnit
 }
 
-// NewOpsCBX creates an OpsCBX bound to the provided control unit.
+// NewOpsCBX creates an OpsCBX handler set bound to cu.
 func NewOpsCBX(cu *ControlUnit) *OpsCBX {
 	return &OpsCBX{
 		cu: cu,
 	}
 }
 
-// InstOpIndexedCBPrefix is entered after DD/FD + CB have been fetched by the
-// prefix dispatcher. It fetches the displacement and the CB opcode, decodes
-// them, and dispatches to the indexed CB micro-op chain.
-func (er *OpsCBX) InstOpIndexedCBPrefix(cpu *Z80) {
+// OpIndexedCBPrefix fetches the indexed CB displacement and opcode, reads the effective operand, and schedules execution.
+func (er *OpsCBX) OpIndexedCBPrefix(cpu *Z80) {
 	// The DD/FD prefix op already consumed the CB opcode byte; here we fetch
 	// the displacement byte (which forms the effective address) and then the
 	// CB operation byte.
@@ -49,12 +36,11 @@ func (er *OpsCBX) InstOpIndexedCBPrefix(cpu *Z80) {
 
 	// Keep the index prefix active so ReadEffHL/WriteEffHL resolve correctly.
 	// Dispatch to the first indexed CB phase.
-	cpu.next = er.cu.GetCBX1()
+	cpu.next = er.microOpIndexedCBPrefixD1
 }
 
-// CBX1 performs the CB operation on the indexed operand, then chains to the
-// write-back / padding phase.
-func (er *OpsCBX) CBX1(cpu *Z80) {
+// microOpIndexedCBPrefixD1 executes the indexed CB operation core and schedules write-back or padding.
+func (er *OpsCBX) microOpIndexedCBPrefixD1(cpu *Z80) {
 	switch cpu.cbPrefixType {
 	case 0: // rotate / shift
 		val := cpu.opVal
@@ -103,7 +89,7 @@ func (er *OpsCBX) CBX1(cpu *Z80) {
 		}
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
-		cpu.next = er.cu.GetCBX2()
+		cpu.next = er.microOpIndexedCBPrefixD2
 	case 1: // BIT
 		// BIT always operates on (IX+d), never on a register.
 		val := cpu.opVal
@@ -117,31 +103,27 @@ func (er *OpsCBX) CBX1(cpu *Z80) {
 		// BIT b,(IX/IY+d): X/Y come from the high byte of WZ (= IX+d).
 		cpu.SetXY(uint8(cpu.wz >> 8))
 		// BIT never writes back; jump straight to padding.
-		cpu.next = er.cu.GetCBX4()
+		cpu.next = er.microOpIndexedCBPrefixD4
 	case 2: // RES
 		// RES always operates on (IX+d).
 		val := cpu.opVal
 		val &^= 1 << cpu.cbPrefixBit
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
-		cpu.next = er.cu.GetCBX2()
+		cpu.next = er.microOpIndexedCBPrefixD2
 	case 3: // SET
 		// SET always operates on (IX+d).
 		val := cpu.opVal
 		val |= 1 << cpu.cbPrefixBit
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
-		cpu.next = er.cu.GetCBX2()
+		cpu.next = er.microOpIndexedCBPrefixD2
 	}
 }
 
-// CBX2 performs the write-back for memory-form ops, then dispatches to the
-// appropriate padding chain.
-//
-// UNDOCUMENTED BEHAVIOR: For DD/FD CB instructions (except BIT), the result is
-// written to BOTH (IX/IY+d) AND the target register. This is verified by SST
-// fixtures which show both memory and register being updated.
-func (er *OpsCBX) CBX2(cpu *Z80) {
+// microOpIndexedCBPrefixD2 writes the indexed CB result to memory and optional register.
+// It mirrors undocumented DD/FD CB writeback behavior, then advances to the final timing phase.
+func (er *OpsCBX) microOpIndexedCBPrefixD2(cpu *Z80) {
 	// Always write to memory for DD CB ops (undocumented behavior)
 	cpu.bus.Write(cpu.effAddr, cpu.opVal)
 
@@ -154,26 +136,20 @@ func (er *OpsCBX) CBX2(cpu *Z80) {
 		}
 	}
 
-	// All non-BIT ops go directly to CBX4 (skip CBX3 entirely)
-	cpu.next = er.cu.GetCBX4()
+	// All non-BIT ops go directly to microOpIndexedCBPrefixD4 (skip microOpIndexedCBPrefixD3 entirely)
+	cpu.next = er.microOpIndexedCBPrefixD4
 }
 
-// CBX3 is a single idle T-state that separates the write-back from the padding
-// for memory-form ops (keeps the access ordering clean).
-func (er *OpsCBX) CBX3(cpu *Z80) {
-	cpu.next = er.cu.GetCBX4()
+// microOpIndexedCBPrefixD3 advances indexed CB prefix execution to the final timing phase.
+func (er *OpsCBX) microOpIndexedCBPrefixD3(cpu *Z80) {
+	cpu.next = er.microOpIndexedCBPrefixD4
 }
 
-// CBX4 dispatches to the reusable padding chain that completes the T-state
-// budget. It is reached either directly (BIT, no write-back) or via CBX2/CBX3.
-//
-// Timing:
-//
-//	BIT: INI(1) + IXPrefix(1) + IndexedCBPrefix(1) + CBX1(1) + CBX4(1) + T16Chain0(15) = 20 T-states
-//	RLC/RES/SET: INI(1) + IXPrefix(1) + IndexedCBPrefix(1) + CBX1(1) + CBX2(1) + CBX3(1) + CBX4(1) + T17Chain0(17) = 23 T-states
-func (er *OpsCBX) CBX4(cpu *Z80) {
+// microOpIndexedCBPrefixD4 selects the final timing chain for indexed CB operations.
+// It uses the shorter BIT padding path and the longer path for rotate/shift, RES, and SET.
+func (er *OpsCBX) microOpIndexedCBPrefixD4(cpu *Z80) {
 	if cpu.cbPrefixType == 1 {
-		// BIT: 20 T-states total (INI + IXPrefix + IndexedCBPrefix + CBX1 + CBX4 + T15Chain0 = 5 + 15 = 20)
+		// BIT: 20 T-states total (INI + IXPrefix + IndexedCBPrefix + microOpIndexedCBPrefixD1 + microOpIndexedCBPrefixD4 + T15Chain0 = 5 + 15 = 20)
 		cpu.next = er.cu.GetT15Chain0()
 		return
 	}

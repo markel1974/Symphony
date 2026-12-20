@@ -18,7 +18,7 @@ func NewOpsED(cu *ControlUnit) *OpsED {
 	}
 }
 
-// InstOpIN implements IN r,(C) (ED 40-78).
+// OpIN implements IN r,(C) (ED 40-78).
 //
 // Real hardware (Zilog UM0080 + SST fixtures):
 //
@@ -34,7 +34,7 @@ func NewOpsED(cu *ControlUnit) *OpsED {
 //
 
 //go:nosplit
-func (er *OpsED) InstOpIN(cpu *Z80) {
+func (er *OpsED) OpIN(cpu *Z80) {
 	reg := (cpu.opReg >> 3) & 0x07
 	port := (uint16(cpu.GetB()) << 8) | uint16(cpu.GetC())
 	// MEMPTR rule: WZ = port + 1, before the destination register is written
@@ -55,14 +55,14 @@ func (er *OpsED) InstOpIN(cpu *Z80) {
 	cpu.next = er.cu.GetT6Chain0()
 }
 
-// InstOpOUT implements OUT (C),r (ED 41-79).
+// OpOUT implements OUT (C),r (ED 41-79).
 //
 // Same address rule as IN r,(C); flags are untouched. ED 0x71 (reg 6)
 // outputs a zero byte. R was already incremented by the ED-prefix fetch; do
 // not increment it again here.
 //
 //go:nosplit
-func (er *OpsED) InstOpOUT(cpu *Z80) {
+func (er *OpsED) OpOUT(cpu *Z80) {
 	reg := (cpu.opReg >> 3) & 0x07
 	port := (uint16(cpu.GetB()) << 8) | uint16(cpu.GetC())
 	// MEMPTR rule: WZ = port + 1, before the source register is read
@@ -80,42 +80,42 @@ func (er *OpsED) InstOpOUT(cpu *Z80) {
 	cpu.next = er.cu.GetT6Chain0()
 }
 
-// InstOpIM0 implements IM 0: interrupt mode 0 (8 T-states: 5T ED M1/M2 + 1T + 2T).
+// OpIM0 implements IM 0: interrupt mode 0 (8 T-states: 5T ED M1/M2 + 1T + 2T).
 //
 //go:nosplit
-func (er *OpsED) InstOpIM0(cpu *Z80) {
+func (er *OpsED) OpIM0(cpu *Z80) {
 	cpu.im = 0
 	cpu.next = er.cu.GetT2Chain0()
 }
 
-// InstOpIM1 implements IM 1: interrupt mode 1 (8 T-states: 5T ED M1/M2 + 1T + 2T).
+// OpIM1 implements IM 1: interrupt mode 1 (8 T-states: 5T ED M1/M2 + 1T + 2T).
 //
 //go:nosplit
-func (er *OpsED) InstOpIM1(cpu *Z80) {
+func (er *OpsED) OpIM1(cpu *Z80) {
 	cpu.im = 1
 	cpu.next = er.cu.GetT2Chain0()
 }
 
-// InstOpIM2 implements IM 2: interrupt mode 2 (8 T-states: 5T ED M1/M2 + 1T + 2T).
+// OpIM2 implements IM 2: interrupt mode 2 (8 T-states: 5T ED M1/M2 + 1T + 2T).
 //
 //go:nosplit
-func (er *OpsED) InstOpIM2(cpu *Z80) {
+func (er *OpsED) OpIM2(cpu *Z80) {
 	cpu.im = 2
 	cpu.next = er.cu.GetT2Chain0()
 }
 
-// InstOpNEG implements NEG: A = -A, update flags (8 T-states: 5T ED M1/M2 + 1T + 2T).
+// OpNEG implements NEG: A = -A, update flags (8 T-states: 5T ED M1/M2 + 1T + 2T).
 //
 //go:nosplit
-func (er *OpsED) InstOpNEG(cpu *Z80) {
+func (er *OpsED) OpNEG(cpu *Z80) {
 	cpu.ExecNEG()
 	cpu.next = er.cu.GetT2Chain0()
 }
 
-// InstOpLDAI implements LD A,I (0x57) or LD A,R (0x5F) (9 T-states: 5T ED M1/M2 + 1T + 3T).
+// OpLDAI implements LD A,I (0x57) or LD A,R (0x5F) (9 T-states: 5T ED M1/M2 + 1T + 3T).
 //
 //go:nosplit
-func (er *OpsED) InstOpLDAI(cpu *Z80) {
+func (er *OpsED) OpLDAI(cpu *Z80) {
 	if cpu.opReg&0x08 != 0 {
 		cpu.ExecLDARA() // 0x5F: LD A,R
 	} else {
@@ -124,10 +124,10 @@ func (er *OpsED) InstOpLDAI(cpu *Z80) {
 	cpu.next = er.cu.GetT3Chain0()
 }
 
-// InstOpLDIAR implements LD I,A (0x47) or LD R,A (0x4F) (9 T-states: 5T ED M1/M2 + 1T + 3T).
+// OpLDIAR implements LD I,A (0x47) or LD R,A (0x4F) (9 T-states: 5T ED M1/M2 + 1T + 3T).
 //
 //go:nosplit
-func (er *OpsED) InstOpLDIAR(cpu *Z80) {
+func (er *OpsED) OpLDIAR(cpu *Z80) {
 	if cpu.opReg&0x08 != 0 {
 		cpu.r = cpu.a
 	} else {
@@ -136,29 +136,29 @@ func (er *OpsED) InstOpLDIAR(cpu *Z80) {
 	cpu.next = er.cu.GetT3Chain0()
 }
 
-// InstOpRRD implements RRD: rotate right digits through A and (HL) (18 T-states: 5T ED M1/M2 + 1T + 12T).
+// OpRRD implements RRD: rotate right digits through A and (HL) (18 T-states: 5T ED M1/M2 + 1T + 12T).
 //
 //go:nosplit
-func (er *OpsED) InstOpRRD(cpu *Z80) {
+func (er *OpsED) OpRRD(cpu *Z80) {
 	cpu.ExecRRD()
 	cpu.next = er.cu.GetT12Chain0()
 }
 
-// InstOpRLDE implements RLD (ED prefix variant, 18 T-states: 5T ED M1/M2 + 1T + 12T).
+// OpRLDE implements RLD (ED prefix variant, 18 T-states: 5T ED M1/M2 + 1T + 12T).
 //
 //go:nosplit
-func (er *OpsED) InstOpRLDE(cpu *Z80) {
+func (er *OpsED) OpRLDE(cpu *Z80) {
 	cpu.ExecRLD()
 	cpu.next = er.cu.GetT12Chain0()
 }
 
-// InstOpEDLDnnrr implements LD (nn),rr (ED 43/53/63/73).
+// OpEDLDnnrr implements LD (nn),rr (ED 43/53/63/73).
 // Stores the selected 16-bit register to the address specified by the two bytes following the opcode.
 // The opcode byte has been fetched by OpEDPrefix; opReg holds the ED opcode.
 // 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 padding.
 //
 //go:nosplit
-func (er *OpsED) InstOpEDLDnnrr(cpu *Z80) {
+func (er *OpsED) OpEDLDnnrr(cpu *Z80) {
 	// Fetch the 16-bit address (little-endian)
 	addr := cpu.fetchWord()
 
@@ -187,13 +187,13 @@ func (er *OpsED) InstOpEDLDnnrr(cpu *Z80) {
 	cpu.next = er.cu.GetT14Chain0()
 }
 
-// InstOpEDLDrrnn implements LD rr,(nn) (ED 4B/5B/6B/7B).
+// OpEDLDrrnn implements LD rr,(nn) (ED 4B/5B/6B/7B).
 // Loads the selected 16-bit register from the address specified by the two bytes following the opcode.
 // The opcode byte has been fetched by OpEDPrefix; opReg holds the ED opcode.
 // 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 padding.
 //
 //go:nosplit
-func (er *OpsED) InstOpEDLDrrnn(cpu *Z80) {
+func (er *OpsED) OpEDLDrrnn(cpu *Z80) {
 	// Fetch the 16-bit address (little-endian)
 	addr := cpu.fetchWord()
 
