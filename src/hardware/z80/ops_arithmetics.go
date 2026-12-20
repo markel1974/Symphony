@@ -4,6 +4,10 @@ package z80
 type OpsArithmetics struct {
 	cu *ControlUnit
 
+	// INC/DEC (HL) micro-op temporary state
+	incOperand uint8 // operand read from memory for INC (HL)
+	decOperand uint8 // operand read from memory for DEC (HL)
+
 	// ADC/SBC HL,rr micro-op temporary state
 	adcSrc     uint16 // source register value for ADC/SBC HL
 	adcCarryIn uint32 // carry-in for ADC/SBC HL
@@ -175,73 +179,73 @@ func (er *OpsArithmetics) decReg(cpu *Z80, reg uint8) uint8 {
 
 // OpINC performs the register increment: INC r (4 reg-reg, 11 with (HL)).
 // Public entry point: dispatches to the appropriate micro-chain.
+// No Z80 action here: read+inc+write+flags happen in the micro-op chain
+// at the T-state prescribed by the hardware.
 func (er *OpsArithmetics) OpINC(cpu *Z80) {
-	r, val := cpu.ReadOperand()
-	result := cpu.IncFlags(val)
-
+	r := (cpu.opReg >> 3) & 0x07
 	if r == OPREG_HL {
-		cpu.WriteEffHL(result)
 		cpu.next = er.microOpINCHLD1 // 11T total: 9 micro-op private
-	} else if r == OPREG_A {
-		cpu.SetA(result)
-		cpu.next = er.microOpINCRegD1 // 4T total: 2 micro-op private
 	} else {
-		cpu.SetByteReg(r, result)
 		cpu.next = er.microOpINCRegD1 // 4T total: 2 micro-op private
 	}
 }
 
-// microOpINCRegD1: D1 (T3) — first micro-op of T2 chain.
+// microOpINCRegD1: D1 (T3) — read operand, increment, write back, flags.
 func (er *OpsArithmetics) microOpINCRegD1(cpu *Z80) {
+	reg := (cpu.opReg >> 3) & 0x07
+	er.incReg(cpu, reg)
 	cpu.next = er.microOpINCRegD2
 }
 
-// microOpINCRegD2: D2 (T4) — second micro-op of T2 chain, return to dispatcher.
+// microOpINCRegD2: D2 (T4) — return to dispatcher.
 func (er *OpsArithmetics) microOpINCRegD2(cpu *Z80) {
 	er.cu.ReturnToDispatcher(cpu)
 }
 
-// microOpINCHLD1: D1 (T3) — first micro-op of T9 chain.
+// microOpINCHLD1: D1 (T3) — fetch phase (noop).
 func (er *OpsArithmetics) microOpINCHLD1(cpu *Z80) {
 	cpu.next = er.microOpINCHLD2
 }
 
-// microOpINCHLD2: D2 (T4) — second micro-op of T9 chain.
+// microOpINCHLD2: D2 (T4) — fetch phase (noop).
 func (er *OpsArithmetics) microOpINCHLD2(cpu *Z80) {
 	cpu.next = er.microOpINCHLD3
 }
 
-// microOpINCHLD3: D3 (T5) — third micro-op of T9 chain.
+// microOpINCHLD3: D3 (T5) — read operand from memory at (HL).
 func (er *OpsArithmetics) microOpINCHLD3(cpu *Z80) {
+	er.incOperand = cpu.ReadEffHL()
 	cpu.next = er.microOpINCHLD4
 }
 
-// microOpINCHLD4: D4 (T6) — fourth micro-op of T9 chain.
+// microOpINCHLD4: D4 (T6) — increment operand.
 func (er *OpsArithmetics) microOpINCHLD4(cpu *Z80) {
+	er.incOperand = cpu.IncFlags(er.incOperand)
 	cpu.next = er.microOpINCHLD5
 }
 
-// microOpINCHLD5: D5 (T7) — fifth micro-op of T9 chain.
+// microOpINCHLD5: D5 (T7) — write result back to memory at (HL).
 func (er *OpsArithmetics) microOpINCHLD5(cpu *Z80) {
+	cpu.WriteEffHL(er.incOperand)
 	cpu.next = er.microOpINCHLD6
 }
 
-// microOpINCHLD6: D6 (T8) — sixth micro-op of T9 chain.
+// microOpINCHLD6: D6 (T8) — noop.
 func (er *OpsArithmetics) microOpINCHLD6(cpu *Z80) {
 	cpu.next = er.microOpINCHLD7
 }
 
-// microOpINCHLD7: D7 (T9) — seventh micro-op of T9 chain.
+// microOpINCHLD7: D7 (T9) — noop.
 func (er *OpsArithmetics) microOpINCHLD7(cpu *Z80) {
 	cpu.next = er.microOpINCHLD8
 }
 
-// microOpINCHLD8: D8 (T10) — eighth micro-op of T9 chain.
+// microOpINCHLD8: D8 (T10) — noop.
 func (er *OpsArithmetics) microOpINCHLD8(cpu *Z80) {
 	cpu.next = er.microOpINCHLD9
 }
 
-// microOpINCHLD9: D9 (T11) — ninth micro-op of T9 chain, return to dispatcher.
+// microOpINCHLD9: D9 (T11) — return to dispatcher.
 func (er *OpsArithmetics) microOpINCHLD9(cpu *Z80) {
 	er.cu.ReturnToDispatcher(cpu)
 }
@@ -252,73 +256,73 @@ func (er *OpsArithmetics) microOpINCHLD9(cpu *Z80) {
 
 // OpDEC performs the register decrement: DEC r (4 reg-reg, 11 with (HL)).
 // Public entry point: dispatches to the appropriate micro-chain.
+// No Z80 action here: read+dec+write+flags happen in the micro-op chain
+// at the T-state prescribed by the hardware.
 func (er *OpsArithmetics) OpDEC(cpu *Z80) {
-	r, val := cpu.ReadOperand()
-	result := cpu.DecFlags(val)
-
+	r := (cpu.opReg >> 3) & 0x07
 	if r == OPREG_HL {
-		cpu.WriteEffHL(result)
 		cpu.next = er.microOpDECLD1 // 11T total: 9 micro-op private
-	} else if r == OPREG_A {
-		cpu.SetA(result)
-		cpu.next = er.microOpDECRegD1 // 4T total: 2 micro-op private
 	} else {
-		cpu.SetByteReg(r, result)
 		cpu.next = er.microOpDECRegD1 // 4T total: 2 micro-op private
 	}
 }
 
-// microOpDECRegD1: D1 (T3) — first micro-op of T2 chain.
+// microOpDECRegD1: D1 (T3) — read operand, decrement, write back, flags.
 func (er *OpsArithmetics) microOpDECRegD1(cpu *Z80) {
+	reg := (cpu.opReg >> 3) & 0x07
+	er.decReg(cpu, reg)
 	cpu.next = er.microOpDECRegD2
 }
 
-// microOpDECRegD2: D2 (T4) — second micro-op of T2 chain, return to dispatcher.
+// microOpDECRegD2: D2 (T4) — return to dispatcher.
 func (er *OpsArithmetics) microOpDECRegD2(cpu *Z80) {
 	er.cu.ReturnToDispatcher(cpu)
 }
 
-// microOpDECLD1: D1 (T3) — first micro-op of T9 chain.
+// microOpDECLD1: D1 (T3) — fetch phase (noop).
 func (er *OpsArithmetics) microOpDECLD1(cpu *Z80) {
 	cpu.next = er.microOpDECLD2
 }
 
-// microOpDECLD2: D2 (T4) — second micro-op of T9 chain.
+// microOpDECLD2: D2 (T4) — fetch phase (noop).
 func (er *OpsArithmetics) microOpDECLD2(cpu *Z80) {
 	cpu.next = er.microOpDECLD3
 }
 
-// microOpDECLD3: D3 (T5) — third micro-op of T9 chain.
+// microOpDECLD3: D3 (T5) — read operand from memory at (HL).
 func (er *OpsArithmetics) microOpDECLD3(cpu *Z80) {
+	er.decOperand = cpu.ReadEffHL()
 	cpu.next = er.microOpDECLD4
 }
 
-// microOpDECLD4: D4 (T6) — fourth micro-op of T9 chain.
+// microOpDECLD4: D4 (T6) — decrement operand.
 func (er *OpsArithmetics) microOpDECLD4(cpu *Z80) {
+	er.decOperand = cpu.DecFlags(er.decOperand)
 	cpu.next = er.microOpDECLD5
 }
 
-// microOpDECLD5: D5 (T7) — fifth micro-op of T9 chain.
+// microOpDECLD5: D5 (T7) — write result back to memory at (HL).
 func (er *OpsArithmetics) microOpDECLD5(cpu *Z80) {
+	cpu.WriteEffHL(er.decOperand)
 	cpu.next = er.microOpDECLD6
 }
 
-// microOpDECLD6: D6 (T8) — sixth micro-op of T9 chain.
+// microOpDECLD6: D6 (T8) — noop.
 func (er *OpsArithmetics) microOpDECLD6(cpu *Z80) {
 	cpu.next = er.microOpDECLD7
 }
 
-// microOpDECLD7: D7 (T9) — seventh micro-op of T9 chain.
+// microOpDECLD7: D7 (T9) — noop.
 func (er *OpsArithmetics) microOpDECLD7(cpu *Z80) {
 	cpu.next = er.microOpDECLD8
 }
 
-// microOpDECLD8: D8 (T10) — eighth micro-op of T9 chain.
+// microOpDECLD8: D8 (T10) — noop.
 func (er *OpsArithmetics) microOpDECLD8(cpu *Z80) {
 	cpu.next = er.microOpDECLD9
 }
 
-// microOpDECLD9: D9 (T11) — ninth micro-op of T9 chain, return to dispatcher.
+// microOpDECLD9: D9 (T11) — return to dispatcher.
 func (er *OpsArithmetics) microOpDECLD9(cpu *Z80) {
 	er.cu.ReturnToDispatcher(cpu)
 }
@@ -329,8 +333,17 @@ func (er *OpsArithmetics) microOpDECLD9(cpu *Z80) {
 // OpINC16 implements INC rr (16-bit increment).
 // 6 T-states total: INI(1) + entry(1) + 4 micro-op private.
 func (er *OpsArithmetics) OpINC16(cpu *Z80) {
+	cpu.next = er.microOpINC16D1 // 6T total: 4 micro-op private
+}
+
+// microOpINC16D1: D1 (T3) — fetch phase (noop).
+func (er *OpsArithmetics) microOpINC16D1(cpu *Z80) {
+	cpu.next = er.microOpINC16D2
+}
+
+// microOpINC16D2: D2 (T4) — increment the register pair.
+func (er *OpsArithmetics) microOpINC16D2(cpu *Z80) {
 	op := cpu.GetOpReg()
-	// Perform the increment immediately (like the original code)
 	switch op {
 	case 0x03: // INC BC
 		cpu.bc++
@@ -345,21 +358,10 @@ func (er *OpsArithmetics) OpINC16(cpu *Z80) {
 	case 0x33: // INC SP
 		cpu.sp++
 	}
-
-	cpu.next = er.microOpINC16D1 // 6T total: 4 micro-op private
-}
-
-// microOpINC16D1: D1 (T3) — fetch phase (noop).
-func (er *OpsArithmetics) microOpINC16D1(cpu *Z80) {
-	cpu.next = er.microOpINC16D2
-}
-
-// microOpINC16D2: D2 (T4) — fetch phase (noop).
-func (er *OpsArithmetics) microOpINC16D2(cpu *Z80) {
 	cpu.next = er.microOpINC16D3
 }
 
-// microOpINC16D3: D3 (T5) — fetch phase (noop).
+// microOpINC16D3: D3 (T5) — write phase (noop).
 func (er *OpsArithmetics) microOpINC16D3(cpu *Z80) {
 	cpu.next = er.microOpINC16D4
 }
@@ -372,8 +374,17 @@ func (er *OpsArithmetics) microOpINC16D4(cpu *Z80) {
 // OpDEC16 implements DEC rr (16-bit decrement).
 // 6 T-states total: INI(1) + entry(1) + 4 micro-op private.
 func (er *OpsArithmetics) OpDEC16(cpu *Z80) {
+	cpu.next = er.microOpDEC16D1 // 6T total: 4 micro-op private
+}
+
+// microOpDEC16D1: D1 (T3) — fetch phase (noop).
+func (er *OpsArithmetics) microOpDEC16D1(cpu *Z80) {
+	cpu.next = er.microOpDEC16D2
+}
+
+// microOpDEC16D2: D2 (T4) — decrement the register pair.
+func (er *OpsArithmetics) microOpDEC16D2(cpu *Z80) {
 	op := cpu.GetOpReg()
-	// Perform the decrement immediately (like the original code)
 	switch op {
 	case 0x0B: // DEC BC
 		cpu.bc--
@@ -388,21 +399,10 @@ func (er *OpsArithmetics) OpDEC16(cpu *Z80) {
 	case 0x3B: // DEC SP
 		cpu.sp--
 	}
-
-	cpu.next = er.microOpDEC16D1 // 6T total: 4 micro-op private
-}
-
-// microOpDEC16D1: D1 (T3) — fetch phase (noop).
-func (er *OpsArithmetics) microOpDEC16D1(cpu *Z80) {
-	cpu.next = er.microOpDEC16D2
-}
-
-// microOpDEC16D2: D2 (T4) — fetch phase (noop).
-func (er *OpsArithmetics) microOpDEC16D2(cpu *Z80) {
 	cpu.next = er.microOpDEC16D3
 }
 
-// microOpDEC16D3: D3 (T5) — fetch phase (noop).
+// microOpDEC16D3: D3 (T5) — write phase (noop).
 func (er *OpsArithmetics) microOpDEC16D3(cpu *Z80) {
 	cpu.next = er.microOpDEC16D4
 }
@@ -783,233 +783,243 @@ func (er *OpsArithmetics) microOpDEC8RegD2(cpu *Z80) {
 }
 
 // OpINC8HL implements INC (HL) (11 T-states; 23 with DD/FD prefix).
+// No Z80 action here: read+inc+write+flags happen in the micro-op chain
+// at the T-state prescribed by the hardware.
 func (er *OpsArithmetics) OpINC8HL(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
-		cpu.DispByte() // Compute effAddr from displacement
-	}
-	er.incReg(cpu, 6)
-	if cpu.indexPrefix != 0 {
+		cpu.DispByte()                    // Compute effAddr from displacement
 		cpu.next = er.microOpINC8HLPrefD1 // 23T total: 4 prefix + 1 INI + 1 entry + 17 micro-op private
 	} else {
 		cpu.next = er.microOpINC8HLD1 // 11T total: 9 micro-op private
 	}
 }
 
-// microOpINC8HLD1: D1 (T3) — first micro-op of T9 chain.
+// microOpINC8HLD1: D1 (T3) — fetch phase (noop).
 func (er *OpsArithmetics) microOpINC8HLD1(cpu *Z80) {
 	cpu.next = er.microOpINC8HLD2
 }
 
-// microOpINC8HLD2: D2 (T4) — second micro-op of T9 chain.
+// microOpINC8HLD2: D2 (T4) — fetch phase (noop).
 func (er *OpsArithmetics) microOpINC8HLD2(cpu *Z80) {
 	cpu.next = er.microOpINC8HLD3
 }
 
-// microOpINC8HLD3: D3 (T5) — third micro-op of T9 chain.
+// microOpINC8HLD3: D3 (T5) — read operand from memory at (HL).
 func (er *OpsArithmetics) microOpINC8HLD3(cpu *Z80) {
+	er.incOperand = cpu.ReadEffHL()
 	cpu.next = er.microOpINC8HLD4
 }
 
-// microOpINC8HLD4: D4 (T6) — fourth micro-op of T9 chain.
+// microOpINC8HLD4: D4 (T6) — increment operand.
 func (er *OpsArithmetics) microOpINC8HLD4(cpu *Z80) {
+	er.incOperand = cpu.IncFlags(er.incOperand)
 	cpu.next = er.microOpINC8HLD5
 }
 
-// microOpINC8HLD5: D5 (T7) — fifth micro-op of T9 chain.
+// microOpINC8HLD5: D5 (T7) — write result back to memory at (HL).
 func (er *OpsArithmetics) microOpINC8HLD5(cpu *Z80) {
+	cpu.WriteEffHL(er.incOperand)
 	cpu.next = er.microOpINC8HLD6
 }
 
-// microOpINC8HLD6: D6 (T8) — sixth micro-op of T9 chain.
+// microOpINC8HLD6: D6 (T8) — noop.
 func (er *OpsArithmetics) microOpINC8HLD6(cpu *Z80) {
 	cpu.next = er.microOpINC8HLD7
 }
 
-// microOpINC8HLD7: D7 (T9) — seventh micro-op of T9 chain.
+// microOpINC8HLD7: D7 (T9) — noop.
 func (er *OpsArithmetics) microOpINC8HLD7(cpu *Z80) {
 	cpu.next = er.microOpINC8HLD8
 }
 
-// microOpINC8HLD8: D8 (T10) — eighth micro-op of T9 chain.
+// microOpINC8HLD8: D8 (T10) — noop.
 func (er *OpsArithmetics) microOpINC8HLD8(cpu *Z80) {
 	cpu.next = er.microOpINC8HLD9
 }
 
-// microOpINC8HLD9: D9 (T11) — ninth micro-op of T9 chain, return to dispatcher.
+// microOpINC8HLD9: D9 (T11) — return to dispatcher.
 func (er *OpsArithmetics) microOpINC8HLD9(cpu *Z80) {
 	er.cu.ReturnToDispatcher(cpu)
 }
 
-// microOpINC8HLPrefD1: D1 (T3) — first micro-op of T17 chain (with prefix).
+// microOpINC8HLPrefD1: D1 (T5) — fetch phase (noop, after 4 prefix T-states).
 func (er *OpsArithmetics) microOpINC8HLPrefD1(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD2
 }
 
-// microOpINC8HLPrefD2: D2 (T4) — second micro-op of T17 chain.
+// microOpINC8HLPrefD2: D2 (T6) — fetch phase (noop).
 func (er *OpsArithmetics) microOpINC8HLPrefD2(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD3
 }
 
-// microOpINC8HLPrefD3: D3 (T5) — third micro-op of T17 chain.
+// microOpINC8HLPrefD3: D3 (T7) — fetch phase (noop).
 func (er *OpsArithmetics) microOpINC8HLPrefD3(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD4
 }
 
-// microOpINC8HLPrefD4: D4 (T6) — fourth micro-op of T17 chain.
+// microOpINC8HLPrefD4: D4 (T8) — read operand from memory at (IX/IY+d).
 func (er *OpsArithmetics) microOpINC8HLPrefD4(cpu *Z80) {
+	er.incOperand = cpu.ReadEffHL()
 	cpu.next = er.microOpINC8HLPrefD5
 }
 
-// microOpINC8HLPrefD5: D5 (T7) — fifth micro-op of T17 chain.
+// microOpINC8HLPrefD5: D5 (T9) — increment operand.
 func (er *OpsArithmetics) microOpINC8HLPrefD5(cpu *Z80) {
+	er.incOperand = cpu.IncFlags(er.incOperand)
 	cpu.next = er.microOpINC8HLPrefD6
 }
 
-// microOpINC8HLPrefD6: D6 (T8) — sixth micro-op of T17 chain.
+// microOpINC8HLPrefD6: D6 (T10) — write result back to memory at (IX/IY+d).
 func (er *OpsArithmetics) microOpINC8HLPrefD6(cpu *Z80) {
+	cpu.WriteEffHL(er.incOperand)
 	cpu.next = er.microOpINC8HLPrefD7
 }
 
-// microOpINC8HLPrefD7: D7 (T9) — seventh micro-op of T17 chain.
+// microOpINC8HLPrefD7: D7 (T11) — noop.
 func (er *OpsArithmetics) microOpINC8HLPrefD7(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD8
 }
 
-// microOpINC8HLPrefD8: D8 (T10) — eighth micro-op of T17 chain.
+// microOpINC8HLPrefD8: D8 (T12) — noop.
 func (er *OpsArithmetics) microOpINC8HLPrefD8(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD9
 }
 
-// microOpINC8HLPrefD9: D9 (T11) — ninth micro-op of T17 chain.
+// microOpINC8HLPrefD9: D9 (T13) — noop.
 func (er *OpsArithmetics) microOpINC8HLPrefD9(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD10
 }
 
-// microOpINC8HLPrefD10: D10 (T12) — tenth micro-op of T17 chain.
+// microOpINC8HLPrefD10: D10 (T14) — noop.
 func (er *OpsArithmetics) microOpINC8HLPrefD10(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD11
 }
 
-// microOpINC8HLPrefD11: D11 (T13) — eleventh micro-op of T17 chain.
+// microOpINC8HLPrefD11: D11 (T15) — noop.
 func (er *OpsArithmetics) microOpINC8HLPrefD11(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD12
 }
 
-// microOpINC8HLPrefD12: D12 (T14) — twelfth micro-op of T17 chain.
+// microOpINC8HLPrefD12: D12 (T16) — noop.
 func (er *OpsArithmetics) microOpINC8HLPrefD12(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD13
 }
 
-// microOpINC8HLPrefD13: D13 (T15) — thirteenth micro-op of T17 chain.
+// microOpINC8HLPrefD13: D13 (T17) — noop.
 func (er *OpsArithmetics) microOpINC8HLPrefD13(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD14
 }
 
-// microOpINC8HLPrefD14: D14 (T16) — fourteenth micro-op of T17 chain.
+// microOpINC8HLPrefD14: D14 (T18) — noop.
 func (er *OpsArithmetics) microOpINC8HLPrefD14(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD15
 }
 
-// microOpINC8HLPrefD15: D15 (T17) — fifteenth micro-op of T17 chain.
+// microOpINC8HLPrefD15: D15 (T19) — noop.
 func (er *OpsArithmetics) microOpINC8HLPrefD15(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD16
 }
 
-// microOpINC8HLPrefD16: D16 (T18) — sixteenth micro-op of T17 chain.
+// microOpINC8HLPrefD16: D16 (T20) — noop.
 func (er *OpsArithmetics) microOpINC8HLPrefD16(cpu *Z80) {
 	cpu.next = er.microOpINC8HLPrefD17
 }
 
-// microOpINC8HLPrefD17: D17 (T19) — seventeenth micro-op of T17 chain.
+// microOpINC8HLPrefD17: D17 (T21) — return to dispatcher.
 func (er *OpsArithmetics) microOpINC8HLPrefD17(cpu *Z80) {
 	er.cu.ReturnToDispatcher(cpu)
 }
 
 // OpDEC8HL implements DEC (HL) (11 T-states; 23 with DD/FD prefix).
+// No Z80 action here: read+dec+write+flags happen in the micro-op chain
+// at the T-state prescribed by the hardware.
 func (er *OpsArithmetics) OpDEC8HL(cpu *Z80) {
 	if cpu.indexPrefix != 0 {
-		cpu.DispByte() // Compute effAddr from displacement
-	}
-	er.decReg(cpu, 6)
-	if cpu.indexPrefix != 0 {
+		cpu.DispByte()                    // Compute effAddr from displacement
 		cpu.next = er.microOpDEC8HLPrefD1 // 23T total: 4 prefix + 1 INI + 1 entry + 17 micro-op private
 	} else {
 		cpu.next = er.microOpDEC8HLD1 // 11T total: 9 micro-op private
 	}
 }
 
-// microOpDEC8HLD1: D1 (T3) — first micro-op of T9 chain.
+// microOpDEC8HLD1: D1 (T3) — fetch phase (noop).
 func (er *OpsArithmetics) microOpDEC8HLD1(cpu *Z80) {
 	cpu.next = er.microOpDEC8HLD2
 }
 
-// microOpDEC8HLD2: D2 (T4) — second micro-op of T9 chain.
+// microOpDEC8HLD2: D2 (T4) — fetch phase (noop).
 func (er *OpsArithmetics) microOpDEC8HLD2(cpu *Z80) {
 	cpu.next = er.microOpDEC8HLD3
 }
 
-// microOpDEC8HLD3: D3 (T5) — third micro-op of T9 chain.
+// microOpDEC8HLD3: D3 (T5) — read operand from memory at (HL).
 func (er *OpsArithmetics) microOpDEC8HLD3(cpu *Z80) {
+	er.decOperand = cpu.ReadEffHL()
 	cpu.next = er.microOpDEC8HLD4
 }
 
-// microOpDEC8HLD4: D4 (T6) — fourth micro-op of T9 chain.
+// microOpDEC8HLD4: D4 (T6) — decrement operand.
 func (er *OpsArithmetics) microOpDEC8HLD4(cpu *Z80) {
+	er.decOperand = cpu.DecFlags(er.decOperand)
 	cpu.next = er.microOpDEC8HLD5
 }
 
-// microOpDEC8HLD5: D5 (T7) — fifth micro-op of T9 chain.
+// microOpDEC8HLD5: D5 (T7) — write result back to memory at (HL).
 func (er *OpsArithmetics) microOpDEC8HLD5(cpu *Z80) {
+	cpu.WriteEffHL(er.decOperand)
 	cpu.next = er.microOpDEC8HLD6
 }
 
-// microOpDEC8HLD6: D6 (T8) — sixth micro-op of T9 chain.
+// microOpDEC8HLD6: D6 (T8) — noop.
 func (er *OpsArithmetics) microOpDEC8HLD6(cpu *Z80) {
 	cpu.next = er.microOpDEC8HLD7
 }
 
-// microOpDEC8HLD7: D7 (T9) — seventh micro-op of T9 chain.
+// microOpDEC8HLD7: D7 (T9) — noop.
 func (er *OpsArithmetics) microOpDEC8HLD7(cpu *Z80) {
 	cpu.next = er.microOpDEC8HLD8
 }
 
-// microOpDEC8HLD8: D8 (T10) — eighth micro-op of T9 chain.
+// microOpDEC8HLD8: D8 (T10) — noop.
 func (er *OpsArithmetics) microOpDEC8HLD8(cpu *Z80) {
 	cpu.next = er.microOpDEC8HLD9
 }
 
-// microOpDEC8HLD9: D9 (T11) — ninth micro-op of T9 chain, return to dispatcher.
+// microOpDEC8HLD9: D9 (T11) — return to dispatcher.
 func (er *OpsArithmetics) microOpDEC8HLD9(cpu *Z80) {
 	er.cu.ReturnToDispatcher(cpu)
 }
 
-// microOpDEC8HLPrefD1: D1 (T3) — first micro-op of T17 chain (with prefix).
+// microOpDEC8HLPrefD1: D1 (T5) — fetch phase (noop, after 4 prefix T-states).
 func (er *OpsArithmetics) microOpDEC8HLPrefD1(cpu *Z80) {
 	cpu.next = er.microOpDEC8HLPrefD2
 }
 
-// microOpDEC8HLPrefD2: D2 (T4) — second micro-op of T17 chain.
+// microOpDEC8HLPrefD2: D2 (T6) — fetch phase (noop).
 func (er *OpsArithmetics) microOpDEC8HLPrefD2(cpu *Z80) {
 	cpu.next = er.microOpDEC8HLPrefD3
 }
 
-// microOpDEC8HLPrefD3: D3 (T5) — third micro-op of T17 chain.
+// microOpDEC8HLPrefD3: D3 (T7) — fetch phase (noop).
 func (er *OpsArithmetics) microOpDEC8HLPrefD3(cpu *Z80) {
 	cpu.next = er.microOpDEC8HLPrefD4
 }
 
-// microOpDEC8HLPrefD4: D4 (T6) — fourth micro-op of T17 chain.
+// microOpDEC8HLPrefD4: D4 (T8) — read operand from memory at (IX/IY+d).
 func (er *OpsArithmetics) microOpDEC8HLPrefD4(cpu *Z80) {
+	er.decOperand = cpu.ReadEffHL()
 	cpu.next = er.microOpDEC8HLPrefD5
 }
 
-// microOpDEC8HLPrefD5: D5 (T7) — fifth micro-op of T17 chain.
+// microOpDEC8HLPrefD5: D5 (T9) — decrement operand.
 func (er *OpsArithmetics) microOpDEC8HLPrefD5(cpu *Z80) {
+	er.decOperand = cpu.DecFlags(er.decOperand)
 	cpu.next = er.microOpDEC8HLPrefD6
 }
 
-// microOpDEC8HLPrefD6: D6 (T8) — sixth micro-op of T17 chain.
+// microOpDEC8HLPrefD6: D6 (T10) — write result back to memory at (IX/IY+d).
 func (er *OpsArithmetics) microOpDEC8HLPrefD6(cpu *Z80) {
+	cpu.WriteEffHL(er.decOperand)
 	cpu.next = er.microOpDEC8HLPrefD7
 }
 
