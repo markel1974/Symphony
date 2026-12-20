@@ -28,28 +28,38 @@ func NewOpsBase(cu *ControlUnit) *OpsBase {
 	}
 }
 
-// InstOpHalt halts the CPU until an interrupt occurs.
-// HALT is 4 T-states: INI(1) + HALT(1) + 2 padding = 4.
-func (er *OpsBase) InstOpHalt(cpu *Z80) {
+// OpHalt halts the CPU until an interrupt occurs.
+// HALT is 4 T-states: INI(1) + HALT(1) + 2 micro-op private.
+func (er *OpsBase) OpHalt(cpu *Z80) {
 	cpu.halted = true
-	cpu.next = er.cu.GetT2Chain0()
+	cpu.next = er.microOpHaltD1
 }
 
-// InstOpNOP implements the NOP instruction (4 T-states total).
+// microOpHaltD1: D1 (T3) — halt phase (noop).
+func (er *OpsBase) microOpHaltD1(cpu *Z80) {
+	cpu.next = er.microOpHaltD2
+}
+
+// microOpHaltD2: D2 (T4) — return to dispatcher.
+func (er *OpsBase) microOpHaltD2(cpu *Z80) {
+	er.cu.ReturnToDispatcher(cpu)
+}
+
+// OpNOP implements the NOP instruction (4 T-states total).
 // INI does the fetch (1 T-state), so NOP needs 3 more idle cycles.
 // Each micro-op represents one T-state.
-func (er *OpsBase) InstOpNOP(cpu *Z80) {
+func (er *OpsBase) OpNOP(cpu *Z80) {
 	// First idle cycle
 	cpu.next = er.cu.GetInstOpNOP1()
 }
 
-// InstOpNOP1 is the second T-state of NOP (idle).
-func (er *OpsBase) InstOpNOP1(cpu *Z80) {
+// OpNOP1 is the second T-state of NOP (idle).
+func (er *OpsBase) OpNOP1(cpu *Z80) {
 	cpu.next = er.cu.GetInstOpNOP2()
 }
 
-// InstOpNOP2 is the third T-state of NOP (idle), then return to dispatcher.
-func (er *OpsBase) InstOpNOP2(cpu *Z80) {
+// OpNOP2 is the third T-state of NOP (idle), then return to dispatcher.
+func (er *OpsBase) OpNOP2(cpu *Z80) {
 	er.cu.ReturnToDispatcher(cpu)
 }
 
@@ -67,23 +77,53 @@ func (er *OpsBase) InstOpNOP2(cpu *Z80) {
 // InstOpCBPrefix handles the CB prefix.
 // Implementation is in ops_cb.go.
 
-// InstOpEDPrefix handles the ED prefix: fetch the ED opcode and dispatch
+// OpEDPrefix handles the ED prefix: fetch the ED opcode and dispatch
 // through the ED table. Opcodes with dedicated micro-op chains run with
 // correct T-state timing; undefined ED opcodes act as 8 T-state NOPs.
-func (er *OpsBase) InstOpEDPrefix(cpu *Z80) {
+func (er *OpsBase) OpEDPrefix(cpu *Z80) {
 	op := cpu.FetchByteR()
 	cpu.SetOpReg(op)
 	if fn := er.cu.GetEdTable(op); fn != nil {
 		cpu.next = fn
 		return
 	}
-	// Undefined ED opcode acts as 8 T-state NOP: INI(1) + EDPrefix(1) + T6Chain0(6) = 8
-	cpu.next = er.cu.GetT6Chain0()
+	// Undefined ED opcode acts as 8 T-state NOP: INI(1) + EDPrefix(1) + 6 micro-op private
+	cpu.next = er.microOpEDNOPD1
 }
 
-// InstOpIXPrefix handles the DD prefix (IX index register).
+// microOpEDNOPD1: D1 (T3) — noop.
+func (er *OpsBase) microOpEDNOPD1(cpu *Z80) {
+	cpu.next = er.microOpEDNOPD2
+}
+
+// microOpEDNOPD2: D2 (T4) — noop.
+func (er *OpsBase) microOpEDNOPD2(cpu *Z80) {
+	cpu.next = er.microOpEDNOPD3
+}
+
+// microOpEDNOPD3: D3 (T5) — noop.
+func (er *OpsBase) microOpEDNOPD3(cpu *Z80) {
+	cpu.next = er.microOpEDNOPD4
+}
+
+// microOpEDNOPD4: D4 (T6) — noop.
+func (er *OpsBase) microOpEDNOPD4(cpu *Z80) {
+	cpu.next = er.microOpEDNOPD5
+}
+
+// microOpEDNOPD5: D5 (T7) — noop.
+func (er *OpsBase) microOpEDNOPD5(cpu *Z80) {
+	cpu.next = er.microOpEDNOPD6
+}
+
+// microOpEDNOPD6: D6 (T8) — return to dispatcher.
+func (er *OpsBase) microOpEDNOPD6(cpu *Z80) {
+	er.cu.ReturnToDispatcher(cpu)
+}
+
+// OpIXPrefix handles the DD prefix (IX index register).
 // Sets the index prefix and fetches the next opcode (the indexed instruction).
-func (er *OpsBase) InstOpIXPrefix(cpu *Z80) {
+func (er *OpsBase) OpIXPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xDD
 	// The DD prefix does not modify the flags, so the internal Q latch is
 	// cleared during its M1 cycle. This matters for undocumented X/Y sampling
@@ -105,9 +145,9 @@ func (er *OpsBase) InstOpIXPrefix(cpu *Z80) {
 	cpu.next = er.cu.GetInstOpIndexWait1()
 }
 
-// InstOpFDPrefix handles the FD prefix (IY index register).
+// OpFDPrefix handles the FD prefix (IY index register).
 // Sets the index prefix and fetches the next opcode (the indexed instruction).
-func (er *OpsBase) InstOpFDPrefix(cpu *Z80) {
+func (er *OpsBase) OpFDPrefix(cpu *Z80) {
 	cpu.indexPrefix = 0xFD
 	// The FD prefix does not modify the flags, so the internal Q latch is
 	// cleared during its M1 cycle. This matters for undocumented X/Y sampling
@@ -138,19 +178,19 @@ func (er *OpsBase) InstOpFDPrefix(cpu *Z80) {
 // opcode is fetched by the instruction itself).
 // ---------------------------------------------------------------------------
 
-// InstOpIndexWait1 is the first prefix-stretch micro-op.
-func (er *OpsBase) InstOpIndexWait1(cpu *Z80) {
+// OpIndexWait1 is the first prefix-stretch micro-op.
+func (er *OpsBase) OpIndexWait1(cpu *Z80) {
 	cpu.next = er.cu.GetInstOpIndexWait2()
 }
 
-// InstOpIndexWait2 is the second prefix-stretch micro-op.
-func (er *OpsBase) InstOpIndexWait2(cpu *Z80) {
+// OpIndexWait2 is the second prefix-stretch micro-op.
+func (er *OpsBase) OpIndexWait2(cpu *Z80) {
 	cpu.next = er.cu.GetInstOpIndexWait3()
 }
 
-// InstOpIndexWait3 is the third prefix-stretch micro-op; after it the real
+// OpIndexWait3 is the third prefix-stretch micro-op; after it the real
 // instruction is dispatched based on cpu.GetOpReg() (which holds the prefix byte).
-func (er *OpsBase) InstOpIndexWait3(cpu *Z80) {
+func (er *OpsBase) OpIndexWait3(cpu *Z80) {
 	if mt := er.cu.GetModeTable(cpu.GetOpReg()); mt != nil {
 		cpu.next = mt
 	} else {

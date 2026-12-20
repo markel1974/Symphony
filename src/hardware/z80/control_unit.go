@@ -219,7 +219,7 @@ func NewControlUnit() *ControlUnit {
 
 	// Instruction fetch / decode
 	er.addOpId(er.opsBlock.InstOpINI, "instOpINI")
-	er.addOpId(er.opsBase.InstOpHalt, "instOpHalt")
+	er.addOpId(er.opsBase.OpHalt, "instOpHalt")
 
 	// Interrupt handlers
 	er.addOpId(er.opsInterrupts.InstOpNMI, "instOpNMI")
@@ -299,14 +299,14 @@ func NewControlUnit() *ControlUnit {
 	er.addOpId(er.opsED.InstOpRRD, "instOpRRD")
 	er.addOpId(er.opsED.InstOpRLDE, "instOpRLDE")
 	er.addOpId(er.opsED.InstOpLDIAR, "instOpLDIAR")
-	er.addOpId(er.opsBase.InstOpNOP, "instOpNOP")
-	er.addOpId(er.opsBase.InstOpNOP1, "instOpNOP1")
-	er.addOpId(er.opsBase.InstOpNOP2, "instOpNOP2")
+	er.addOpId(er.opsBase.OpNOP, "instOpNOP")
+	er.addOpId(er.opsBase.OpNOP1, "instOpNOP1")
+	er.addOpId(er.opsBase.OpNOP2, "instOpNOP2")
 
 	// Prefix ops
 	er.addOpId(er.opsCB.InstOpCBPrefix, "instOpCBPrefix")
 	er.addOpId(er.opsCBX.InstOpIndexedCBPrefix, "instOpIndexedCBPrefix")
-	er.addOpId(er.opsBase.InstOpEDPrefix, "instOpEDPrefix")
+	er.addOpId(er.opsBase.OpEDPrefix, "instOpEDPrefix")
 	er.addOpId(er.ReturnToDispatcher, "returnToDispatcher")
 
 	er.buildAccessor()
@@ -1234,10 +1234,10 @@ func (er *ControlUnit) GetInstOpOTDR() func(cpu *Z80) {
 // buildAccessor initializes cached instruction and timing accessor closures to avoid getter allocations.
 func (er *ControlUnit) buildAccessor() {
 	er.getInstOpINI = er.opsBlock.InstOpINI
-	er.getInstOpHalt = er.opsBase.InstOpHalt
-	er.getInstOpNOP = er.opsBase.InstOpNOP
-	er.getInstOpNOP1 = er.opsBase.InstOpNOP1
-	er.getInstOpNOP2 = er.opsBase.InstOpNOP2
+	er.getInstOpHalt = er.opsBase.OpHalt
+	er.getInstOpNOP = er.opsBase.OpNOP
+	er.getInstOpNOP1 = er.opsBase.OpNOP1
+	er.getInstOpNOP2 = er.opsBase.OpNOP2
 	er.getInstOpNMI = er.opsInterrupts.InstOpNMI
 	er.getInstOpIRQ0 = er.opsInterrupts.InstOpIRQ0
 	er.getInstOpIRQ1 = er.opsInterrupts.InstOpIRQ1
@@ -1295,9 +1295,9 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpIM2 = er.opsED.InstOpIM2
 	er.getInstOpDJNZ = er.opsJump.InstOpDJNZ
 	er.getInstOpCBPrefix = er.opsCB.InstOpCBPrefix
-	er.getInstOpEDPrefix = er.opsBase.InstOpEDPrefix
-	er.getInstOpIXPrefix = er.opsBase.InstOpIXPrefix
-	er.getInstOpFDPrefix = er.opsBase.InstOpFDPrefix
+	er.getInstOpEDPrefix = er.opsBase.OpEDPrefix
+	er.getInstOpIXPrefix = er.opsBase.OpIXPrefix
+	er.getInstOpFDPrefix = er.opsBase.OpFDPrefix
 	er.getInstOpDI = er.opsMisc.InstOpDI
 	er.getInstOpEI = er.opsMisc.InstOpEI
 	er.getInstOpDAA = er.opsShift.OpDAA
@@ -1329,9 +1329,9 @@ func (er *ControlUnit) buildAccessor() {
 	er.getCBX3 = er.opsCBX.CBX3
 	er.getCBX4 = er.opsCBX.CBX4
 	er.getInstOpIndexedCBPrefix = er.opsCBX.InstOpIndexedCBPrefix
-	er.getInstOpIndexWait1 = er.opsBase.InstOpIndexWait1
-	er.getInstOpIndexWait2 = er.opsBase.InstOpIndexWait2
-	er.getInstOpIndexWait3 = er.opsBase.InstOpIndexWait3
+	er.getInstOpIndexWait1 = er.opsBase.OpIndexWait1
+	er.getInstOpIndexWait2 = er.opsBase.OpIndexWait2
+	er.getInstOpIndexWait3 = er.opsBase.OpIndexWait3
 	er.getInstOpLDHLbc = er.opsLoad.InstOpLDHLbc
 	er.getInstOpLDHLde = er.opsLoad.InstOpLDHLde
 	er.getInstOpLDHLhl = er.opsLoad.InstOpLDHLhl

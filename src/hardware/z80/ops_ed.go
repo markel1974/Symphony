@@ -162,7 +162,7 @@ func (er *OpsED) InstOpRLDE(cpu *Z80) {
 
 // InstOpEDLDnnrr implements LD (nn),rr (ED 43/53/63/73).
 // Stores the selected 16-bit register to the address specified by the two bytes following the opcode.
-// The opcode byte has been fetched by InstOpEDPrefix; opReg holds the ED opcode.
+// The opcode byte has been fetched by OpEDPrefix; opReg holds the ED opcode.
 // 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 padding.
 //
 //go:nosplit
@@ -197,7 +197,7 @@ func (er *OpsED) InstOpEDLDnnrr(cpu *Z80) {
 
 // InstOpEDLDrrnn implements LD rr,(nn) (ED 4B/5B/6B/7B).
 // Loads the selected 16-bit register from the address specified by the two bytes following the opcode.
-// The opcode byte has been fetched by InstOpEDPrefix; opReg holds the ED opcode.
+// The opcode byte has been fetched by OpEDPrefix; opReg holds the ED opcode.
 // 20 T-states total: INI(1) + EDPrefix(1) + work(1) + 18 padding.
 //
 //go:nosplit
