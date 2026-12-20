@@ -23,24 +23,24 @@ func NewOpsArithmetics(cu *ControlUnit) *OpsArithmetics {
 
 // incReg performs an INC 8-bit register operation:
 // reads the operand, increments, writes back, updates flags (N=0).
-// reg: 0=B, 1=C, 2=D, 3=E, 4=H, 5=L, 6=(HL), 7=A.
+// reg: OPREG_B..OPREG_A.
 // Returns the old value.
 func (er *OpsArithmetics) incReg(cpu *Z80, reg uint8) uint8 {
 	var val uint8
 	switch reg {
-	case 0: // B
+	case OPREG_B: // B
 		val = uint8(cpu.bc >> 8)
 		cpu.bc = cpu.bc&0xFF | uint16(val+1)<<8
-	case 1: // C
+	case OPREG_C: // C
 		val = uint8(cpu.bc)
 		cpu.bc = cpu.bc&0xFF00 | uint16(val+1)
-	case 2: // D
+	case OPREG_D: // D
 		val = uint8(cpu.de >> 8)
 		cpu.de = cpu.de&0xFF | uint16(val+1)<<8
-	case 3: // E
+	case OPREG_E: // E
 		val = uint8(cpu.de)
 		cpu.de = cpu.de&0xFF00 | uint16(val+1)
-	case 4: // H — with index prefix, access IX/IY high byte with writeback
+	case OPREG_H: // H — with index prefix, access IX/IY high byte with writeback
 		var base uint16
 		if cpu.indexPrefix == 0xDD {
 			base = cpu.ix
@@ -57,7 +57,7 @@ func (er *OpsArithmetics) incReg(cpu *Z80, reg uint8) uint8 {
 		} else {
 			cpu.hl = cpu.hl&0xFF | uint16(val+1)<<8
 		}
-	case 5: // L — with index prefix, access IX/IY low byte with writeback
+	case OPREG_L: // L — with index prefix, access IX/IY low byte with writeback
 		var base uint16
 		if cpu.indexPrefix == 0xDD {
 			base = cpu.ix
@@ -74,10 +74,10 @@ func (er *OpsArithmetics) incReg(cpu *Z80, reg uint8) uint8 {
 		} else {
 			cpu.hl = cpu.hl&0xFF00 | uint16(val+1)
 		}
-	case 6: // (HL) — use EffHL for index prefix support
+	case OPREG_HL: // (HL) — use EffHL for index prefix support
 		val = cpu.ReadEffHL()
 		cpu.WriteEffHL(val + 1)
-	case 7: // A
+	case OPREG_A: // A
 		val = cpu.a
 		cpu.a = val + 1
 	}
@@ -97,24 +97,24 @@ func (er *OpsArithmetics) incReg(cpu *Z80, reg uint8) uint8 {
 
 // decReg performs a DEC 8-bit register operation:
 // reads the operand, decrements, writes back, updates flags (N=1).
-// reg: 0=B, 1=C, 2=D, 3=E, 4=H, 5=L, 6=(HL), 7=A.
+// reg: OPREG_B..OPREG_A.
 // Returns the old value.
 func (er *OpsArithmetics) decReg(cpu *Z80, reg uint8) uint8 {
 	var val uint8
 	switch reg {
-	case 0: // B
+	case OPREG_B: // B
 		val = uint8(cpu.bc >> 8)
 		cpu.bc = cpu.bc&0xFF | uint16(val-1)<<8
-	case 1: // C
+	case OPREG_C: // C
 		val = uint8(cpu.bc)
 		cpu.bc = cpu.bc&0xFF00 | uint16(val-1)
-	case 2: // D
+	case OPREG_D: // D
 		val = uint8(cpu.de >> 8)
 		cpu.de = cpu.de&0xFF | uint16(val-1)<<8
-	case 3: // E
+	case OPREG_E: // E
 		val = uint8(cpu.de)
 		cpu.de = cpu.de&0xFF00 | uint16(val-1)
-	case 4: // H — with index prefix, access IX/IY high byte with writeback
+	case OPREG_H: // H — with index prefix, access IX/IY high byte with writeback
 		var base uint16
 		if cpu.indexPrefix == 0xDD {
 			base = cpu.ix
@@ -131,7 +131,7 @@ func (er *OpsArithmetics) decReg(cpu *Z80, reg uint8) uint8 {
 		} else {
 			cpu.hl = cpu.hl&0xFF | uint16(val-1)<<8
 		}
-	case 5: // L — with index prefix, access IX/IY low byte with writeback
+	case OPREG_L: // L — with index prefix, access IX/IY low byte with writeback
 		var base uint16
 		if cpu.indexPrefix == 0xDD {
 			base = cpu.ix
@@ -148,10 +148,10 @@ func (er *OpsArithmetics) decReg(cpu *Z80, reg uint8) uint8 {
 		} else {
 			cpu.hl = cpu.hl&0xFF00 | uint16(val-1)
 		}
-	case 6: // (HL) — use EffHL for index prefix support
+	case OPREG_HL: // (HL) — use EffHL for index prefix support
 		val = cpu.ReadEffHL()
 		cpu.WriteEffHL(val - 1)
-	case 7: // A
+	case OPREG_A: // A
 		val = cpu.a
 		cpu.a = val - 1
 	}
@@ -176,23 +176,13 @@ func (er *OpsArithmetics) decReg(cpu *Z80, reg uint8) uint8 {
 // OpINC performs the register increment: INC r (4 reg-reg, 11 with (HL)).
 // Public entry point: dispatches to the appropriate micro-chain.
 func (er *OpsArithmetics) OpINC(cpu *Z80) {
-	r := cpu.opReg
-	// opReg encoding: 0=B, 1=C, 2=D, 3=E, 4=H, 5=L, 6=(HL), 7=A
-	var val uint8
-	if r == 6 {
-		val = cpu.ReadEffHL()
-	} else if r == 7 {
-		val = cpu.GetA()
-	} else {
-		val = cpu.GetByteReg(r)
-	}
+	r, val := cpu.ReadOperand()
+	result := cpu.IncFlags(val)
 
-	result := cpu.IncDecFlags(val, true)
-
-	if r == 6 {
+	if r == OPREG_HL {
 		cpu.WriteEffHL(result)
 		cpu.next = er.microOpINCHLD1 // 11T total: 9 micro-op private
-	} else if r == 7 {
+	} else if r == OPREG_A {
 		cpu.SetA(result)
 		cpu.next = er.microOpINCRegD1 // 4T total: 2 micro-op private
 	} else {
@@ -263,23 +253,13 @@ func (er *OpsArithmetics) microOpINCHLD9(cpu *Z80) {
 // OpDEC performs the register decrement: DEC r (4 reg-reg, 11 with (HL)).
 // Public entry point: dispatches to the appropriate micro-chain.
 func (er *OpsArithmetics) OpDEC(cpu *Z80) {
-	r := cpu.opReg
-	// opReg encoding: 0=B, 1=C, 2=D, 3=E, 4=H, 5=L, 6=(HL), 7=A
-	var val uint8
-	if r == 6 {
-		val = cpu.ReadEffHL()
-	} else if r == 7 {
-		val = cpu.GetA()
-	} else {
-		val = cpu.GetByteReg(r)
-	}
+	r, val := cpu.ReadOperand()
+	result := cpu.DecFlags(val)
 
-	result := cpu.IncDecFlags(val, false)
-
-	if r == 6 {
+	if r == OPREG_HL {
 		cpu.WriteEffHL(result)
 		cpu.next = er.microOpDECLD1 // 11T total: 9 micro-op private
-	} else if r == 7 {
+	} else if r == OPREG_A {
 		cpu.SetA(result)
 		cpu.next = er.microOpDECRegD1 // 4T total: 2 micro-op private
 	} else {

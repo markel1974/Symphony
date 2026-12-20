@@ -23,6 +23,19 @@ const (
 	REG_HLP = 14
 )
 
+// opReg encoding for INC/DEC/ADD/ADC/SBC/CMP/LOGICAL operations.
+// These differ from REG_* constants above.
+const (
+	OPREG_B  = 0
+	OPREG_C  = 1
+	OPREG_D  = 2
+	OPREG_E  = 3
+	OPREG_H  = 4
+	OPREG_L  = 5
+	OPREG_HL = 6 // (HL) with index prefix support
+	OPREG_A  = 7
+)
+
 // ---------------------------------------------------------------------------
 // Flag bit indexes (F: 7=S 6=Z 5=Y 4=H 3=X 2=PV 1=N 0=C)
 // ---------------------------------------------------------------------------
@@ -577,6 +590,18 @@ func (cpu *Z80) GetByteReg(reg uint8) uint8 {
 	}
 }
 
+// ReadOperand reads a byte from the operand specified by reg encoding:
+// OPREG_B..OPREG_L = registers; OPREG_HL = (HL)/(IX+d)/(IY+d); OPREG_A = A.
+func (cpu *Z80) ReadOperand() (uint8, uint8) {
+	reg := cpu.opReg
+	if reg == OPREG_HL {
+		return reg, cpu.ReadEffHL()
+	} else if reg == OPREG_A {
+		return reg, cpu.GetA()
+	}
+	return reg, cpu.GetByteReg(reg)
+}
+
 // SetByteReg sets the value of a byte register.
 func (cpu *Z80) SetByteReg(reg uint8, value uint8) {
 	switch reg {
@@ -826,21 +851,29 @@ func (cpu *Z80) SubFlags(a, op2 uint8) {
 	cpu.SetXY(op2)
 }
 
-// IncDecFlags computes flags for INC/DEC (8-bit). C is left unchanged; H and
-// the overflow flag follow the Z80 INC/DEC rules. Returns the new value.
-func (cpu *Z80) IncDecFlags(v uint8, inc bool) uint8 {
-	var result uint8
-	var half, ovf bool
-	if inc {
-		result = v + 1
-		half = (v & 0x0F) == 0x0F
-		ovf = v == 0x7F
-	} else {
-		result = v - 1
-		half = (v & 0x0F) == 0x00
-		ovf = v == 0x80
-	}
-	cpu.SetFlagValue(FLAG_N, !inc)
+// IncFlags computes flags for INC (8-bit). C is left unchanged; H and
+// the overflow flag follow the Z80 INC rules. Returns the new value.
+func (cpu *Z80) IncFlags(v uint8) uint8 {
+	result := v + 1
+	half := (v & 0x0F) == 0x0F
+	ovf := v == 0x7F
+	cpu.SetFlagValue(FLAG_N, false)
+	cpu.SetFlagValue(FLAG_H, half)
+	cpu.SetFlagValue(FLAG_Z, result == 0)
+	cpu.SetFlagValue(FLAG_S, result&0x80 != 0)
+	cpu.SetFlagValue(FLAG_P, ovf)
+	cpu.SetXY(result)
+	// C is preserved.
+	return result
+}
+
+// DecFlags computes flags for DEC (8-bit). C is left unchanged; H and
+// the overflow flag follow the Z80 DEC rules. Returns the new value.
+func (cpu *Z80) DecFlags(v uint8) uint8 {
+	result := v - 1
+	half := (v & 0x0F) == 0x00
+	ovf := v == 0x80
+	cpu.SetFlagValue(FLAG_N, true)
 	cpu.SetFlagValue(FLAG_H, half)
 	cpu.SetFlagValue(FLAG_Z, result == 0)
 	cpu.SetFlagValue(FLAG_S, result&0x80 != 0)
@@ -1179,7 +1212,12 @@ func (cpu *Z80) ExecDJNZ(operand uint16) bool {
 // been consumed and the effective address formed in cpu.effAddr by execMain.
 func (cpu *Z80) ExecInchHL(isInc bool) {
 	val := cpu.ReadEffHL()
-	newVal := cpu.IncDecFlags(val, isInc)
+	var newVal uint8
+	if isInc {
+		newVal = cpu.IncFlags(val)
+	} else {
+		newVal = cpu.DecFlags(val)
+	}
 	cpu.WriteEffHL(newVal)
 }
 
