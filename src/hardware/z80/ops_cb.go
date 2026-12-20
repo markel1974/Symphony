@@ -10,7 +10,7 @@ func NewOpsCB(cu *ControlUnit) *OpsCB {
 	return &OpsCB{cu: cu}
 }
 
-func (er *OpsCB) InstOpCBPrefix(cpu *Z80) {
+func (er *OpsCB) OpCBPrefix(cpu *Z80) {
 	op := cpu.FetchByteR()
 	cpu.cbPrefixOp = op
 	cpu.cbPrefixBit = (op >> 3) & 7
@@ -29,7 +29,7 @@ func (er *OpsCB) InstOpCBPrefix(cpu *Z80) {
 	cpu.next = er.cu.GetCB1()
 }
 
-func (er *OpsCB) CB1(cpu *Z80) {
+func (er *OpsCB) OpCB1(cpu *Z80) {
 	reg := int(cpu.cbPrefixReg)
 	switch cpu.cbPrefixType {
 	case 0:
@@ -79,9 +79,9 @@ func (er *OpsCB) CB1(cpu *Z80) {
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
 		if cpu.cbPrefixReg == 6 {
-			cpu.next = er.cu.GetCB2Mem()
+			cpu.next = er.cb2Mem
 		} else if cpu.cbPrefixReg < 6 {
-			cpu.next = er.cu.GetCB2Reg()
+			cpu.next = er.cb2Reg
 		} else {
 			cpu.a = val
 			cpu.next = er.microOpCB1D1
@@ -123,9 +123,9 @@ func (er *OpsCB) CB1(cpu *Z80) {
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
 		if cpu.cbPrefixReg == 6 {
-			cpu.next = er.cu.GetCB2Mem()
+			cpu.next = er.cb2Mem
 		} else {
-			cpu.next = er.cu.GetCB2Reg()
+			cpu.next = er.cb2Reg
 		}
 	case 3:
 		var val uint8
@@ -140,21 +140,11 @@ func (er *OpsCB) CB1(cpu *Z80) {
 		cpu.opVal = val
 		cpu.opReg = cpu.cbPrefixReg
 		if cpu.cbPrefixReg == 6 {
-			cpu.next = er.cu.GetCB2Mem()
+			cpu.next = er.cb2Mem
 		} else {
-			cpu.next = er.cu.GetCB2Reg()
+			cpu.next = er.cb2Reg
 		}
 	}
-}
-
-func (er *OpsCB) CB2Mem(cpu *Z80) {
-	cpu.bus.Write(cpu.effAddr, cpu.opVal)
-	cpu.next = er.microOpCB2MemD1
-}
-
-func (er *OpsCB) CB2Reg(cpu *Z80) {
-	cpu.StoreCBReg(cpu.opReg, cpu.opVal)
-	cpu.next = er.microOpCB2RegD1
 }
 
 // T5 local chain
@@ -175,7 +165,11 @@ func (er *OpsCB) microOpCB1BitD7(cpu *Z80) { cpu.next = er.microOpCB1BitD8 }
 func (er *OpsCB) microOpCB1BitD8(cpu *Z80) { cpu.next = er.microOpCB1BitD9 }
 func (er *OpsCB) microOpCB1BitD9(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// T11 local chain
+// OpCB2Mem writes the CB operation result to the effective memory address and schedules completion cycles.
+func (er *OpsCB) cb2Mem(cpu *Z80) {
+	cpu.bus.Write(cpu.effAddr, cpu.opVal)
+	cpu.next = er.microOpCB2MemD1
+}
 func (er *OpsCB) microOpCB2MemD1(cpu *Z80)  { cpu.next = er.microOpCB2MemD2 }
 func (er *OpsCB) microOpCB2MemD2(cpu *Z80)  { cpu.next = er.microOpCB2MemD3 }
 func (er *OpsCB) microOpCB2MemD3(cpu *Z80)  { cpu.next = er.microOpCB2MemD4 }
@@ -188,7 +182,11 @@ func (er *OpsCB) microOpCB2MemD9(cpu *Z80)  { cpu.next = er.microOpCB2MemD10 }
 func (er *OpsCB) microOpCB2MemD10(cpu *Z80) { cpu.next = er.microOpCB2MemD11 }
 func (er *OpsCB) microOpCB2MemD11(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// T4 local chain
+// OpCB2Reg stores the CB operation result in the selected register and schedules the completion cycles.
+func (er *OpsCB) cb2Reg(cpu *Z80) {
+	cpu.StoreCBReg(cpu.opReg, cpu.opVal)
+	cpu.next = er.microOpCB2RegD1
+}
 func (er *OpsCB) microOpCB2RegD1(cpu *Z80) { cpu.next = er.microOpCB2RegD2 }
 func (er *OpsCB) microOpCB2RegD2(cpu *Z80) { cpu.next = er.microOpCB2RegD3 }
 func (er *OpsCB) microOpCB2RegD3(cpu *Z80) { cpu.next = er.microOpCB2RegD4 }

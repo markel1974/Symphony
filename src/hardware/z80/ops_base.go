@@ -105,7 +105,7 @@ func (er *OpsBase) OpNOP2(cpu *Z80) {
 // Prefix handlers
 // ---------------------------------------------------------------------------
 
-// InstOpCBPrefix handles the CB prefix.
+// OpCBPrefix handles the CB prefix.
 // Implementation is in ops_cb.go.
 
 // OpEDPrefix handles the first M1 cycle of an ED-prefixed instruction after

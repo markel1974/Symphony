@@ -30,94 +30,94 @@ type ControlUnit struct {
 	getInstOpIRQ1 func(cpu *Z80)
 	getInstOpIRQ2 func(cpu *Z80)
 
-	getInstOpINI             func(cpu *Z80)
-	getInstOpHalt            func(cpu *Z80)
-	getInstOpNOP             func(cpu *Z80)
-	getInstOpNOP1            func(cpu *Z80)
-	getInstOpNOP2            func(cpu *Z80)
-	getInstOpJR              func(cpu *Z80)
-	getInstOpJRcc            func(cpu *Z80)
-	getInstOpJP              func(cpu *Z80)
-	getInstOpJPcc            func(cpu *Z80)
-	getInstOpCALL            func(cpu *Z80)
-	getInstOpCALLcc          func(cpu *Z80)
-	getInstOpRET             func(cpu *Z80)
-	getInstOpRETN            func(cpu *Z80)
-	getInstOpRETcc           func(cpu *Z80)
-	getInstOpRETI            func(cpu *Z80)
-	getInstOpRST             func(cpu *Z80)
-	getInstOpPUSH            func(cpu *Z80)
-	getInstOpPOP             func(cpu *Z80)
-	getInstOpLDSPHL          func(cpu *Z80)
-	getInstOpLDSPnn          func(cpu *Z80)
-	getInstOpLDAI            func(cpu *Z80)
-	getInstOpEXAF            func(cpu *Z80)
-	getInstOpEXX             func(cpu *Z80)
-	getInstOpINC8Reg         func(cpu *Z80)
-	getInstOpINC8HL          func(cpu *Z80)
-	getInstOpDEC8Reg         func(cpu *Z80)
-	getInstOpDEC8HL          func(cpu *Z80)
-	getInstOpLD8ImmA         func(cpu *Z80)
-	getInstOpLD8ImmReg       func(cpu *Z80)
-	getInstOpLD8RegReg       func(cpu *Z80)
-	getInstOpLD8ImmHL        func(cpu *Z80)
-	getInstOpLD8HL           func(cpu *Z80)
-	getInstOpLD8RegHL        func(cpu *Z80)
-	getInstOpLDAHL           func(cpu *Z80)
-	getInstOpLDHLA           func(cpu *Z80)
-	getInstOpLDAIX           func(cpu *Z80)
-	getInstOpLDHLAIX         func(cpu *Z80)
-	getInstOpLDnnHL          func(cpu *Z80)
-	getInstOpLDHLnn          func(cpu *Z80)
-	getInstOpLDnnA2          func(cpu *Z80)
-	getInstOpLDAIX2          func(cpu *Z80)
-	getInstOpLDAHLD          func(cpu *Z80)
-	getInstOpADDHL           func(cpu *Z80)
-	getInstOpNEG             func(cpu *Z80)
-	getInstOpRRD             func(cpu *Z80)
-	getInstOpRLDE            func(cpu *Z80)
-	getInstOpEDLDnnrr        func(cpu *Z80)
-	getInstOpEDLDrrnn        func(cpu *Z80)
-	getInstOpLDIAR           func(cpu *Z80)
-	getInstOpIN              func(cpu *Z80)
-	getInstOpOUT             func(cpu *Z80)
-	getInstOpOUTn            func(cpu *Z80)
-	getInstOpINn             func(cpu *Z80)
-	getInstOpIM0             func(cpu *Z80)
-	getInstOpIM1             func(cpu *Z80)
-	getInstOpIM2             func(cpu *Z80)
-	getInstOpDJNZ            func(cpu *Z80)
-	getInstOpCBPrefix        func(cpu *Z80)
-	getInstOpEDPrefix        func(cpu *Z80)
-	getInstOpEDNOP           func(cpu *Z80)
-	getInstOpIXPrefix        func(cpu *Z80)
-	getInstOpFDPrefix        func(cpu *Z80)
-	getInstOpDI              func(cpu *Z80)
-	getInstOpEI              func(cpu *Z80)
-	getInstOpDAA             func(cpu *Z80)
-	getInstOpDEC16           func(cpu *Z80)
-	getInstOpEXDEHL          func(cpu *Z80)
-	getInstOpEXSPHL          func(cpu *Z80)
-	getInstOpINC16           func(cpu *Z80)
-	getInstOpJPHL            func(cpu *Z80)
-	getInstOpSCF             func(cpu *Z80)
-	getInstOpCPL             func(cpu *Z80)
-	getInstOpCCF             func(cpu *Z80)
-	getInstOpAddA            func(cpu *Z80)
-	getInstOpAdcA            func(cpu *Z80)
-	getInstOpSubA            func(cpu *Z80)
-	getInstOpSbcA            func(cpu *Z80)
-	getInstOpAndA            func(cpu *Z80)
-	getInstOpXorA            func(cpu *Z80)
-	getInstOpOrA             func(cpu *Z80)
-	getInstOpCpA             func(cpu *Z80)
-	getInstOpRLCA            func(cpu *Z80)
-	getInstOpRRCA            func(cpu *Z80)
-	getInstOpRLA             func(cpu *Z80)
-	getInstOpRRA             func(cpu *Z80)
-	getCB1                   func(cpu *Z80)
-	getCB2Reg                func(cpu *Z80)
-	getCB2Mem                func(cpu *Z80)
+	getInstOpINI       func(cpu *Z80)
+	getInstOpHalt      func(cpu *Z80)
+	getInstOpNOP       func(cpu *Z80)
+	getInstOpNOP1      func(cpu *Z80)
+	getInstOpNOP2      func(cpu *Z80)
+	getInstOpJR        func(cpu *Z80)
+	getInstOpJRcc      func(cpu *Z80)
+	getInstOpJP        func(cpu *Z80)
+	getInstOpJPcc      func(cpu *Z80)
+	getInstOpCALL      func(cpu *Z80)
+	getInstOpCALLcc    func(cpu *Z80)
+	getInstOpRET       func(cpu *Z80)
+	getInstOpRETN      func(cpu *Z80)
+	getInstOpRETcc     func(cpu *Z80)
+	getInstOpRETI      func(cpu *Z80)
+	getInstOpRST       func(cpu *Z80)
+	getInstOpPUSH      func(cpu *Z80)
+	getInstOpPOP       func(cpu *Z80)
+	getInstOpLDSPHL    func(cpu *Z80)
+	getInstOpLDSPnn    func(cpu *Z80)
+	getInstOpLDAI      func(cpu *Z80)
+	getInstOpEXAF      func(cpu *Z80)
+	getInstOpEXX       func(cpu *Z80)
+	getInstOpINC8Reg   func(cpu *Z80)
+	getInstOpINC8HL    func(cpu *Z80)
+	getInstOpDEC8Reg   func(cpu *Z80)
+	getInstOpDEC8HL    func(cpu *Z80)
+	getInstOpLD8ImmA   func(cpu *Z80)
+	getInstOpLD8ImmReg func(cpu *Z80)
+	getInstOpLD8RegReg func(cpu *Z80)
+	getInstOpLD8ImmHL  func(cpu *Z80)
+	getInstOpLD8HL     func(cpu *Z80)
+	getInstOpLD8RegHL  func(cpu *Z80)
+	getInstOpLDAHL     func(cpu *Z80)
+	getInstOpLDHLA     func(cpu *Z80)
+	getInstOpLDAIX     func(cpu *Z80)
+	getInstOpLDHLAIX   func(cpu *Z80)
+	getInstOpLDnnHL    func(cpu *Z80)
+	getInstOpLDHLnn    func(cpu *Z80)
+	getInstOpLDnnA2    func(cpu *Z80)
+	getInstOpLDAIX2    func(cpu *Z80)
+	getInstOpLDAHLD    func(cpu *Z80)
+	getInstOpADDHL     func(cpu *Z80)
+	getInstOpNEG       func(cpu *Z80)
+	getInstOpRRD       func(cpu *Z80)
+	getInstOpRLDE      func(cpu *Z80)
+	getInstOpEDLDnnrr  func(cpu *Z80)
+	getInstOpEDLDrrnn  func(cpu *Z80)
+	getInstOpLDIAR     func(cpu *Z80)
+	getInstOpIN        func(cpu *Z80)
+	getInstOpOUT       func(cpu *Z80)
+	getInstOpOUTn      func(cpu *Z80)
+	getInstOpINn       func(cpu *Z80)
+	getInstOpIM0       func(cpu *Z80)
+	getInstOpIM1       func(cpu *Z80)
+	getInstOpIM2       func(cpu *Z80)
+	getInstOpDJNZ      func(cpu *Z80)
+	getInstOpCBPrefix  func(cpu *Z80)
+	getInstOpEDPrefix  func(cpu *Z80)
+	getInstOpEDNOP     func(cpu *Z80)
+	getInstOpIXPrefix  func(cpu *Z80)
+	getInstOpFDPrefix  func(cpu *Z80)
+	getInstOpDI        func(cpu *Z80)
+	getInstOpEI        func(cpu *Z80)
+	getInstOpDAA       func(cpu *Z80)
+	getInstOpDEC16     func(cpu *Z80)
+	getInstOpEXDEHL    func(cpu *Z80)
+	getInstOpEXSPHL    func(cpu *Z80)
+	getInstOpINC16     func(cpu *Z80)
+	getInstOpJPHL      func(cpu *Z80)
+	getInstOpSCF       func(cpu *Z80)
+	getInstOpCPL       func(cpu *Z80)
+	getInstOpCCF       func(cpu *Z80)
+	getInstOpAddA      func(cpu *Z80)
+	getInstOpAdcA      func(cpu *Z80)
+	getInstOpSubA      func(cpu *Z80)
+	getInstOpSbcA      func(cpu *Z80)
+	getInstOpAndA      func(cpu *Z80)
+	getInstOpXorA      func(cpu *Z80)
+	getInstOpOrA       func(cpu *Z80)
+	getInstOpCpA       func(cpu *Z80)
+	getInstOpRLCA      func(cpu *Z80)
+	getInstOpRRCA      func(cpu *Z80)
+	getInstOpRLA       func(cpu *Z80)
+	getInstOpRRA       func(cpu *Z80)
+	getCB1             func(cpu *Z80)
+	//getCB2Reg                func(cpu *Z80)
+	//getCB2Mem                func(cpu *Z80)
 	getCBX1                  func(cpu *Z80)
 	getCBX2                  func(cpu *Z80)
 	getCBX3                  func(cpu *Z80)
@@ -296,7 +296,7 @@ func NewControlUnit() *ControlUnit {
 	er.addOpId(er.opsBase.OpNOP2, "instOpNOP2")
 
 	// Prefix ops
-	er.addOpId(er.opsCB.InstOpCBPrefix, "instOpCBPrefix")
+	er.addOpId(er.opsCB.OpCBPrefix, "instOpCBPrefix")
 	er.addOpId(er.opsCBX.InstOpIndexedCBPrefix, "instOpIndexedCBPrefix")
 	er.addOpId(er.opsBase.OpEDPrefix, "instOpEDPrefix")
 	er.addOpId(er.opsBase.OpEDNOP, "instOpEDNOP")
@@ -1075,14 +1075,14 @@ func (er *ControlUnit) GetCB1() func(cpu *Z80) {
 }
 
 // GetCB2Reg returns the control-unit step that writes a CB-prefixed result back to a register.
-func (er *ControlUnit) GetCB2Reg() func(cpu *Z80) {
-	return er.getCB2Reg
-}
+//func (er *ControlUnit) GetCB2Reg() func(cpu *Z80) {
+//	return er.getCB2Reg
+//}
 
 // GetCB2Mem returns the control step that writes a CB-prefixed result back to memory.
-func (er *ControlUnit) GetCB2Mem() func(cpu *Z80) {
-	return er.getCB2Mem
-}
+//func (er *ControlUnit) GetCB2Mem() func(cpu *Z80) {
+//	return er.getCB2Mem
+//}
 
 // GetCBX1 returns the first indexed CB-prefix micro-op handler.
 func (er *ControlUnit) GetCBX1() func(cpu *Z80) {
@@ -1292,7 +1292,7 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpIM1 = er.opsED.InstOpIM1
 	er.getInstOpIM2 = er.opsED.InstOpIM2
 	er.getInstOpDJNZ = er.opsJump.InstOpDJNZ
-	er.getInstOpCBPrefix = er.opsCB.InstOpCBPrefix
+	er.getInstOpCBPrefix = er.opsCB.OpCBPrefix
 	er.getInstOpEDPrefix = er.opsBase.OpEDPrefix
 	er.getInstOpEDNOP = er.opsBase.OpEDNOP
 	er.getInstOpIXPrefix = er.opsBase.OpIXPrefix
@@ -1320,9 +1320,9 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpRRCA = er.opsShift.OpRRCA
 	er.getInstOpRLA = er.opsShift.OpRLA
 	er.getInstOpRRA = er.opsShift.OpRRA
-	er.getCB1 = er.opsCB.CB1
-	er.getCB2Reg = er.opsCB.CB2Reg
-	er.getCB2Mem = er.opsCB.CB2Mem
+	er.getCB1 = er.opsCB.OpCB1
+	//er.getCB2Reg = er.opsCB.OpCB2Reg
+	//er.getCB2Mem = er.opsCB.OpCB2Mem
 	er.getCBX1 = er.opsCBX.CBX1
 	er.getCBX2 = er.opsCBX.CBX2
 	er.getCBX3 = er.opsCBX.CBX3
