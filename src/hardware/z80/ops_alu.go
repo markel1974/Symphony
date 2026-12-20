@@ -282,11 +282,71 @@ func (er *OpsALU) InstOpRRA(cpu *Z80) {
 	cpu.next = er.cu.GetT2Chain0()
 }
 
+// ---- Dedicated ALU operations ----
+// Like the real hardware, each operation has its own dedicated logic instead
+// of a shared switch: every op is a separate circuit path.
+
+// aluAdd implements ADD A,v: add v (without carry) to A and set flags.
+func (er *OpsALU) aluAdd(cpu *Z80, v uint8) {
+	cpu.AddFlags(cpu.a, v, 0, true)
+	cpu.a = cpu.a + v
+}
+
+// aluAdc implements ADC A,v: add v plus carry to A and set flags.
+func (er *OpsALU) aluAdc(cpu *Z80, v uint8) {
+	var c uint8
+	if cpu.GetFlag(FLAG_C) {
+		c = 1
+	}
+	cpu.AddFlags(cpu.a, v, c, true)
+	cpu.a = cpu.a + v + c
+}
+
+// aluSub implements SUB v: subtract v from A and set flags.
+func (er *OpsALU) aluSub(cpu *Z80, v uint8) {
+	cpu.AddFlags(cpu.a, v, 0, false)
+	cpu.a = cpu.a - v
+}
+
+// aluSbc implements SBC A,v: subtract v and carry from A and set flags.
+func (er *OpsALU) aluSbc(cpu *Z80, v uint8) {
+	var c uint8
+	if cpu.GetFlag(FLAG_C) {
+		c = 1
+	}
+	cpu.AddFlags(cpu.a, v, c, false)
+	cpu.a = cpu.a - v - c
+}
+
+// aluAnd implements AND v: A &= v, logic flags with H set.
+func (er *OpsALU) aluAnd(cpu *Z80, v uint8) {
+	cpu.a &= v
+	cpu.LogicFlags(cpu.a)
+	cpu.SetFlagValue(FLAG_H, true)
+}
+
+// aluXor implements XOR v: A ^= v, logic flags.
+func (er *OpsALU) aluXor(cpu *Z80, v uint8) {
+	cpu.a ^= v
+	cpu.LogicFlags(cpu.a)
+}
+
+// aluOr implements OR v: A |= v, logic flags.
+func (er *OpsALU) aluOr(cpu *Z80, v uint8) {
+	cpu.a |= v
+	cpu.LogicFlags(cpu.a)
+}
+
+// aluCp implements CP v: compare A with v (A - v), flags only, A unchanged.
+func (er *OpsALU) aluCp(cpu *Z80, v uint8) {
+	cpu.SubFlags(cpu.a, v)
+}
+
 // InstOpAddA implements ADD A,r (add register to accumulator).
 func (er *OpsALU) InstOpAddA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	src := cpu.ALUSource(op&0x07, op&0xC0 == 0xC0)
-	cpu.ALUOp(0, src)
+	er.aluAdd(cpu, src)
 	er.aluTail(cpu, op)
 }
 
@@ -294,7 +354,7 @@ func (er *OpsALU) InstOpAddA(cpu *Z80) {
 func (er *OpsALU) InstOpAdcA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	src := cpu.ALUSource(op&0x07, op&0xC0 == 0xC0)
-	cpu.ALUOp(1, src)
+	er.aluAdc(cpu, src)
 	er.aluTail(cpu, op)
 }
 
@@ -302,7 +362,7 @@ func (er *OpsALU) InstOpAdcA(cpu *Z80) {
 func (er *OpsALU) InstOpSubA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	src := cpu.ALUSource(op&0x07, op&0xC0 == 0xC0)
-	cpu.ALUOp(2, src)
+	er.aluSub(cpu, src)
 	er.aluTail(cpu, op)
 }
 
@@ -310,7 +370,7 @@ func (er *OpsALU) InstOpSubA(cpu *Z80) {
 func (er *OpsALU) InstOpSbcA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	src := cpu.ALUSource(op&0x07, op&0xC0 == 0xC0)
-	cpu.ALUOp(3, src)
+	er.aluSbc(cpu, src)
 	er.aluTail(cpu, op)
 }
 
@@ -318,7 +378,7 @@ func (er *OpsALU) InstOpSbcA(cpu *Z80) {
 func (er *OpsALU) InstOpAndA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	src := cpu.ALUSource(op&0x07, op&0xC0 == 0xC0)
-	cpu.ALUOp(4, src)
+	er.aluAnd(cpu, src)
 	er.aluTail(cpu, op)
 }
 
@@ -326,7 +386,7 @@ func (er *OpsALU) InstOpAndA(cpu *Z80) {
 func (er *OpsALU) InstOpXorA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	src := cpu.ALUSource(op&0x07, op&0xC0 == 0xC0)
-	cpu.ALUOp(5, src)
+	er.aluXor(cpu, src)
 	er.aluTail(cpu, op)
 }
 
@@ -334,7 +394,7 @@ func (er *OpsALU) InstOpXorA(cpu *Z80) {
 func (er *OpsALU) InstOpOrA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	src := cpu.ALUSource(op&0x07, op&0xC0 == 0xC0)
-	cpu.ALUOp(6, src)
+	er.aluOr(cpu, src)
 	er.aluTail(cpu, op)
 }
 
@@ -342,27 +402,56 @@ func (er *OpsALU) InstOpOrA(cpu *Z80) {
 func (er *OpsALU) InstOpCpA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	src := cpu.ALUSource(op&0x07, op&0xC0 == 0xC0)
-	cpu.ALUOp(7, src)
+	er.aluCp(cpu, src)
 	er.aluTail(cpu, op)
 }
 
-// aluTail selects the padding chain for an ALU instruction. Immediate and
-// (HL) forms take 7 T-states total (work + GetT5Chain0); register-register
-// forms take 4 T-states total (work + GetT2Chain0).
+// aluTail selects the local padding chain for an ALU instruction.
+// This replaces the master chain calls with local chains in ops_alu.go.
 func (er *OpsALU) aluTail(cpu *Z80, op uint8) {
 	if op&0xC0 == 0xC0 {
-		// Immediate form (0xC6, 0xCE, 0xD6, 0xDE, 0xE6, 0xEE, 0xF6, 0xFE): 7 T-states
-		cpu.next = er.cu.GetT5Chain0()
+		cpu.next = er.instOpALUImmPad1
 	} else if op&0x07 == 6 {
-		// (HL) form (0x86, 0x8E, 0x96, 0x9E, 0xA6, 0xAE, 0xB6, 0xBE): 7 T-states
-		// With DD/FD prefix: 19 T-states total (4 prefix + 1 INI + 1 work + 13 padding)
 		if cpu.indexPrefix != 0 {
-			cpu.next = er.cu.GetT13Chain0()
+			cpu.next = er.instOpALUHLIndexPad1
 		} else {
-			cpu.next = er.cu.GetT5Chain0()
+			cpu.next = er.instOpALUHLNoPad1
 		}
 	} else {
-		// Register-register form: 4 T-states
-		cpu.next = er.cu.GetT2Chain0()
+		cpu.next = er.instOpALURegPad1
 	}
 }
+
+// ---- Local copies of master chain segments ----
+// GetT2Chain0() = MasterChain28 -> MasterChain29 -> ReturnToDispatcher (2 T-states)
+func (er *OpsALU) instOpALURegPad1(cpu *Z80) { cpu.next = er.instOpALURegPad2 }
+func (er *OpsALU) instOpALURegPad2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+
+// GetT5Chain0() = MasterChain25 -> 26 -> 27 -> 28 -> 29 -> ReturnToDispatcher (5 T-states)
+func (er *OpsALU) instOpALUImmPad1(cpu *Z80) { cpu.next = er.instOpALUImmPad2 }
+func (er *OpsALU) instOpALUImmPad2(cpu *Z80) { cpu.next = er.instOpALUImmPad3 }
+func (er *OpsALU) instOpALUImmPad3(cpu *Z80) { cpu.next = er.instOpALUImmPad4 }
+func (er *OpsALU) instOpALUImmPad4(cpu *Z80) { cpu.next = er.instOpALUImmPad5 }
+func (er *OpsALU) instOpALUImmPad5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+
+// GetT5Chain0() = MasterChain25 -> 26 -> 27 -> 28 -> 29 -> ReturnToDispatcher (5 T-states)
+func (er *OpsALU) instOpALUHLNoPad1(cpu *Z80) { cpu.next = er.instOpALUHLNoPad2 }
+func (er *OpsALU) instOpALUHLNoPad2(cpu *Z80) { cpu.next = er.instOpALUHLNoPad3 }
+func (er *OpsALU) instOpALUHLNoPad3(cpu *Z80) { cpu.next = er.instOpALUHLNoPad4 }
+func (er *OpsALU) instOpALUHLNoPad4(cpu *Z80) { cpu.next = er.instOpALUHLNoPad5 }
+func (er *OpsALU) instOpALUHLNoPad5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+
+// GetT13Chain0() = MasterChain17 -> 18 -> ... -> 29 -> ReturnToDispatcher (13 T-states)
+func (er *OpsALU) instOpALUHLIndexPad1(cpu *Z80)  { cpu.next = er.instOpALUHLIndexPad2 }
+func (er *OpsALU) instOpALUHLIndexPad2(cpu *Z80)  { cpu.next = er.instOpALUHLIndexPad3 }
+func (er *OpsALU) instOpALUHLIndexPad3(cpu *Z80)  { cpu.next = er.instOpALUHLIndexPad4 }
+func (er *OpsALU) instOpALUHLIndexPad4(cpu *Z80)  { cpu.next = er.instOpALUHLIndexPad5 }
+func (er *OpsALU) instOpALUHLIndexPad5(cpu *Z80)  { cpu.next = er.instOpALUHLIndexPad6 }
+func (er *OpsALU) instOpALUHLIndexPad6(cpu *Z80)  { cpu.next = er.instOpALUHLIndexPad7 }
+func (er *OpsALU) instOpALUHLIndexPad7(cpu *Z80)  { cpu.next = er.instOpALUHLIndexPad8 }
+func (er *OpsALU) instOpALUHLIndexPad8(cpu *Z80)  { cpu.next = er.instOpALUHLIndexPad9 }
+func (er *OpsALU) instOpALUHLIndexPad9(cpu *Z80)  { cpu.next = er.instOpALUHLIndexPad10 }
+func (er *OpsALU) instOpALUHLIndexPad10(cpu *Z80) { cpu.next = er.instOpALUHLIndexPad11 }
+func (er *OpsALU) instOpALUHLIndexPad11(cpu *Z80) { cpu.next = er.instOpALUHLIndexPad12 }
+func (er *OpsALU) instOpALUHLIndexPad12(cpu *Z80) { cpu.next = er.instOpALUHLIndexPad13 }
+func (er *OpsALU) instOpALUHLIndexPad13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }

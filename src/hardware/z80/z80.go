@@ -879,42 +879,6 @@ func (cpu *Z80) CondTrue(cond uint8) bool {
 // ALU dispatch: op 0x80..0xBF (op = (code>>3)&7) operates on A and v.
 // ---------------------------------------------------------------------------
 
-// ALUOp applies the arithmetic/logic operation selected by op (0=ADD,1=ADC,
-// 2=SUB,3=SBC,4=AND,5=XOR,6=OR,7=CP) to cpu.a and v. Flags are updated; A is
-// modified except for CP.
-func (cpu *Z80) ALUOp(op uint8, v uint8) {
-	var c uint8
-	if cpu.GetFlag(FLAG_C) {
-		c = 1
-	}
-	switch op {
-	case 0: // ADD A,v
-		cpu.AddFlags(cpu.a, v, 0, true)
-		cpu.a = cpu.a + v
-	case 1: // ADC A,v
-		cpu.AddFlags(cpu.a, v, c, true)
-		cpu.a = cpu.a + v + c
-	case 2: // SUB v
-		cpu.AddFlags(cpu.a, v, 0, false)
-		cpu.a = cpu.a - v
-	case 3: // SBC A,v
-		cpu.AddFlags(cpu.a, v, c, false)
-		cpu.a = cpu.a - v - c
-	case 4: // AND v
-		cpu.a &= v
-		cpu.LogicFlags(cpu.a)
-		cpu.SetFlagValue(FLAG_H, true)
-	case 5: // XOR v
-		cpu.a ^= v
-		cpu.LogicFlags(cpu.a)
-	case 6: // OR v
-		cpu.a |= v
-		cpu.LogicFlags(cpu.a)
-	case 7: // CP v
-		cpu.SubFlags(cpu.a, v)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Decoder — the instruction boundary
 // ---------------------------------------------------------------------------
@@ -1134,35 +1098,6 @@ func (cpu *Z80) ExecLDRR(op uint8, opByte func() uint8) {
 		cpu.a = src
 	}
 
-}
-
-// ExecALU executes ALU operations (0x80-0xBF): ADD/ADC/SUB/SBC/AND/XOR/OR/CP with registers.
-func (cpu *Z80) ExecALU(op uint8, opByte func() uint8) {
-	opCode := (op >> 3) & 0x07
-	reg := op & 0x07
-
-	// Get operand value. Register encoding: 0=B,1=C,2=D,3=E,4=H,5=L,6=(HL),7=A.
-	var val uint8
-	switch reg {
-	case 0:
-		val = uint8(cpu.bc >> 8)
-	case 1:
-		val = uint8(cpu.bc)
-	case 2:
-		val = uint8(cpu.de >> 8)
-	case 3:
-		val = uint8(cpu.de)
-	case 4:
-		val = uint8(cpu.hl >> 8)
-	case 5:
-		val = uint8(cpu.hl)
-	case 6:
-		val = cpu.ReadEffHL() // (HL) or (IX+d); OpByte consumed the displacement
-	case 7:
-		val = cpu.a
-	}
-
-	cpu.ALUOp(opCode, val)
 }
 
 // ExecRLCA rotates A left circular, copying bit 7 to carry.
