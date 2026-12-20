@@ -87,110 +87,110 @@ func (er *OpsALU) InstOpAddA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	switch {
 	case op&0xC0 == 0xC0: // immediate form: ADD A,nn
-		cpu.next = er.instOpAddImm1
+		cpu.next = er.instOpAddImmD1
 	case op&0x07 == 6: // (HL) form
 		if cpu.indexPrefix != 0 {
-			cpu.next = er.instOpAddHLIdx1 // prefixed: 19T total
+			cpu.next = er.instOpAddHLIdxD1 // prefixed: 19T total
 		} else {
-			cpu.next = er.instOpAddHL1 // 7T total
+			cpu.next = er.instOpAddHLD1 // 7T total
 		}
 	default: // register form: ADD A,r
-		cpu.next = er.instOpAddReg1 // 4T total
+		cpu.next = er.instOpAddRegD1 // 4T total
 	}
 }
 
-// instOpAddReg1: T2 — read the source register, execute ADD A,r (4T total).
-func (er *OpsALU) instOpAddReg1(cpu *Z80) {
+// instOpAddRegD1: T2 — read the source register, execute ADD A,r (4T total).
+func (er *OpsALU) instOpAddRegD1(cpu *Z80) {
 	src := cpu.ALUSource(cpu.GetOpReg()&0x07, false)
 	er.aluAdd(cpu, src)
-	cpu.next = er.instOpAddReg2
+	cpu.next = er.instOpAddRegD2
 }
 
-// instOpAddReg2: T3 — internal settle, end of the ADD reg-reg chain.
-func (er *OpsALU) instOpAddReg2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAddRegD2: T3 — internal settle, end of the ADD reg-reg chain.
+func (er *OpsALU) instOpAddRegD2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpAddImm1: T2 — fetch the immediate operand and execute ADD A,nn (7T total).
-func (er *OpsALU) instOpAddImm1(cpu *Z80) {
+// instOpAddImmD1: T2 — fetch the immediate operand and execute ADD A,nn (7T total).
+func (er *OpsALU) instOpAddImmD1(cpu *Z80) {
 	src := cpu.ALUSource(0, true)
 	er.aluAdd(cpu, src)
-	cpu.next = er.instOpAddImm2
+	cpu.next = er.instOpAddImmD2
 }
 
-// instOpAddImm2: T3 — internal settle.
-func (er *OpsALU) instOpAddImm2(cpu *Z80) { cpu.next = er.instOpAddImm3 }
+// instOpAddImmD2: T3 — internal settle.
+func (er *OpsALU) instOpAddImmD2(cpu *Z80) { cpu.next = er.instOpAddImmD3 }
 
-// instOpAddImm3: T4 — internal settle.
-func (er *OpsALU) instOpAddImm3(cpu *Z80) { cpu.next = er.instOpAddImm4 }
+// instOpAddImmD3: T4 — internal settle.
+func (er *OpsALU) instOpAddImmD3(cpu *Z80) { cpu.next = er.instOpAddImmD4 }
 
-// instOpAddImm4: T5 — internal settle.
-func (er *OpsALU) instOpAddImm4(cpu *Z80) { cpu.next = er.instOpAddImm5 }
+// instOpAddImmD4: T5 — internal settle.
+func (er *OpsALU) instOpAddImmD4(cpu *Z80) { cpu.next = er.instOpAddImmD5 }
 
-// instOpAddImm5: T6 — internal settle, end of the ADD immediate chain.
-func (er *OpsALU) instOpAddImm5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAddImmD5: T6 — internal settle, end of the ADD immediate chain.
+func (er *OpsALU) instOpAddImmD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpAddHL1: T2 — read memory at (HL) and execute ADD A,(HL) (7T total).
-func (er *OpsALU) instOpAddHL1(cpu *Z80) {
+// instOpAddHLD1: T2 — read memory at (HL) and execute ADD A,(HL) (7T total).
+func (er *OpsALU) instOpAddHLD1(cpu *Z80) {
 	src := cpu.ALUSource(6, false)
 	er.aluAdd(cpu, src)
-	cpu.next = er.instOpAddHL2
+	cpu.next = er.instOpAddHLD2
 }
 
-// instOpAddHL2: T3 — internal settle.
-func (er *OpsALU) instOpAddHL2(cpu *Z80) { cpu.next = er.instOpAddHL3 }
+// instOpAddHLD2: T3 — internal settle.
+func (er *OpsALU) instOpAddHLD2(cpu *Z80) { cpu.next = er.instOpAddHLD3 }
 
-// instOpAddHL3: T4 — internal settle.
-func (er *OpsALU) instOpAddHL3(cpu *Z80) { cpu.next = er.instOpAddHL4 }
+// instOpAddHLD3: T4 — internal settle.
+func (er *OpsALU) instOpAddHLD3(cpu *Z80) { cpu.next = er.instOpAddHLD4 }
 
-// instOpAddHL4: T5 — internal settle.
-func (er *OpsALU) instOpAddHL4(cpu *Z80) { cpu.next = er.instOpAddHL5 }
+// instOpAddHLD4: T5 — internal settle.
+func (er *OpsALU) instOpAddHLD4(cpu *Z80) { cpu.next = er.instOpAddHLD5 }
 
-// instOpAddHL5: T6 — internal settle, end of the ADD (HL) chain.
-func (er *OpsALU) instOpAddHL5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAddHLD5: T6 — internal settle, end of the ADD (HL) chain.
+func (er *OpsALU) instOpAddHLD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpAddHLIdx1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
+// instOpAddHLIdxD1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
 // effective address, read memory and execute ADD A,(IX+d) (19T total).
-func (er *OpsALU) instOpAddHLIdx1(cpu *Z80) {
+func (er *OpsALU) instOpAddHLIdxD1(cpu *Z80) {
 	cpu.DispByte() // compute effAddr from displacement
 	src := cpu.ReadEffHL()
 	er.aluAdd(cpu, src)
-	cpu.next = er.instOpAddHLIdx2
+	cpu.next = er.instOpAddHLIdxD2
 }
 
-// instOpAddHLIdx2: T3 — internal settle.
-func (er *OpsALU) instOpAddHLIdx2(cpu *Z80) { cpu.next = er.instOpAddHLIdx3 }
+// instOpAddHLIdxD2: T3 — internal settle.
+func (er *OpsALU) instOpAddHLIdxD2(cpu *Z80) { cpu.next = er.instOpAddHLIdxD3 }
 
-// instOpAddHLIdx3: T4 — internal settle.
-func (er *OpsALU) instOpAddHLIdx3(cpu *Z80) { cpu.next = er.instOpAddHLIdx4 }
+// instOpAddHLIdxD3: T4 — internal settle.
+func (er *OpsALU) instOpAddHLIdxD3(cpu *Z80) { cpu.next = er.instOpAddHLIdxD4 }
 
-// instOpAddHLIdx4: T5 — internal settle.
-func (er *OpsALU) instOpAddHLIdx4(cpu *Z80) { cpu.next = er.instOpAddHLIdx5 }
+// instOpAddHLIdxD4: T5 — internal settle.
+func (er *OpsALU) instOpAddHLIdxD4(cpu *Z80) { cpu.next = er.instOpAddHLIdxD5 }
 
-// instOpAddHLIdx5: T6 — internal settle.
-func (er *OpsALU) instOpAddHLIdx5(cpu *Z80) { cpu.next = er.instOpAddHLIdx6 }
+// instOpAddHLIdxD5: T6 — internal settle.
+func (er *OpsALU) instOpAddHLIdxD5(cpu *Z80) { cpu.next = er.instOpAddHLIdxD6 }
 
-// instOpAddHLIdx6: T7 — internal settle.
-func (er *OpsALU) instOpAddHLIdx6(cpu *Z80) { cpu.next = er.instOpAddHLIdx7 }
+// instOpAddHLIdxD6: T7 — internal settle.
+func (er *OpsALU) instOpAddHLIdxD6(cpu *Z80) { cpu.next = er.instOpAddHLIdxD7 }
 
-// instOpAddHLIdx7: T8 — internal settle.
-func (er *OpsALU) instOpAddHLIdx7(cpu *Z80) { cpu.next = er.instOpAddHLIdx8 }
+// instOpAddHLIdxD7: T8 — internal settle.
+func (er *OpsALU) instOpAddHLIdxD7(cpu *Z80) { cpu.next = er.instOpAddHLIdxD8 }
 
-// instOpAddHLIdx8: T9 — internal settle.
-func (er *OpsALU) instOpAddHLIdx8(cpu *Z80) { cpu.next = er.instOpAddHLIdx9 }
+// instOpAddHLIdxD8: T9 — internal settle.
+func (er *OpsALU) instOpAddHLIdxD8(cpu *Z80) { cpu.next = er.instOpAddHLIdxD9 }
 
-// instOpAddHLIdx9: T10 — internal settle.
-func (er *OpsALU) instOpAddHLIdx9(cpu *Z80) { cpu.next = er.instOpAddHLIdx10 }
+// instOpAddHLIdxD9: T10 — internal settle.
+func (er *OpsALU) instOpAddHLIdxD9(cpu *Z80) { cpu.next = er.instOpAddHLIdxD10 }
 
-// instOpAddHLIdx10: T11 — internal settle.
-func (er *OpsALU) instOpAddHLIdx10(cpu *Z80) { cpu.next = er.instOpAddHLIdx11 }
+// instOpAddHLIdxD10: T11 — internal settle.
+func (er *OpsALU) instOpAddHLIdxD10(cpu *Z80) { cpu.next = er.instOpAddHLIdxD11 }
 
-// instOpAddHLIdx11: T12 — internal settle.
-func (er *OpsALU) instOpAddHLIdx11(cpu *Z80) { cpu.next = er.instOpAddHLIdx12 }
+// instOpAddHLIdxD11: T12 — internal settle.
+func (er *OpsALU) instOpAddHLIdxD11(cpu *Z80) { cpu.next = er.instOpAddHLIdxD12 }
 
-// instOpAddHLIdx12: T13 — internal settle.
-func (er *OpsALU) instOpAddHLIdx12(cpu *Z80) { cpu.next = er.instOpAddHLIdx13 }
+// instOpAddHLIdxD12: T13 — internal settle.
+func (er *OpsALU) instOpAddHLIdxD12(cpu *Z80) { cpu.next = er.instOpAddHLIdxD13 }
 
-// instOpAddHLIdx13: T14 — internal settle, end of the ADD indexed chain.
-func (er *OpsALU) instOpAddHLIdx13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAddHLIdxD13: T14 — internal settle, end of the ADD indexed chain.
+func (er *OpsALU) instOpAddHLIdxD13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
 // ===========================================================================
 // ADC A,r — private micro-chain (independent lifecycle)
@@ -203,110 +203,110 @@ func (er *OpsALU) InstOpAdcA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	switch {
 	case op&0xC0 == 0xC0: // immediate form: ADC A,nn
-		cpu.next = er.instOpAdcImm1
+		cpu.next = er.instOpAdcImmD1
 	case op&0x07 == 6: // (HL) form
 		if cpu.indexPrefix != 0 {
-			cpu.next = er.instOpAdcHLIdx1 // prefixed: 19T total
+			cpu.next = er.instOpAdcHLIdxD1 // prefixed: 19T total
 		} else {
-			cpu.next = er.instOpAdcHL1 // 7T total
+			cpu.next = er.instOpAdcHLD1 // 7T total
 		}
 	default: // register form: ADC A,r
-		cpu.next = er.instOpAdcReg1 // 4T total
+		cpu.next = er.instOpAdcRegD1 // 4T total
 	}
 }
 
-// instOpAdcReg1: T2 — read the source register, execute ADC A,r (4T total).
-func (er *OpsALU) instOpAdcReg1(cpu *Z80) {
+// instOpAdcRegD1: T2 — read the source register, execute ADC A,r (4T total).
+func (er *OpsALU) instOpAdcRegD1(cpu *Z80) {
 	src := cpu.ALUSource(cpu.GetOpReg()&0x07, false)
 	er.aluAdc(cpu, src)
-	cpu.next = er.instOpAdcReg2
+	cpu.next = er.instOpAdcRegD2
 }
 
-// instOpAdcReg2: T3 — internal settle, end of the ADC reg-reg chain.
-func (er *OpsALU) instOpAdcReg2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAdcRegD2: T3 — internal settle, end of the ADC reg-reg chain.
+func (er *OpsALU) instOpAdcRegD2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpAdcImm1: T2 — fetch the immediate operand and execute ADC A,nn (7T total).
-func (er *OpsALU) instOpAdcImm1(cpu *Z80) {
+// instOpAdcImmD1: T2 — fetch the immediate operand and execute ADC A,nn (7T total).
+func (er *OpsALU) instOpAdcImmD1(cpu *Z80) {
 	src := cpu.ALUSource(0, true)
 	er.aluAdc(cpu, src)
-	cpu.next = er.instOpAdcImm2
+	cpu.next = er.instOpAdcImmD2
 }
 
-// instOpAdcImm2: T3 — internal settle.
-func (er *OpsALU) instOpAdcImm2(cpu *Z80) { cpu.next = er.instOpAdcImm3 }
+// instOpAdcImmD2: T3 — internal settle.
+func (er *OpsALU) instOpAdcImmD2(cpu *Z80) { cpu.next = er.instOpAdcImmD3 }
 
-// instOpAdcImm3: T4 — internal settle.
-func (er *OpsALU) instOpAdcImm3(cpu *Z80) { cpu.next = er.instOpAdcImm4 }
+// instOpAdcImmD3: T4 — internal settle.
+func (er *OpsALU) instOpAdcImmD3(cpu *Z80) { cpu.next = er.instOpAdcImmD4 }
 
-// instOpAdcImm4: T5 — internal settle.
-func (er *OpsALU) instOpAdcImm4(cpu *Z80) { cpu.next = er.instOpAdcImm5 }
+// instOpAdcImmD4: T5 — internal settle.
+func (er *OpsALU) instOpAdcImmD4(cpu *Z80) { cpu.next = er.instOpAdcImmD5 }
 
-// instOpAdcImm5: T6 — internal settle, end of the ADC immediate chain.
-func (er *OpsALU) instOpAdcImm5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAdcImmD5: T6 — internal settle, end of the ADC immediate chain.
+func (er *OpsALU) instOpAdcImmD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpAdcHL1: T2 — read memory at (HL) and execute ADC A,(HL) (7T total).
-func (er *OpsALU) instOpAdcHL1(cpu *Z80) {
+// instOpAdcHLD1: T2 — read memory at (HL) and execute ADC A,(HL) (7T total).
+func (er *OpsALU) instOpAdcHLD1(cpu *Z80) {
 	src := cpu.ALUSource(6, false)
 	er.aluAdc(cpu, src)
-	cpu.next = er.instOpAdcHL2
+	cpu.next = er.instOpAdcHLD2
 }
 
-// instOpAdcHL2: T3 — internal settle.
-func (er *OpsALU) instOpAdcHL2(cpu *Z80) { cpu.next = er.instOpAdcHL3 }
+// instOpAdcHLD2: T3 — internal settle.
+func (er *OpsALU) instOpAdcHLD2(cpu *Z80) { cpu.next = er.instOpAdcHLD3 }
 
-// instOpAdcHL3: T4 — internal settle.
-func (er *OpsALU) instOpAdcHL3(cpu *Z80) { cpu.next = er.instOpAdcHL4 }
+// instOpAdcHLD3: T4 — internal settle.
+func (er *OpsALU) instOpAdcHLD3(cpu *Z80) { cpu.next = er.instOpAdcHLD4 }
 
-// instOpAdcHL4: T5 — internal settle.
-func (er *OpsALU) instOpAdcHL4(cpu *Z80) { cpu.next = er.instOpAdcHL5 }
+// instOpAdcHLD4: T5 — internal settle.
+func (er *OpsALU) instOpAdcHLD4(cpu *Z80) { cpu.next = er.instOpAdcHLD5 }
 
-// instOpAdcHL5: T6 — internal settle, end of the ADC (HL) chain.
-func (er *OpsALU) instOpAdcHL5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAdcHLD5: T6 — internal settle, end of the ADC (HL) chain.
+func (er *OpsALU) instOpAdcHLD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpAdcHLIdx1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
+// instOpAdcHLIdxD1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
 // effective address, read memory and execute ADC A,(IX+d) (19T total).
-func (er *OpsALU) instOpAdcHLIdx1(cpu *Z80) {
+func (er *OpsALU) instOpAdcHLIdxD1(cpu *Z80) {
 	cpu.DispByte() // compute effAddr from displacement
 	src := cpu.ReadEffHL()
 	er.aluAdc(cpu, src)
-	cpu.next = er.instOpAdcHLIdx2
+	cpu.next = er.instOpAdcHLIdxD2
 }
 
-// instOpAdcHLIdx2: T3 — internal settle.
-func (er *OpsALU) instOpAdcHLIdx2(cpu *Z80) { cpu.next = er.instOpAdcHLIdx3 }
+// instOpAdcHLIdxD2: T3 — internal settle.
+func (er *OpsALU) instOpAdcHLIdxD2(cpu *Z80) { cpu.next = er.instOpAdcHLIdxD3 }
 
-// instOpAdcHLIdx3: T4 — internal settle.
-func (er *OpsALU) instOpAdcHLIdx3(cpu *Z80) { cpu.next = er.instOpAdcHLIdx4 }
+// instOpAdcHLIdxD3: T4 — internal settle.
+func (er *OpsALU) instOpAdcHLIdxD3(cpu *Z80) { cpu.next = er.instOpAdcHLIdxD4 }
 
-// instOpAdcHLIdx4: T5 — internal settle.
-func (er *OpsALU) instOpAdcHLIdx4(cpu *Z80) { cpu.next = er.instOpAdcHLIdx5 }
+// instOpAdcHLIdxD4: T5 — internal settle.
+func (er *OpsALU) instOpAdcHLIdxD4(cpu *Z80) { cpu.next = er.instOpAdcHLIdxD5 }
 
-// instOpAdcHLIdx5: T6 — internal settle.
-func (er *OpsALU) instOpAdcHLIdx5(cpu *Z80) { cpu.next = er.instOpAdcHLIdx6 }
+// instOpAdcHLIdxD5: T6 — internal settle.
+func (er *OpsALU) instOpAdcHLIdxD5(cpu *Z80) { cpu.next = er.instOpAdcHLIdxD6 }
 
-// instOpAdcHLIdx6: T7 — internal settle.
-func (er *OpsALU) instOpAdcHLIdx6(cpu *Z80) { cpu.next = er.instOpAdcHLIdx7 }
+// instOpAdcHLIdxD6: T7 — internal settle.
+func (er *OpsALU) instOpAdcHLIdxD6(cpu *Z80) { cpu.next = er.instOpAdcHLIdxD7 }
 
-// instOpAdcHLIdx7: T8 — internal settle.
-func (er *OpsALU) instOpAdcHLIdx7(cpu *Z80) { cpu.next = er.instOpAdcHLIdx8 }
+// instOpAdcHLIdxD7: T8 — internal settle.
+func (er *OpsALU) instOpAdcHLIdxD7(cpu *Z80) { cpu.next = er.instOpAdcHLIdxD8 }
 
-// instOpAdcHLIdx8: T9 — internal settle.
-func (er *OpsALU) instOpAdcHLIdx8(cpu *Z80) { cpu.next = er.instOpAdcHLIdx9 }
+// instOpAdcHLIdxD8: T9 — internal settle.
+func (er *OpsALU) instOpAdcHLIdxD8(cpu *Z80) { cpu.next = er.instOpAdcHLIdxD9 }
 
-// instOpAdcHLIdx9: T10 — internal settle.
-func (er *OpsALU) instOpAdcHLIdx9(cpu *Z80) { cpu.next = er.instOpAdcHLIdx10 }
+// instOpAdcHLIdxD9: T10 — internal settle.
+func (er *OpsALU) instOpAdcHLIdxD9(cpu *Z80) { cpu.next = er.instOpAdcHLIdxD10 }
 
-// instOpAdcHLIdx10: T11 — internal settle.
-func (er *OpsALU) instOpAdcHLIdx10(cpu *Z80) { cpu.next = er.instOpAdcHLIdx11 }
+// instOpAdcHLIdxD10: T11 — internal settle.
+func (er *OpsALU) instOpAdcHLIdxD10(cpu *Z80) { cpu.next = er.instOpAdcHLIdxD11 }
 
-// instOpAdcHLIdx11: T12 — internal settle.
-func (er *OpsALU) instOpAdcHLIdx11(cpu *Z80) { cpu.next = er.instOpAdcHLIdx12 }
+// instOpAdcHLIdxD11: T12 — internal settle.
+func (er *OpsALU) instOpAdcHLIdxD11(cpu *Z80) { cpu.next = er.instOpAdcHLIdxD12 }
 
-// instOpAdcHLIdx12: T13 — internal settle.
-func (er *OpsALU) instOpAdcHLIdx12(cpu *Z80) { cpu.next = er.instOpAdcHLIdx13 }
+// instOpAdcHLIdxD12: T13 — internal settle.
+func (er *OpsALU) instOpAdcHLIdxD12(cpu *Z80) { cpu.next = er.instOpAdcHLIdxD13 }
 
-// instOpAdcHLIdx13: T14 — internal settle, end of the ADC indexed chain.
-func (er *OpsALU) instOpAdcHLIdx13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAdcHLIdxD13: T14 — internal settle, end of the ADC indexed chain.
+func (er *OpsALU) instOpAdcHLIdxD13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
 // ===========================================================================
 // SUB A,r — private micro-chain (independent lifecycle)
@@ -319,110 +319,110 @@ func (er *OpsALU) InstOpSubA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	switch {
 	case op&0xC0 == 0xC0: // immediate form: SUB A,nn
-		cpu.next = er.instOpSubImm1
+		cpu.next = er.instOpSubImmD1
 	case op&0x07 == 6: // (HL) form
 		if cpu.indexPrefix != 0 {
-			cpu.next = er.instOpSubHLIdx1 // prefixed: 19T total
+			cpu.next = er.instOpSubHLIdxD1 // prefixed: 19T total
 		} else {
-			cpu.next = er.instOpSubHL1 // 7T total
+			cpu.next = er.instOpSubHLD1 // 7T total
 		}
 	default: // register form: SUB A,r
-		cpu.next = er.instOpSubReg1 // 4T total
+		cpu.next = er.instOpSubRegD1 // 4T total
 	}
 }
 
-// instOpSubReg1: T2 — read the source register, execute SUB A,r (4T total).
-func (er *OpsALU) instOpSubReg1(cpu *Z80) {
+// instOpSubRegD1: T2 — read the source register, execute SUB A,r (4T total).
+func (er *OpsALU) instOpSubRegD1(cpu *Z80) {
 	src := cpu.ALUSource(cpu.GetOpReg()&0x07, false)
 	er.aluSub(cpu, src)
-	cpu.next = er.instOpSubReg2
+	cpu.next = er.instOpSubRegD2
 }
 
-// instOpSubReg2: T3 — internal settle, end of the SUB reg-reg chain.
-func (er *OpsALU) instOpSubReg2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpSubRegD2: T3 — internal settle, end of the SUB reg-reg chain.
+func (er *OpsALU) instOpSubRegD2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpSubImm1: T2 — fetch the immediate operand and execute SUB A,nn (7T total).
-func (er *OpsALU) instOpSubImm1(cpu *Z80) {
+// instOpSubImmD1: T2 — fetch the immediate operand and execute SUB A,nn (7T total).
+func (er *OpsALU) instOpSubImmD1(cpu *Z80) {
 	src := cpu.ALUSource(0, true)
 	er.aluSub(cpu, src)
-	cpu.next = er.instOpSubImm2
+	cpu.next = er.instOpSubImmD2
 }
 
-// instOpSubImm2: T3 — internal settle.
-func (er *OpsALU) instOpSubImm2(cpu *Z80) { cpu.next = er.instOpSubImm3 }
+// instOpSubImmD2: T3 — internal settle.
+func (er *OpsALU) instOpSubImmD2(cpu *Z80) { cpu.next = er.instOpSubImmD3 }
 
-// instOpSubImm3: T4 — internal settle.
-func (er *OpsALU) instOpSubImm3(cpu *Z80) { cpu.next = er.instOpSubImm4 }
+// instOpSubImmD3: T4 — internal settle.
+func (er *OpsALU) instOpSubImmD3(cpu *Z80) { cpu.next = er.instOpSubImmD4 }
 
-// instOpSubImm4: T5 — internal settle.
-func (er *OpsALU) instOpSubImm4(cpu *Z80) { cpu.next = er.instOpSubImm5 }
+// instOpSubImmD4: T5 — internal settle.
+func (er *OpsALU) instOpSubImmD4(cpu *Z80) { cpu.next = er.instOpSubImmD5 }
 
-// instOpSubImm5: T6 — internal settle, end of the SUB immediate chain.
-func (er *OpsALU) instOpSubImm5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpSubImmD5: T6 — internal settle, end of the SUB immediate chain.
+func (er *OpsALU) instOpSubImmD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpSubHL1: T2 — read memory at (HL) and execute SUB A,(HL) (7T total).
-func (er *OpsALU) instOpSubHL1(cpu *Z80) {
+// instOpSubHLD1: T2 — read memory at (HL) and execute SUB A,(HL) (7T total).
+func (er *OpsALU) instOpSubHLD1(cpu *Z80) {
 	src := cpu.ALUSource(6, false)
 	er.aluSub(cpu, src)
-	cpu.next = er.instOpSubHL2
+	cpu.next = er.instOpSubHLD2
 }
 
-// instOpSubHL2: T3 — internal settle.
-func (er *OpsALU) instOpSubHL2(cpu *Z80) { cpu.next = er.instOpSubHL3 }
+// instOpSubHLD2: T3 — internal settle.
+func (er *OpsALU) instOpSubHLD2(cpu *Z80) { cpu.next = er.instOpSubHLD3 }
 
-// instOpSubHL3: T4 — internal settle.
-func (er *OpsALU) instOpSubHL3(cpu *Z80) { cpu.next = er.instOpSubHL4 }
+// instOpSubHLD3: T4 — internal settle.
+func (er *OpsALU) instOpSubHLD3(cpu *Z80) { cpu.next = er.instOpSubHLD4 }
 
-// instOpSubHL4: T5 — internal settle.
-func (er *OpsALU) instOpSubHL4(cpu *Z80) { cpu.next = er.instOpSubHL5 }
+// instOpSubHLD4: T5 — internal settle.
+func (er *OpsALU) instOpSubHLD4(cpu *Z80) { cpu.next = er.instOpSubHLD5 }
 
-// instOpSubHL5: T6 — internal settle, end of the SUB (HL) chain.
-func (er *OpsALU) instOpSubHL5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpSubHLD5: T6 — internal settle, end of the SUB (HL) chain.
+func (er *OpsALU) instOpSubHLD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpSubHLIdx1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
+// instOpSubHLIdxD1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
 // effective address, read memory and execute SUB A,(IX+d) (19T total).
-func (er *OpsALU) instOpSubHLIdx1(cpu *Z80) {
+func (er *OpsALU) instOpSubHLIdxD1(cpu *Z80) {
 	cpu.DispByte() // compute effAddr from displacement
 	src := cpu.ReadEffHL()
 	er.aluSub(cpu, src)
-	cpu.next = er.instOpSubHLIdx2
+	cpu.next = er.instOpSubHLIdxD2
 }
 
-// instOpSubHLIdx2: T3 — internal settle.
-func (er *OpsALU) instOpSubHLIdx2(cpu *Z80) { cpu.next = er.instOpSubHLIdx3 }
+// instOpSubHLIdxD2: T3 — internal settle.
+func (er *OpsALU) instOpSubHLIdxD2(cpu *Z80) { cpu.next = er.instOpSubHLIdxD3 }
 
-// instOpSubHLIdx3: T4 — internal settle.
-func (er *OpsALU) instOpSubHLIdx3(cpu *Z80) { cpu.next = er.instOpSubHLIdx4 }
+// instOpSubHLIdxD3: T4 — internal settle.
+func (er *OpsALU) instOpSubHLIdxD3(cpu *Z80) { cpu.next = er.instOpSubHLIdxD4 }
 
-// instOpSubHLIdx4: T5 — internal settle.
-func (er *OpsALU) instOpSubHLIdx4(cpu *Z80) { cpu.next = er.instOpSubHLIdx5 }
+// instOpSubHLIdxD4: T5 — internal settle.
+func (er *OpsALU) instOpSubHLIdxD4(cpu *Z80) { cpu.next = er.instOpSubHLIdxD5 }
 
-// instOpSubHLIdx5: T6 — internal settle.
-func (er *OpsALU) instOpSubHLIdx5(cpu *Z80) { cpu.next = er.instOpSubHLIdx6 }
+// instOpSubHLIdxD5: T6 — internal settle.
+func (er *OpsALU) instOpSubHLIdxD5(cpu *Z80) { cpu.next = er.instOpSubHLIdxD6 }
 
-// instOpSubHLIdx6: T7 — internal settle.
-func (er *OpsALU) instOpSubHLIdx6(cpu *Z80) { cpu.next = er.instOpSubHLIdx7 }
+// instOpSubHLIdxD6: T7 — internal settle.
+func (er *OpsALU) instOpSubHLIdxD6(cpu *Z80) { cpu.next = er.instOpSubHLIdxD7 }
 
-// instOpSubHLIdx7: T8 — internal settle.
-func (er *OpsALU) instOpSubHLIdx7(cpu *Z80) { cpu.next = er.instOpSubHLIdx8 }
+// instOpSubHLIdxD7: T8 — internal settle.
+func (er *OpsALU) instOpSubHLIdxD7(cpu *Z80) { cpu.next = er.instOpSubHLIdxD8 }
 
-// instOpSubHLIdx8: T9 — internal settle.
-func (er *OpsALU) instOpSubHLIdx8(cpu *Z80) { cpu.next = er.instOpSubHLIdx9 }
+// instOpSubHLIdxD8: T9 — internal settle.
+func (er *OpsALU) instOpSubHLIdxD8(cpu *Z80) { cpu.next = er.instOpSubHLIdxD9 }
 
-// instOpSubHLIdx9: T10 — internal settle.
-func (er *OpsALU) instOpSubHLIdx9(cpu *Z80) { cpu.next = er.instOpSubHLIdx10 }
+// instOpSubHLIdxD9: T10 — internal settle.
+func (er *OpsALU) instOpSubHLIdxD9(cpu *Z80) { cpu.next = er.instOpSubHLIdxD10 }
 
-// instOpSubHLIdx10: T11 — internal settle.
-func (er *OpsALU) instOpSubHLIdx10(cpu *Z80) { cpu.next = er.instOpSubHLIdx11 }
+// instOpSubHLIdxD10: T11 — internal settle.
+func (er *OpsALU) instOpSubHLIdxD10(cpu *Z80) { cpu.next = er.instOpSubHLIdxD11 }
 
-// instOpSubHLIdx11: T12 — internal settle.
-func (er *OpsALU) instOpSubHLIdx11(cpu *Z80) { cpu.next = er.instOpSubHLIdx12 }
+// instOpSubHLIdxD11: T12 — internal settle.
+func (er *OpsALU) instOpSubHLIdxD11(cpu *Z80) { cpu.next = er.instOpSubHLIdxD12 }
 
-// instOpSubHLIdx12: T13 — internal settle.
-func (er *OpsALU) instOpSubHLIdx12(cpu *Z80) { cpu.next = er.instOpSubHLIdx13 }
+// instOpSubHLIdxD12: T13 — internal settle.
+func (er *OpsALU) instOpSubHLIdxD12(cpu *Z80) { cpu.next = er.instOpSubHLIdxD13 }
 
-// instOpSubHLIdx13: T14 — internal settle, end of the SUB indexed chain.
-func (er *OpsALU) instOpSubHLIdx13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpSubHLIdxD13: T14 — internal settle, end of the SUB indexed chain.
+func (er *OpsALU) instOpSubHLIdxD13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
 // ===========================================================================
 // SBC A,r — private micro-chain (independent lifecycle)
@@ -435,110 +435,110 @@ func (er *OpsALU) InstOpSbcA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	switch {
 	case op&0xC0 == 0xC0: // immediate form: SBC A,nn
-		cpu.next = er.instOpSbcImm1
+		cpu.next = er.instOpSbcImmD1
 	case op&0x07 == 6: // (HL) form
 		if cpu.indexPrefix != 0 {
-			cpu.next = er.instOpSbcHLIdx1 // prefixed: 19T total
+			cpu.next = er.instOpSbcHLIdxD1 // prefixed: 19T total
 		} else {
-			cpu.next = er.instOpSbcHL1 // 7T total
+			cpu.next = er.instOpSbcHLD1 // 7T total
 		}
 	default: // register form: SBC A,r
-		cpu.next = er.instOpSbcReg1 // 4T total
+		cpu.next = er.instOpSbcRegD1 // 4T total
 	}
 }
 
-// instOpSbcReg1: T2 — read the source register, execute SBC A,r (4T total).
-func (er *OpsALU) instOpSbcReg1(cpu *Z80) {
+// instOpSbcRegD1: T2 — read the source register, execute SBC A,r (4T total).
+func (er *OpsALU) instOpSbcRegD1(cpu *Z80) {
 	src := cpu.ALUSource(cpu.GetOpReg()&0x07, false)
 	er.aluSbc(cpu, src)
-	cpu.next = er.instOpSbcReg2
+	cpu.next = er.instOpSbcRegD2
 }
 
-// instOpSbcReg2: T3 — internal settle, end of the SBC reg-reg chain.
-func (er *OpsALU) instOpSbcReg2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpSbcRegD2: T3 — internal settle, end of the SBC reg-reg chain.
+func (er *OpsALU) instOpSbcRegD2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpSbcImm1: T2 — fetch the immediate operand and execute SBC A,nn (7T total).
-func (er *OpsALU) instOpSbcImm1(cpu *Z80) {
+// instOpSbcImmD1: T2 — fetch the immediate operand and execute SBC A,nn (7T total).
+func (er *OpsALU) instOpSbcImmD1(cpu *Z80) {
 	src := cpu.ALUSource(0, true)
 	er.aluSbc(cpu, src)
-	cpu.next = er.instOpSbcImm2
+	cpu.next = er.instOpSbcImmD2
 }
 
-// instOpSbcImm2: T3 — internal settle.
-func (er *OpsALU) instOpSbcImm2(cpu *Z80) { cpu.next = er.instOpSbcImm3 }
+// instOpSbcImmD2: T3 — internal settle.
+func (er *OpsALU) instOpSbcImmD2(cpu *Z80) { cpu.next = er.instOpSbcImmD3 }
 
-// instOpSbcImm3: T4 — internal settle.
-func (er *OpsALU) instOpSbcImm3(cpu *Z80) { cpu.next = er.instOpSbcImm4 }
+// instOpSbcImmD3: T4 — internal settle.
+func (er *OpsALU) instOpSbcImmD3(cpu *Z80) { cpu.next = er.instOpSbcImmD4 }
 
-// instOpSbcImm4: T5 — internal settle.
-func (er *OpsALU) instOpSbcImm4(cpu *Z80) { cpu.next = er.instOpSbcImm5 }
+// instOpSbcImmD4: T5 — internal settle.
+func (er *OpsALU) instOpSbcImmD4(cpu *Z80) { cpu.next = er.instOpSbcImmD5 }
 
-// instOpSbcImm5: T6 — internal settle, end of the SBC immediate chain.
-func (er *OpsALU) instOpSbcImm5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpSbcImmD5: T6 — internal settle, end of the SBC immediate chain.
+func (er *OpsALU) instOpSbcImmD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpSbcHL1: T2 — read memory at (HL) and execute SBC A,(HL) (7T total).
-func (er *OpsALU) instOpSbcHL1(cpu *Z80) {
+// instOpSbcHLD1: T2 — read memory at (HL) and execute SBC A,(HL) (7T total).
+func (er *OpsALU) instOpSbcHLD1(cpu *Z80) {
 	src := cpu.ALUSource(6, false)
 	er.aluSbc(cpu, src)
-	cpu.next = er.instOpSbcHL2
+	cpu.next = er.instOpSbcHLD2
 }
 
-// instOpSbcHL2: T3 — internal settle.
-func (er *OpsALU) instOpSbcHL2(cpu *Z80) { cpu.next = er.instOpSbcHL3 }
+// instOpSbcHLD2: T3 — internal settle.
+func (er *OpsALU) instOpSbcHLD2(cpu *Z80) { cpu.next = er.instOpSbcHLD3 }
 
-// instOpSbcHL3: T4 — internal settle.
-func (er *OpsALU) instOpSbcHL3(cpu *Z80) { cpu.next = er.instOpSbcHL4 }
+// instOpSbcHLD3: T4 — internal settle.
+func (er *OpsALU) instOpSbcHLD3(cpu *Z80) { cpu.next = er.instOpSbcHLD4 }
 
-// instOpSbcHL4: T5 — internal settle.
-func (er *OpsALU) instOpSbcHL4(cpu *Z80) { cpu.next = er.instOpSbcHL5 }
+// instOpSbcHLD4: T5 — internal settle.
+func (er *OpsALU) instOpSbcHLD4(cpu *Z80) { cpu.next = er.instOpSbcHLD5 }
 
-// instOpSbcHL5: T6 — internal settle, end of the SBC (HL) chain.
-func (er *OpsALU) instOpSbcHL5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpSbcHLD5: T6 — internal settle, end of the SBC (HL) chain.
+func (er *OpsALU) instOpSbcHLD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpSbcHLIdx1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
+// instOpSbcHLIdxD1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
 // effective address, read memory and execute SBC A,(IX+d) (19T total).
-func (er *OpsALU) instOpSbcHLIdx1(cpu *Z80) {
+func (er *OpsALU) instOpSbcHLIdxD1(cpu *Z80) {
 	cpu.DispByte() // compute effAddr from displacement
 	src := cpu.ReadEffHL()
 	er.aluSbc(cpu, src)
-	cpu.next = er.instOpSbcHLIdx2
+	cpu.next = er.instOpSbcHLIdxD2
 }
 
-// instOpSbcHLIdx2: T3 — internal settle.
-func (er *OpsALU) instOpSbcHLIdx2(cpu *Z80) { cpu.next = er.instOpSbcHLIdx3 }
+// instOpSbcHLIdxD2: T3 — internal settle.
+func (er *OpsALU) instOpSbcHLIdxD2(cpu *Z80) { cpu.next = er.instOpSbcHLIdxD3 }
 
-// instOpSbcHLIdx3: T4 — internal settle.
-func (er *OpsALU) instOpSbcHLIdx3(cpu *Z80) { cpu.next = er.instOpSbcHLIdx4 }
+// instOpSbcHLIdxD3: T4 — internal settle.
+func (er *OpsALU) instOpSbcHLIdxD3(cpu *Z80) { cpu.next = er.instOpSbcHLIdxD4 }
 
-// instOpSbcHLIdx4: T5 — internal settle.
-func (er *OpsALU) instOpSbcHLIdx4(cpu *Z80) { cpu.next = er.instOpSbcHLIdx5 }
+// instOpSbcHLIdxD4: T5 — internal settle.
+func (er *OpsALU) instOpSbcHLIdxD4(cpu *Z80) { cpu.next = er.instOpSbcHLIdxD5 }
 
-// instOpSbcHLIdx5: T6 — internal settle.
-func (er *OpsALU) instOpSbcHLIdx5(cpu *Z80) { cpu.next = er.instOpSbcHLIdx6 }
+// instOpSbcHLIdxD5: T6 — internal settle.
+func (er *OpsALU) instOpSbcHLIdxD5(cpu *Z80) { cpu.next = er.instOpSbcHLIdxD6 }
 
-// instOpSbcHLIdx6: T7 — internal settle.
-func (er *OpsALU) instOpSbcHLIdx6(cpu *Z80) { cpu.next = er.instOpSbcHLIdx7 }
+// instOpSbcHLIdxD6: T7 — internal settle.
+func (er *OpsALU) instOpSbcHLIdxD6(cpu *Z80) { cpu.next = er.instOpSbcHLIdxD7 }
 
-// instOpSbcHLIdx7: T8 — internal settle.
-func (er *OpsALU) instOpSbcHLIdx7(cpu *Z80) { cpu.next = er.instOpSbcHLIdx8 }
+// instOpSbcHLIdxD7: T8 — internal settle.
+func (er *OpsALU) instOpSbcHLIdxD7(cpu *Z80) { cpu.next = er.instOpSbcHLIdxD8 }
 
-// instOpSbcHLIdx8: T9 — internal settle.
-func (er *OpsALU) instOpSbcHLIdx8(cpu *Z80) { cpu.next = er.instOpSbcHLIdx9 }
+// instOpSbcHLIdxD8: T9 — internal settle.
+func (er *OpsALU) instOpSbcHLIdxD8(cpu *Z80) { cpu.next = er.instOpSbcHLIdxD9 }
 
-// instOpSbcHLIdx9: T10 — internal settle.
-func (er *OpsALU) instOpSbcHLIdx9(cpu *Z80) { cpu.next = er.instOpSbcHLIdx10 }
+// instOpSbcHLIdxD9: T10 — internal settle.
+func (er *OpsALU) instOpSbcHLIdxD9(cpu *Z80) { cpu.next = er.instOpSbcHLIdxD10 }
 
-// instOpSbcHLIdx10: T11 — internal settle.
-func (er *OpsALU) instOpSbcHLIdx10(cpu *Z80) { cpu.next = er.instOpSbcHLIdx11 }
+// instOpSbcHLIdxD10: T11 — internal settle.
+func (er *OpsALU) instOpSbcHLIdxD10(cpu *Z80) { cpu.next = er.instOpSbcHLIdxD11 }
 
-// instOpSbcHLIdx11: T12 — internal settle.
-func (er *OpsALU) instOpSbcHLIdx11(cpu *Z80) { cpu.next = er.instOpSbcHLIdx12 }
+// instOpSbcHLIdxD11: T12 — internal settle.
+func (er *OpsALU) instOpSbcHLIdxD11(cpu *Z80) { cpu.next = er.instOpSbcHLIdxD12 }
 
-// instOpSbcHLIdx12: T13 — internal settle.
-func (er *OpsALU) instOpSbcHLIdx12(cpu *Z80) { cpu.next = er.instOpSbcHLIdx13 }
+// instOpSbcHLIdxD12: T13 — internal settle.
+func (er *OpsALU) instOpSbcHLIdxD12(cpu *Z80) { cpu.next = er.instOpSbcHLIdxD13 }
 
-// instOpSbcHLIdx13: T14 — internal settle, end of the SBC indexed chain.
-func (er *OpsALU) instOpSbcHLIdx13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpSbcHLIdxD13: T14 — internal settle, end of the SBC indexed chain.
+func (er *OpsALU) instOpSbcHLIdxD13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
 // ===========================================================================
 // AND A,r — private micro-chain (independent lifecycle)
@@ -551,110 +551,110 @@ func (er *OpsALU) InstOpAndA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	switch {
 	case op&0xC0 == 0xC0: // immediate form: AND A,nn
-		cpu.next = er.instOpAndImm1
+		cpu.next = er.instOpAndImmD1
 	case op&0x07 == 6: // (HL) form
 		if cpu.indexPrefix != 0 {
-			cpu.next = er.instOpAndHLIdx1 // prefixed: 19T total
+			cpu.next = er.instOpAndHLIdxD1 // prefixed: 19T total
 		} else {
-			cpu.next = er.instOpAndHL1 // 7T total
+			cpu.next = er.instOpAndHLD1 // 7T total
 		}
 	default: // register form: AND A,r
-		cpu.next = er.instOpAndReg1 // 4T total
+		cpu.next = er.instOpAndRegD1 // 4T total
 	}
 }
 
-// instOpAndReg1: T2 — read the source register, execute AND A,r (4T total).
-func (er *OpsALU) instOpAndReg1(cpu *Z80) {
+// instOpAndRegD1: T2 — read the source register, execute AND A,r (4T total).
+func (er *OpsALU) instOpAndRegD1(cpu *Z80) {
 	src := cpu.ALUSource(cpu.GetOpReg()&0x07, false)
 	er.aluAnd(cpu, src)
-	cpu.next = er.instOpAndReg2
+	cpu.next = er.instOpAndRegD2
 }
 
-// instOpAndReg2: T3 — internal settle, end of the AND reg-reg chain.
-func (er *OpsALU) instOpAndReg2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAndRegD2: T3 — internal settle, end of the AND reg-reg chain.
+func (er *OpsALU) instOpAndRegD2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpAndImm1: T2 — fetch the immediate operand and execute AND A,nn (7T total).
-func (er *OpsALU) instOpAndImm1(cpu *Z80) {
+// instOpAndImmD1: T2 — fetch the immediate operand and execute AND A,nn (7T total).
+func (er *OpsALU) instOpAndImmD1(cpu *Z80) {
 	src := cpu.ALUSource(0, true)
 	er.aluAnd(cpu, src)
-	cpu.next = er.instOpAndImm2
+	cpu.next = er.instOpAndImmD2
 }
 
-// instOpAndImm2: T3 — internal settle.
-func (er *OpsALU) instOpAndImm2(cpu *Z80) { cpu.next = er.instOpAndImm3 }
+// instOpAndImmD2: T3 — internal settle.
+func (er *OpsALU) instOpAndImmD2(cpu *Z80) { cpu.next = er.instOpAndImmD3 }
 
-// instOpAndImm3: T4 — internal settle.
-func (er *OpsALU) instOpAndImm3(cpu *Z80) { cpu.next = er.instOpAndImm4 }
+// instOpAndImmD3: T4 — internal settle.
+func (er *OpsALU) instOpAndImmD3(cpu *Z80) { cpu.next = er.instOpAndImmD4 }
 
-// instOpAndImm4: T5 — internal settle.
-func (er *OpsALU) instOpAndImm4(cpu *Z80) { cpu.next = er.instOpAndImm5 }
+// instOpAndImmD4: T5 — internal settle.
+func (er *OpsALU) instOpAndImmD4(cpu *Z80) { cpu.next = er.instOpAndImmD5 }
 
-// instOpAndImm5: T6 — internal settle, end of the AND immediate chain.
-func (er *OpsALU) instOpAndImm5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAndImmD5: T6 — internal settle, end of the AND immediate chain.
+func (er *OpsALU) instOpAndImmD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpAndHL1: T2 — read memory at (HL) and execute AND A,(HL) (7T total).
-func (er *OpsALU) instOpAndHL1(cpu *Z80) {
+// instOpAndHLD1: T2 — read memory at (HL) and execute AND A,(HL) (7T total).
+func (er *OpsALU) instOpAndHLD1(cpu *Z80) {
 	src := cpu.ALUSource(6, false)
 	er.aluAnd(cpu, src)
-	cpu.next = er.instOpAndHL2
+	cpu.next = er.instOpAndHLD2
 }
 
-// instOpAndHL2: T3 — internal settle.
-func (er *OpsALU) instOpAndHL2(cpu *Z80) { cpu.next = er.instOpAndHL3 }
+// instOpAndHLD2: T3 — internal settle.
+func (er *OpsALU) instOpAndHLD2(cpu *Z80) { cpu.next = er.instOpAndHLD3 }
 
-// instOpAndHL3: T4 — internal settle.
-func (er *OpsALU) instOpAndHL3(cpu *Z80) { cpu.next = er.instOpAndHL4 }
+// instOpAndHLD3: T4 — internal settle.
+func (er *OpsALU) instOpAndHLD3(cpu *Z80) { cpu.next = er.instOpAndHLD4 }
 
-// instOpAndHL4: T5 — internal settle.
-func (er *OpsALU) instOpAndHL4(cpu *Z80) { cpu.next = er.instOpAndHL5 }
+// instOpAndHLD4: T5 — internal settle.
+func (er *OpsALU) instOpAndHLD4(cpu *Z80) { cpu.next = er.instOpAndHLD5 }
 
-// instOpAndHL5: T6 — internal settle, end of the AND (HL) chain.
-func (er *OpsALU) instOpAndHL5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAndHLD5: T6 — internal settle, end of the AND (HL) chain.
+func (er *OpsALU) instOpAndHLD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpAndHLIdx1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
+// instOpAndHLIdxD1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
 // effective address, read memory and execute AND A,(IX+d) (19T total).
-func (er *OpsALU) instOpAndHLIdx1(cpu *Z80) {
+func (er *OpsALU) instOpAndHLIdxD1(cpu *Z80) {
 	cpu.DispByte() // compute effAddr from displacement
 	src := cpu.ReadEffHL()
 	er.aluAnd(cpu, src)
-	cpu.next = er.instOpAndHLIdx2
+	cpu.next = er.instOpAndHLIdxD2
 }
 
-// instOpAndHLIdx2: T3 — internal settle.
-func (er *OpsALU) instOpAndHLIdx2(cpu *Z80) { cpu.next = er.instOpAndHLIdx3 }
+// instOpAndHLIdxD2: T3 — internal settle.
+func (er *OpsALU) instOpAndHLIdxD2(cpu *Z80) { cpu.next = er.instOpAndHLIdxD3 }
 
-// instOpAndHLIdx3: T4 — internal settle.
-func (er *OpsALU) instOpAndHLIdx3(cpu *Z80) { cpu.next = er.instOpAndHLIdx4 }
+// instOpAndHLIdxD3: T4 — internal settle.
+func (er *OpsALU) instOpAndHLIdxD3(cpu *Z80) { cpu.next = er.instOpAndHLIdxD4 }
 
-// instOpAndHLIdx4: T5 — internal settle.
-func (er *OpsALU) instOpAndHLIdx4(cpu *Z80) { cpu.next = er.instOpAndHLIdx5 }
+// instOpAndHLIdxD4: T5 — internal settle.
+func (er *OpsALU) instOpAndHLIdxD4(cpu *Z80) { cpu.next = er.instOpAndHLIdxD5 }
 
-// instOpAndHLIdx5: T6 — internal settle.
-func (er *OpsALU) instOpAndHLIdx5(cpu *Z80) { cpu.next = er.instOpAndHLIdx6 }
+// instOpAndHLIdxD5: T6 — internal settle.
+func (er *OpsALU) instOpAndHLIdxD5(cpu *Z80) { cpu.next = er.instOpAndHLIdxD6 }
 
-// instOpAndHLIdx6: T7 — internal settle.
-func (er *OpsALU) instOpAndHLIdx6(cpu *Z80) { cpu.next = er.instOpAndHLIdx7 }
+// instOpAndHLIdxD6: T7 — internal settle.
+func (er *OpsALU) instOpAndHLIdxD6(cpu *Z80) { cpu.next = er.instOpAndHLIdxD7 }
 
-// instOpAndHLIdx7: T8 — internal settle.
-func (er *OpsALU) instOpAndHLIdx7(cpu *Z80) { cpu.next = er.instOpAndHLIdx8 }
+// instOpAndHLIdxD7: T8 — internal settle.
+func (er *OpsALU) instOpAndHLIdxD7(cpu *Z80) { cpu.next = er.instOpAndHLIdxD8 }
 
-// instOpAndHLIdx8: T9 — internal settle.
-func (er *OpsALU) instOpAndHLIdx8(cpu *Z80) { cpu.next = er.instOpAndHLIdx9 }
+// instOpAndHLIdxD8: T9 — internal settle.
+func (er *OpsALU) instOpAndHLIdxD8(cpu *Z80) { cpu.next = er.instOpAndHLIdxD9 }
 
-// instOpAndHLIdx9: T10 — internal settle.
-func (er *OpsALU) instOpAndHLIdx9(cpu *Z80) { cpu.next = er.instOpAndHLIdx10 }
+// instOpAndHLIdxD9: T10 — internal settle.
+func (er *OpsALU) instOpAndHLIdxD9(cpu *Z80) { cpu.next = er.instOpAndHLIdxD10 }
 
-// instOpAndHLIdx10: T11 — internal settle.
-func (er *OpsALU) instOpAndHLIdx10(cpu *Z80) { cpu.next = er.instOpAndHLIdx11 }
+// instOpAndHLIdxD10: T11 — internal settle.
+func (er *OpsALU) instOpAndHLIdxD10(cpu *Z80) { cpu.next = er.instOpAndHLIdxD11 }
 
-// instOpAndHLIdx11: T12 — internal settle.
-func (er *OpsALU) instOpAndHLIdx11(cpu *Z80) { cpu.next = er.instOpAndHLIdx12 }
+// instOpAndHLIdxD11: T12 — internal settle.
+func (er *OpsALU) instOpAndHLIdxD11(cpu *Z80) { cpu.next = er.instOpAndHLIdxD12 }
 
-// instOpAndHLIdx12: T13 — internal settle.
-func (er *OpsALU) instOpAndHLIdx12(cpu *Z80) { cpu.next = er.instOpAndHLIdx13 }
+// instOpAndHLIdxD12: T13 — internal settle.
+func (er *OpsALU) instOpAndHLIdxD12(cpu *Z80) { cpu.next = er.instOpAndHLIdxD13 }
 
-// instOpAndHLIdx13: T14 — internal settle, end of the AND indexed chain.
-func (er *OpsALU) instOpAndHLIdx13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpAndHLIdxD13: T14 — internal settle, end of the AND indexed chain.
+func (er *OpsALU) instOpAndHLIdxD13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
 // ===========================================================================
 // XOR A,r — private micro-chain (independent lifecycle)
@@ -667,110 +667,110 @@ func (er *OpsALU) InstOpXorA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	switch {
 	case op&0xC0 == 0xC0: // immediate form: XOR A,nn
-		cpu.next = er.instOpXorImm1
+		cpu.next = er.instOpXorImmD1
 	case op&0x07 == 6: // (HL) form
 		if cpu.indexPrefix != 0 {
-			cpu.next = er.instOpXorHLIdx1 // prefixed: 19T total
+			cpu.next = er.instOpXorHLIdxD1 // prefixed: 19T total
 		} else {
-			cpu.next = er.instOpXorHL1 // 7T total
+			cpu.next = er.instOpXorHLD1 // 7T total
 		}
 	default: // register form: XOR A,r
-		cpu.next = er.instOpXorReg1 // 4T total
+		cpu.next = er.instOpXorRegD1 // 4T total
 	}
 }
 
-// instOpXorReg1: T2 — read the source register, execute XOR A,r (4T total).
-func (er *OpsALU) instOpXorReg1(cpu *Z80) {
+// instOpXorRegD1: T2 — read the source register, execute XOR A,r (4T total).
+func (er *OpsALU) instOpXorRegD1(cpu *Z80) {
 	src := cpu.ALUSource(cpu.GetOpReg()&0x07, false)
 	er.aluXor(cpu, src)
-	cpu.next = er.instOpXorReg2
+	cpu.next = er.instOpXorRegD2
 }
 
-// instOpXorReg2: T3 — internal settle, end of the XOR reg-reg chain.
-func (er *OpsALU) instOpXorReg2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpXorRegD2: T3 — internal settle, end of the XOR reg-reg chain.
+func (er *OpsALU) instOpXorRegD2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpXorImm1: T2 — fetch the immediate operand and execute XOR A,nn (7T total).
-func (er *OpsALU) instOpXorImm1(cpu *Z80) {
+// instOpXorImmD1: T2 — fetch the immediate operand and execute XOR A,nn (7T total).
+func (er *OpsALU) instOpXorImmD1(cpu *Z80) {
 	src := cpu.ALUSource(0, true)
 	er.aluXor(cpu, src)
-	cpu.next = er.instOpXorImm2
+	cpu.next = er.instOpXorImmD2
 }
 
-// instOpXorImm2: T3 — internal settle.
-func (er *OpsALU) instOpXorImm2(cpu *Z80) { cpu.next = er.instOpXorImm3 }
+// instOpXorImmD2: T3 — internal settle.
+func (er *OpsALU) instOpXorImmD2(cpu *Z80) { cpu.next = er.instOpXorImmD3 }
 
-// instOpXorImm3: T4 — internal settle.
-func (er *OpsALU) instOpXorImm3(cpu *Z80) { cpu.next = er.instOpXorImm4 }
+// instOpXorImmD3: T4 — internal settle.
+func (er *OpsALU) instOpXorImmD3(cpu *Z80) { cpu.next = er.instOpXorImmD4 }
 
-// instOpXorImm4: T5 — internal settle.
-func (er *OpsALU) instOpXorImm4(cpu *Z80) { cpu.next = er.instOpXorImm5 }
+// instOpXorImmD4: T5 — internal settle.
+func (er *OpsALU) instOpXorImmD4(cpu *Z80) { cpu.next = er.instOpXorImmD5 }
 
-// instOpXorImm5: T6 — internal settle, end of the XOR immediate chain.
-func (er *OpsALU) instOpXorImm5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpXorImmD5: T6 — internal settle, end of the XOR immediate chain.
+func (er *OpsALU) instOpXorImmD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpXorHL1: T2 — read memory at (HL) and execute XOR A,(HL) (7T total).
-func (er *OpsALU) instOpXorHL1(cpu *Z80) {
+// instOpXorHLD1: T2 — read memory at (HL) and execute XOR A,(HL) (7T total).
+func (er *OpsALU) instOpXorHLD1(cpu *Z80) {
 	src := cpu.ALUSource(6, false)
 	er.aluXor(cpu, src)
-	cpu.next = er.instOpXorHL2
+	cpu.next = er.instOpXorHLD2
 }
 
-// instOpXorHL2: T3 — internal settle.
-func (er *OpsALU) instOpXorHL2(cpu *Z80) { cpu.next = er.instOpXorHL3 }
+// instOpXorHLD2: T3 — internal settle.
+func (er *OpsALU) instOpXorHLD2(cpu *Z80) { cpu.next = er.instOpXorHLD3 }
 
-// instOpXorHL3: T4 — internal settle.
-func (er *OpsALU) instOpXorHL3(cpu *Z80) { cpu.next = er.instOpXorHL4 }
+// instOpXorHLD3: T4 — internal settle.
+func (er *OpsALU) instOpXorHLD3(cpu *Z80) { cpu.next = er.instOpXorHLD4 }
 
-// instOpXorHL4: T5 — internal settle.
-func (er *OpsALU) instOpXorHL4(cpu *Z80) { cpu.next = er.instOpXorHL5 }
+// instOpXorHLD4: T5 — internal settle.
+func (er *OpsALU) instOpXorHLD4(cpu *Z80) { cpu.next = er.instOpXorHLD5 }
 
-// instOpXorHL5: T6 — internal settle, end of the XOR (HL) chain.
-func (er *OpsALU) instOpXorHL5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpXorHLD5: T6 — internal settle, end of the XOR (HL) chain.
+func (er *OpsALU) instOpXorHLD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpXorHLIdx1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
+// instOpXorHLIdxD1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
 // effective address, read memory and execute XOR A,(IX+d) (19T total).
-func (er *OpsALU) instOpXorHLIdx1(cpu *Z80) {
+func (er *OpsALU) instOpXorHLIdxD1(cpu *Z80) {
 	cpu.DispByte() // compute effAddr from displacement
 	src := cpu.ReadEffHL()
 	er.aluXor(cpu, src)
-	cpu.next = er.instOpXorHLIdx2
+	cpu.next = er.instOpXorHLIdxD2
 }
 
-// instOpXorHLIdx2: T3 — internal settle.
-func (er *OpsALU) instOpXorHLIdx2(cpu *Z80) { cpu.next = er.instOpXorHLIdx3 }
+// instOpXorHLIdxD2: T3 — internal settle.
+func (er *OpsALU) instOpXorHLIdxD2(cpu *Z80) { cpu.next = er.instOpXorHLIdxD3 }
 
-// instOpXorHLIdx3: T4 — internal settle.
-func (er *OpsALU) instOpXorHLIdx3(cpu *Z80) { cpu.next = er.instOpXorHLIdx4 }
+// instOpXorHLIdxD3: T4 — internal settle.
+func (er *OpsALU) instOpXorHLIdxD3(cpu *Z80) { cpu.next = er.instOpXorHLIdxD4 }
 
-// instOpXorHLIdx4: T5 — internal settle.
-func (er *OpsALU) instOpXorHLIdx4(cpu *Z80) { cpu.next = er.instOpXorHLIdx5 }
+// instOpXorHLIdxD4: T5 — internal settle.
+func (er *OpsALU) instOpXorHLIdxD4(cpu *Z80) { cpu.next = er.instOpXorHLIdxD5 }
 
-// instOpXorHLIdx5: T6 — internal settle.
-func (er *OpsALU) instOpXorHLIdx5(cpu *Z80) { cpu.next = er.instOpXorHLIdx6 }
+// instOpXorHLIdxD5: T6 — internal settle.
+func (er *OpsALU) instOpXorHLIdxD5(cpu *Z80) { cpu.next = er.instOpXorHLIdxD6 }
 
-// instOpXorHLIdx6: T7 — internal settle.
-func (er *OpsALU) instOpXorHLIdx6(cpu *Z80) { cpu.next = er.instOpXorHLIdx7 }
+// instOpXorHLIdxD6: T7 — internal settle.
+func (er *OpsALU) instOpXorHLIdxD6(cpu *Z80) { cpu.next = er.instOpXorHLIdxD7 }
 
-// instOpXorHLIdx7: T8 — internal settle.
-func (er *OpsALU) instOpXorHLIdx7(cpu *Z80) { cpu.next = er.instOpXorHLIdx8 }
+// instOpXorHLIdxD7: T8 — internal settle.
+func (er *OpsALU) instOpXorHLIdxD7(cpu *Z80) { cpu.next = er.instOpXorHLIdxD8 }
 
-// instOpXorHLIdx8: T9 — internal settle.
-func (er *OpsALU) instOpXorHLIdx8(cpu *Z80) { cpu.next = er.instOpXorHLIdx9 }
+// instOpXorHLIdxD8: T9 — internal settle.
+func (er *OpsALU) instOpXorHLIdxD8(cpu *Z80) { cpu.next = er.instOpXorHLIdxD9 }
 
-// instOpXorHLIdx9: T10 — internal settle.
-func (er *OpsALU) instOpXorHLIdx9(cpu *Z80) { cpu.next = er.instOpXorHLIdx10 }
+// instOpXorHLIdxD9: T10 — internal settle.
+func (er *OpsALU) instOpXorHLIdxD9(cpu *Z80) { cpu.next = er.instOpXorHLIdxD10 }
 
-// instOpXorHLIdx10: T11 — internal settle.
-func (er *OpsALU) instOpXorHLIdx10(cpu *Z80) { cpu.next = er.instOpXorHLIdx11 }
+// instOpXorHLIdxD10: T11 — internal settle.
+func (er *OpsALU) instOpXorHLIdxD10(cpu *Z80) { cpu.next = er.instOpXorHLIdxD11 }
 
-// instOpXorHLIdx11: T12 — internal settle.
-func (er *OpsALU) instOpXorHLIdx11(cpu *Z80) { cpu.next = er.instOpXorHLIdx12 }
+// instOpXorHLIdxD11: T12 — internal settle.
+func (er *OpsALU) instOpXorHLIdxD11(cpu *Z80) { cpu.next = er.instOpXorHLIdxD12 }
 
-// instOpXorHLIdx12: T13 — internal settle.
-func (er *OpsALU) instOpXorHLIdx12(cpu *Z80) { cpu.next = er.instOpXorHLIdx13 }
+// instOpXorHLIdxD12: T13 — internal settle.
+func (er *OpsALU) instOpXorHLIdxD12(cpu *Z80) { cpu.next = er.instOpXorHLIdxD13 }
 
-// instOpXorHLIdx13: T14 — internal settle, end of the XOR indexed chain.
-func (er *OpsALU) instOpXorHLIdx13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpXorHLIdxD13: T14 — internal settle, end of the XOR indexed chain.
+func (er *OpsALU) instOpXorHLIdxD13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
 // ===========================================================================
 // OR A,r — private micro-chain (independent lifecycle)
@@ -783,110 +783,110 @@ func (er *OpsALU) InstOpOrA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	switch {
 	case op&0xC0 == 0xC0: // immediate form: OR A,nn
-		cpu.next = er.instOpOrImm1
+		cpu.next = er.instOpOrImmD1
 	case op&0x07 == 6: // (HL) form
 		if cpu.indexPrefix != 0 {
-			cpu.next = er.instOpOrHLIdx1 // prefixed: 19T total
+			cpu.next = er.instOpOrHLIdxD1 // prefixed: 19T total
 		} else {
-			cpu.next = er.instOpOrHL1 // 7T total
+			cpu.next = er.instOpOrHLD1 // 7T total
 		}
 	default: // register form: OR A,r
-		cpu.next = er.instOpOrReg1 // 4T total
+		cpu.next = er.instOpOrRegD1 // 4T total
 	}
 }
 
-// instOpOrReg1: T2 — read the source register, execute OR A,r (4T total).
-func (er *OpsALU) instOpOrReg1(cpu *Z80) {
+// instOpOrRegD1: T2 — read the source register, execute OR A,r (4T total).
+func (er *OpsALU) instOpOrRegD1(cpu *Z80) {
 	src := cpu.ALUSource(cpu.GetOpReg()&0x07, false)
 	er.aluOr(cpu, src)
-	cpu.next = er.instOpOrReg2
+	cpu.next = er.instOpOrRegD2
 }
 
-// instOpOrReg2: T3 — internal settle, end of the OR reg-reg chain.
-func (er *OpsALU) instOpOrReg2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpOrRegD2: T3 — internal settle, end of the OR reg-reg chain.
+func (er *OpsALU) instOpOrRegD2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpOrImm1: T2 — fetch the immediate operand and execute OR A,nn (7T total).
-func (er *OpsALU) instOpOrImm1(cpu *Z80) {
+// instOpOrImmD1: T2 — fetch the immediate operand and execute OR A,nn (7T total).
+func (er *OpsALU) instOpOrImmD1(cpu *Z80) {
 	src := cpu.ALUSource(0, true)
 	er.aluOr(cpu, src)
-	cpu.next = er.instOpOrImm2
+	cpu.next = er.instOpOrImmD2
 }
 
-// instOpOrImm2: T3 — internal settle.
-func (er *OpsALU) instOpOrImm2(cpu *Z80) { cpu.next = er.instOpOrImm3 }
+// instOpOrImmD2: T3 — internal settle.
+func (er *OpsALU) instOpOrImmD2(cpu *Z80) { cpu.next = er.instOpOrImmD3 }
 
-// instOpOrImm3: T4 — internal settle.
-func (er *OpsALU) instOpOrImm3(cpu *Z80) { cpu.next = er.instOpOrImm4 }
+// instOpOrImmD3: T4 — internal settle.
+func (er *OpsALU) instOpOrImmD3(cpu *Z80) { cpu.next = er.instOpOrImmD4 }
 
-// instOpOrImm4: T5 — internal settle.
-func (er *OpsALU) instOpOrImm4(cpu *Z80) { cpu.next = er.instOpOrImm5 }
+// instOpOrImmD4: T5 — internal settle.
+func (er *OpsALU) instOpOrImmD4(cpu *Z80) { cpu.next = er.instOpOrImmD5 }
 
-// instOpOrImm5: T6 — internal settle, end of the OR immediate chain.
-func (er *OpsALU) instOpOrImm5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpOrImmD5: T6 — internal settle, end of the OR immediate chain.
+func (er *OpsALU) instOpOrImmD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpOrHL1: T2 — read memory at (HL) and execute OR A,(HL) (7T total).
-func (er *OpsALU) instOpOrHL1(cpu *Z80) {
+// instOpOrHLD1: T2 — read memory at (HL) and execute OR A,(HL) (7T total).
+func (er *OpsALU) instOpOrHLD1(cpu *Z80) {
 	src := cpu.ALUSource(6, false)
 	er.aluOr(cpu, src)
-	cpu.next = er.instOpOrHL2
+	cpu.next = er.instOpOrHLD2
 }
 
-// instOpOrHL2: T3 — internal settle.
-func (er *OpsALU) instOpOrHL2(cpu *Z80) { cpu.next = er.instOpOrHL3 }
+// instOpOrHLD2: T3 — internal settle.
+func (er *OpsALU) instOpOrHLD2(cpu *Z80) { cpu.next = er.instOpOrHLD3 }
 
-// instOpOrHL3: T4 — internal settle.
-func (er *OpsALU) instOpOrHL3(cpu *Z80) { cpu.next = er.instOpOrHL4 }
+// instOpOrHLD3: T4 — internal settle.
+func (er *OpsALU) instOpOrHLD3(cpu *Z80) { cpu.next = er.instOpOrHLD4 }
 
-// instOpOrHL4: T5 — internal settle.
-func (er *OpsALU) instOpOrHL4(cpu *Z80) { cpu.next = er.instOpOrHL5 }
+// instOpOrHLD4: T5 — internal settle.
+func (er *OpsALU) instOpOrHLD4(cpu *Z80) { cpu.next = er.instOpOrHLD5 }
 
-// instOpOrHL5: T6 — internal settle, end of the OR (HL) chain.
-func (er *OpsALU) instOpOrHL5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpOrHLD5: T6 — internal settle, end of the OR (HL) chain.
+func (er *OpsALU) instOpOrHLD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpOrHLIdx1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
+// instOpOrHLIdxD1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
 // effective address, read memory and execute OR A,(IX+d) (19T total).
-func (er *OpsALU) instOpOrHLIdx1(cpu *Z80) {
+func (er *OpsALU) instOpOrHLIdxD1(cpu *Z80) {
 	cpu.DispByte() // compute effAddr from displacement
 	src := cpu.ReadEffHL()
 	er.aluOr(cpu, src)
-	cpu.next = er.instOpOrHLIdx2
+	cpu.next = er.instOpOrHLIdxD2
 }
 
-// instOpOrHLIdx2: T3 — internal settle.
-func (er *OpsALU) instOpOrHLIdx2(cpu *Z80) { cpu.next = er.instOpOrHLIdx3 }
+// instOpOrHLIdxD2: T3 — internal settle.
+func (er *OpsALU) instOpOrHLIdxD2(cpu *Z80) { cpu.next = er.instOpOrHLIdxD3 }
 
-// instOpOrHLIdx3: T4 — internal settle.
-func (er *OpsALU) instOpOrHLIdx3(cpu *Z80) { cpu.next = er.instOpOrHLIdx4 }
+// instOpOrHLIdxD3: T4 — internal settle.
+func (er *OpsALU) instOpOrHLIdxD3(cpu *Z80) { cpu.next = er.instOpOrHLIdxD4 }
 
-// instOpOrHLIdx4: T5 — internal settle.
-func (er *OpsALU) instOpOrHLIdx4(cpu *Z80) { cpu.next = er.instOpOrHLIdx5 }
+// instOpOrHLIdxD4: T5 — internal settle.
+func (er *OpsALU) instOpOrHLIdxD4(cpu *Z80) { cpu.next = er.instOpOrHLIdxD5 }
 
-// instOpOrHLIdx5: T6 — internal settle.
-func (er *OpsALU) instOpOrHLIdx5(cpu *Z80) { cpu.next = er.instOpOrHLIdx6 }
+// instOpOrHLIdxD5: T6 — internal settle.
+func (er *OpsALU) instOpOrHLIdxD5(cpu *Z80) { cpu.next = er.instOpOrHLIdxD6 }
 
-// instOpOrHLIdx6: T7 — internal settle.
-func (er *OpsALU) instOpOrHLIdx6(cpu *Z80) { cpu.next = er.instOpOrHLIdx7 }
+// instOpOrHLIdxD6: T7 — internal settle.
+func (er *OpsALU) instOpOrHLIdxD6(cpu *Z80) { cpu.next = er.instOpOrHLIdxD7 }
 
-// instOpOrHLIdx7: T8 — internal settle.
-func (er *OpsALU) instOpOrHLIdx7(cpu *Z80) { cpu.next = er.instOpOrHLIdx8 }
+// instOpOrHLIdxD7: T8 — internal settle.
+func (er *OpsALU) instOpOrHLIdxD7(cpu *Z80) { cpu.next = er.instOpOrHLIdxD8 }
 
-// instOpOrHLIdx8: T9 — internal settle.
-func (er *OpsALU) instOpOrHLIdx8(cpu *Z80) { cpu.next = er.instOpOrHLIdx9 }
+// instOpOrHLIdxD8: T9 — internal settle.
+func (er *OpsALU) instOpOrHLIdxD8(cpu *Z80) { cpu.next = er.instOpOrHLIdxD9 }
 
-// instOpOrHLIdx9: T10 — internal settle.
-func (er *OpsALU) instOpOrHLIdx9(cpu *Z80) { cpu.next = er.instOpOrHLIdx10 }
+// instOpOrHLIdxD9: T10 — internal settle.
+func (er *OpsALU) instOpOrHLIdxD9(cpu *Z80) { cpu.next = er.instOpOrHLIdxD10 }
 
-// instOpOrHLIdx10: T11 — internal settle.
-func (er *OpsALU) instOpOrHLIdx10(cpu *Z80) { cpu.next = er.instOpOrHLIdx11 }
+// instOpOrHLIdxD10: T11 — internal settle.
+func (er *OpsALU) instOpOrHLIdxD10(cpu *Z80) { cpu.next = er.instOpOrHLIdxD11 }
 
-// instOpOrHLIdx11: T12 — internal settle.
-func (er *OpsALU) instOpOrHLIdx11(cpu *Z80) { cpu.next = er.instOpOrHLIdx12 }
+// instOpOrHLIdxD11: T12 — internal settle.
+func (er *OpsALU) instOpOrHLIdxD11(cpu *Z80) { cpu.next = er.instOpOrHLIdxD12 }
 
-// instOpOrHLIdx12: T13 — internal settle.
-func (er *OpsALU) instOpOrHLIdx12(cpu *Z80) { cpu.next = er.instOpOrHLIdx13 }
+// instOpOrHLIdxD12: T13 — internal settle.
+func (er *OpsALU) instOpOrHLIdxD12(cpu *Z80) { cpu.next = er.instOpOrHLIdxD13 }
 
-// instOpOrHLIdx13: T14 — internal settle, end of the OR indexed chain.
-func (er *OpsALU) instOpOrHLIdx13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpOrHLIdxD13: T14 — internal settle, end of the OR indexed chain.
+func (er *OpsALU) instOpOrHLIdxD13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
 // ===========================================================================
 // CP r — private micro-chain (independent lifecycle)
@@ -899,107 +899,107 @@ func (er *OpsALU) InstOpCpA(cpu *Z80) {
 	op := cpu.GetOpReg()
 	switch {
 	case (op & 0xC0) == 0xC0: // immediate form: CP nn
-		cpu.next = er.instOpCpImm1
+		cpu.next = er.instOpCpImmD1
 	case (op & 0x07) == 6: // (HL) form
 		if cpu.indexPrefix != 0 {
-			cpu.next = er.instOpCpHLIdx1 // prefixed: 19T total
+			cpu.next = er.instOpCpHLIdxD1 // prefixed: 19T total
 		} else {
-			cpu.next = er.instOpCpHL1 // 7T total
+			cpu.next = er.instOpCpHLD1 // 7T total
 		}
 	default: // register form: CP r
-		cpu.next = er.instOpCpReg1 // 4T total
+		cpu.next = er.instOpCpRegD1 // 4T total
 	}
 }
 
-// instOpCpReg1: T2 — read the source register, execute CP r (4T total).
-func (er *OpsALU) instOpCpReg1(cpu *Z80) {
+// instOpCpRegD1: T2 — read the source register, execute CP r (4T total).
+func (er *OpsALU) instOpCpRegD1(cpu *Z80) {
 	src := cpu.ALUSource(cpu.GetOpReg()&0x07, false)
 	er.aluCp(cpu, src)
-	cpu.next = er.instOpCpReg2
+	cpu.next = er.instOpCpRegD2
 }
 
-// instOpCpReg2: T3 — internal settle, end of the CP reg-reg chain.
-func (er *OpsALU) instOpCpReg2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpCpRegD2: T3 — internal settle, end of the CP reg-reg chain.
+func (er *OpsALU) instOpCpRegD2(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpCpImm1: T2 — fetch the immediate operand and execute CP nn (7T total).
-func (er *OpsALU) instOpCpImm1(cpu *Z80) {
+// instOpCpImmD1: T2 — fetch the immediate operand and execute CP nn (7T total).
+func (er *OpsALU) instOpCpImmD1(cpu *Z80) {
 	src := cpu.ALUSource(0, true)
 	er.aluCp(cpu, src)
-	cpu.next = er.instOpCpImm2
+	cpu.next = er.instOpCpImmD2
 }
 
-// instOpCpImm2: T3 — internal settle.
-func (er *OpsALU) instOpCpImm2(cpu *Z80) { cpu.next = er.instOpCpImm3 }
+// instOpCpImmD2: T3 — internal settle.
+func (er *OpsALU) instOpCpImmD2(cpu *Z80) { cpu.next = er.instOpCpImmD3 }
 
-// instOpCpImm3: T4 — internal settle.
-func (er *OpsALU) instOpCpImm3(cpu *Z80) { cpu.next = er.instOpCpImm4 }
+// instOpCpImmD3: T4 — internal settle.
+func (er *OpsALU) instOpCpImmD3(cpu *Z80) { cpu.next = er.instOpCpImmD4 }
 
-// instOpCpImm4: T5 — internal settle.
-func (er *OpsALU) instOpCpImm4(cpu *Z80) { cpu.next = er.instOpCpImm5 }
+// instOpCpImmD4: T5 — internal settle.
+func (er *OpsALU) instOpCpImmD4(cpu *Z80) { cpu.next = er.instOpCpImmD5 }
 
-// instOpCpImm5: T6 — internal settle, end of the CP immediate chain.
-func (er *OpsALU) instOpCpImm5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpCpImmD5: T6 — internal settle, end of the CP immediate chain.
+func (er *OpsALU) instOpCpImmD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpCpHL1: T2 — read memory at (HL) and execute CP (HL) (7T total).
-func (er *OpsALU) instOpCpHL1(cpu *Z80) {
+// instOpCpHLD1: T2 — read memory at (HL) and execute CP (HL) (7T total).
+func (er *OpsALU) instOpCpHLD1(cpu *Z80) {
 	src := cpu.ALUSource(6, false)
 	er.aluCp(cpu, src)
-	cpu.next = er.instOpCpHL2
+	cpu.next = er.instOpCpHLD2
 }
 
-// instOpCpHL2: T3 — internal settle.
-func (er *OpsALU) instOpCpHL2(cpu *Z80) { cpu.next = er.instOpCpHL3 }
+// instOpCpHLD2: T3 — internal settle.
+func (er *OpsALU) instOpCpHLD2(cpu *Z80) { cpu.next = er.instOpCpHLD3 }
 
-// instOpCpHL3: T4 — internal settle.
-func (er *OpsALU) instOpCpHL3(cpu *Z80) { cpu.next = er.instOpCpHL4 }
+// instOpCpHLD3: T4 — internal settle.
+func (er *OpsALU) instOpCpHLD3(cpu *Z80) { cpu.next = er.instOpCpHLD4 }
 
-// instOpCpHL4: T5 — internal settle.
-func (er *OpsALU) instOpCpHL4(cpu *Z80) { cpu.next = er.instOpCpHL5 }
+// instOpCpHLD4: T5 — internal settle.
+func (er *OpsALU) instOpCpHLD4(cpu *Z80) { cpu.next = er.instOpCpHLD5 }
 
-// instOpCpHL5: T6 — internal settle, end of the CP (HL) chain.
-func (er *OpsALU) instOpCpHL5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpCpHLD5: T6 — internal settle, end of the CP (HL) chain.
+func (er *OpsALU) instOpCpHLD5(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
 
-// instOpCpHLIdx1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
+// instOpCpHLIdxD1: T2 — fetch the displacement, form the (IX+d)/(IY+d)
 // effective address, read memory and execute CP (IX+d) (19T total).
-func (er *OpsALU) instOpCpHLIdx1(cpu *Z80) {
+func (er *OpsALU) instOpCpHLIdxD1(cpu *Z80) {
 	cpu.DispByte() // compute effAddr from displacement
 	src := cpu.ReadEffHL()
 	er.aluCp(cpu, src)
-	cpu.next = er.instOpCpHLIdx2
+	cpu.next = er.instOpCpHLIdxD2
 }
 
-// instOpCpHLIdx2: T3 — internal settle.
-func (er *OpsALU) instOpCpHLIdx2(cpu *Z80) { cpu.next = er.instOpCpHLIdx3 }
+// instOpCpHLIdxD2: T3 — internal settle.
+func (er *OpsALU) instOpCpHLIdxD2(cpu *Z80) { cpu.next = er.instOpCpHLIdxD3 }
 
-// instOpCpHLIdx3: T4 — internal settle.
-func (er *OpsALU) instOpCpHLIdx3(cpu *Z80) { cpu.next = er.instOpCpHLIdx4 }
+// instOpCpHLIdxD3: T4 — internal settle.
+func (er *OpsALU) instOpCpHLIdxD3(cpu *Z80) { cpu.next = er.instOpCpHLIdxD4 }
 
-// instOpCpHLIdx4: T5 — internal settle.
-func (er *OpsALU) instOpCpHLIdx4(cpu *Z80) { cpu.next = er.instOpCpHLIdx5 }
+// instOpCpHLIdxD4: T5 — internal settle.
+func (er *OpsALU) instOpCpHLIdxD4(cpu *Z80) { cpu.next = er.instOpCpHLIdxD5 }
 
-// instOpCpHLIdx5: T6 — internal settle.
-func (er *OpsALU) instOpCpHLIdx5(cpu *Z80) { cpu.next = er.instOpCpHLIdx6 }
+// instOpCpHLIdxD5: T6 — internal settle.
+func (er *OpsALU) instOpCpHLIdxD5(cpu *Z80) { cpu.next = er.instOpCpHLIdxD6 }
 
-// instOpCpHLIdx6: T7 — internal settle.
-func (er *OpsALU) instOpCpHLIdx6(cpu *Z80) { cpu.next = er.instOpCpHLIdx7 }
+// instOpCpHLIdxD6: T7 — internal settle.
+func (er *OpsALU) instOpCpHLIdxD6(cpu *Z80) { cpu.next = er.instOpCpHLIdxD7 }
 
-// instOpCpHLIdx7: T8 — internal settle.
-func (er *OpsALU) instOpCpHLIdx7(cpu *Z80) { cpu.next = er.instOpCpHLIdx8 }
+// instOpCpHLIdxD7: T8 — internal settle.
+func (er *OpsALU) instOpCpHLIdxD7(cpu *Z80) { cpu.next = er.instOpCpHLIdxD8 }
 
-// instOpCpHLIdx8: T9 — internal settle.
-func (er *OpsALU) instOpCpHLIdx8(cpu *Z80) { cpu.next = er.instOpCpHLIdx9 }
+// instOpCpHLIdxD8: T9 — internal settle.
+func (er *OpsALU) instOpCpHLIdxD8(cpu *Z80) { cpu.next = er.instOpCpHLIdxD9 }
 
-// instOpCpHLIdx9: T10 — internal settle.
-func (er *OpsALU) instOpCpHLIdx9(cpu *Z80) { cpu.next = er.instOpCpHLIdx10 }
+// instOpCpHLIdxD9: T10 — internal settle.
+func (er *OpsALU) instOpCpHLIdxD9(cpu *Z80) { cpu.next = er.instOpCpHLIdxD10 }
 
-// instOpCpHLIdx10: T11 — internal settle.
-func (er *OpsALU) instOpCpHLIdx10(cpu *Z80) { cpu.next = er.instOpCpHLIdx11 }
+// instOpCpHLIdxD10: T11 — internal settle.
+func (er *OpsALU) instOpCpHLIdxD10(cpu *Z80) { cpu.next = er.instOpCpHLIdxD11 }
 
-// instOpCpHLIdx11: T12 — internal settle.
-func (er *OpsALU) instOpCpHLIdx11(cpu *Z80) { cpu.next = er.instOpCpHLIdx12 }
+// instOpCpHLIdxD11: T12 — internal settle.
+func (er *OpsALU) instOpCpHLIdxD11(cpu *Z80) { cpu.next = er.instOpCpHLIdxD12 }
 
-// instOpCpHLIdx12: T13 — internal settle.
-func (er *OpsALU) instOpCpHLIdx12(cpu *Z80) { cpu.next = er.instOpCpHLIdx13 }
+// instOpCpHLIdxD12: T13 — internal settle.
+func (er *OpsALU) instOpCpHLIdxD12(cpu *Z80) { cpu.next = er.instOpCpHLIdxD13 }
 
-// instOpCpHLIdx13: T14 — internal settle, end of the CP indexed chain.
-func (er *OpsALU) instOpCpHLIdx13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
+// instOpCpHLIdxD13: T14 — internal settle, end of the CP indexed chain.
+func (er *OpsALU) instOpCpHLIdxD13(cpu *Z80) { er.cu.ReturnToDispatcher(cpu) }
