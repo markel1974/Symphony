@@ -216,7 +216,7 @@ func NewControlUnit() *ControlUnit {
 	er.opsMisc = NewOpsMisc(er)
 
 	// Instruction fetch / decode
-	er.addOpId(er.opsBlock.OpINI, "instOpINI")
+	er.addOpId(er.opsBase.OpDispatcher, "instOpINI")
 	er.addOpId(er.opsBase.OpHalt, "instOpHalt")
 
 	// Interrupt handlers
@@ -279,7 +279,7 @@ func NewControlUnit() *ControlUnit {
 	er.addOpId(er.opsBlock.OpLDIR, "instOpLDIR")
 
 	// Block I/O
-	er.addOpId(er.opsBlock.OpINI, "instOpINI")
+	//er.addOpId(er.opsBase.OpDispatcher, "instOpINI")
 	er.addOpId(er.opsBlock.OpINIR, "instOpINIR")
 	er.addOpId(er.opsBlock.OpINIR1, "instOpINIR1")
 	er.addOpId(er.opsBlock.OpIND, "instOpIND")
@@ -1231,7 +1231,7 @@ func (er *ControlUnit) GetInstOpOTDR() func(cpu *Z80) {
 
 // buildAccessor initializes cached instruction and timing accessor closures to avoid getter allocations.
 func (er *ControlUnit) buildAccessor() {
-	er.getInstOpINI = er.opsBlock.OpINI
+	er.getInstOpINI = er.opsBase.OpDispatcher
 	er.getInstOpHalt = er.opsBase.OpHalt
 	er.getInstOpNOP = er.opsBase.OpNOP
 	er.getInstOpNOP1 = er.opsBase.OpNOP1

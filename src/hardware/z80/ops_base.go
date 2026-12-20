@@ -11,10 +11,8 @@ package z80
 // Instruction fetch / decode
 // ---------------------------------------------------------------------------
 
-// OpINI is the instruction fetch entry point: check for interrupts,
+// OpDispatcher is the instruction fetch entry point: check for interrupts,
 // fetch the opcode, and dispatch to the first micro-op of the instruction.
-// NOTE: The actual implementation is in ops_block.go as a thin wrapper around
-// the verified execMain dispatcher. This file only contains other micro-ops.
 
 // OpsBase provides shared micro-operations for core Z80 instruction dispatch and timing.
 type OpsBase struct {
@@ -25,6 +23,54 @@ type OpsBase struct {
 func NewOpsBase(cu *ControlUnit) *OpsBase {
 	return &OpsBase{
 		cu: cu,
+	}
+}
+
+// OpDispatcher dispatches the next instruction, handling interrupts, halt state, ED-prefixed opcodes, and undefined NOPs.
+func (er *OpsBase) OpDispatcher(cpu *Z80) {
+	// Check for interrupts and handle NMI/IRQ. Compute() also clears eiDelay.
+	if cpu.Compute() {
+		return
+	}
+
+	// Halted: wait for NMI
+	if cpu.halted {
+		cpu.next = er.cu.GetInstOpHalt()
+		return
+	}
+
+	// Reset index prefix after previous instruction completed
+	cpu.indexPrefix = 0
+
+	// Snapshot F for Q latch computation
+	cpu.prevF = cpu.f
+	cpu.fModified = false
+
+	// Fetch opcode and dispatch. M1 cycles increment R.
+	op := cpu.FetchByteR()
+	cpu.SetOpReg(op)
+
+	// Handle ED prefix inline to avoid extra T-state.
+	// In the real Z80, the ED prefix and following opcode are fetched in the
+	// same machine cycle, so they should only count as 1 T-state in this model.
+	if op == 0xED {
+		op = cpu.FetchByteR()
+		cpu.SetOpReg(op)
+		if fn := er.cu.GetEdTable(op); fn != nil {
+			cpu.next = fn
+			return
+		}
+		cpu.ExecEDDeprecated(op)
+		er.cu.ReturnToDispatcher(cpu)
+		return
+	}
+
+	// Look up in mode table and dispatch
+	if mt := er.cu.GetModeTable(op); mt != nil {
+		cpu.next = mt
+	} else {
+		// Undefined opcode - treat as NOP
+		cpu.next = er.cu.GetInstOpNOP()
 	}
 }
 
