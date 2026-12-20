@@ -254,18 +254,18 @@ func NewControlUnit() *ControlUnit {
 	er.addOpId(er.opsExchange.InstOpEXX, "instOpEXX")
 
 	// 8-bit ALU
-	er.addOpId(er.opsArithmetics.InstOpINC, "instOpINC")
-	er.addOpId(er.opsArithmetics.InstOpDEC, "instOpDEC")
+	er.addOpId(er.opsArithmetics.OpINC, "instOpINC")
+	er.addOpId(er.opsArithmetics.OpDEC, "instOpDEC")
 
 	// 16-bit arithmetic
-	er.addOpId(er.opsArithmetics.InstOpADDHL, "instOpADDHL")
-	er.addOpId(er.opsArithmetics.InstOpADCHL, "instOpADCHL")
-	er.addOpId(er.opsArithmetics.InstOpSBC16, "instOpSBC16")
+	er.addOpId(er.opsArithmetics.OpADDHL, "instOpADDHL")
+	er.addOpId(er.opsArithmetics.OpADCHL, "instOpADCHL")
+	er.addOpId(er.opsArithmetics.OpSBC16, "instOpSBC16")
 
 	// Shifts/rotates
 
 	// Bit ops
-	er.addOpId(er.opsShift.InstOpDAA, "instOpDAA")
+	er.addOpId(er.opsShift.OpDAA, "instOpDAA")
 
 	// Search
 	er.addOpId(er.opsBlock.InstOpCPI, "instOpCPI")
@@ -1260,10 +1260,10 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpLDAI = er.opsED.InstOpLDAI
 	er.getInstOpEXAF = er.opsExchange.InstOpEXAF
 	er.getInstOpEXX = er.opsExchange.InstOpEXX
-	er.getInstOpINC8Reg = er.opsArithmetics.InstOpINC8Reg
-	er.getInstOpINC8HL = er.opsArithmetics.InstOpINC8HL
-	er.getInstOpDEC8Reg = er.opsArithmetics.InstOpDEC8Reg
-	er.getInstOpDEC8HL = er.opsArithmetics.InstOpDEC8HL
+	er.getInstOpINC8Reg = er.opsArithmetics.OpINC8Reg
+	er.getInstOpINC8HL = er.opsArithmetics.OpINC8HL
+	er.getInstOpDEC8Reg = er.opsArithmetics.OpDEC8Reg
+	er.getInstOpDEC8HL = er.opsArithmetics.OpDEC8HL
 	er.getInstOpLD8ImmA = er.opsLoad.InstOpLD8ImmA
 	er.getInstOpLD8ImmReg = er.opsLoad.InstOpLD8ImmReg
 	er.getInstOpLD8RegReg = er.opsLoad.InstOpLD8RegReg
@@ -1279,7 +1279,7 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpLDnnA2 = er.opsLoad.InstOpLDnnA2
 	er.getInstOpLDAIX2 = er.opsLoad.InstOpLDAIX2
 	er.getInstOpLDAHLD = er.opsLoad.InstOpLDnnA
-	er.getInstOpADDHL = er.opsArithmetics.InstOpADDHL
+	er.getInstOpADDHL = er.opsArithmetics.OpADDHL
 	er.getInstOpNEG = er.opsED.InstOpNEG
 	er.getInstOpRRD = er.opsED.InstOpRRD
 	er.getInstOpRLDE = er.opsED.InstOpRLDE
@@ -1300,27 +1300,27 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpFDPrefix = er.opsBase.InstOpFDPrefix
 	er.getInstOpDI = er.opsMisc.InstOpDI
 	er.getInstOpEI = er.opsMisc.InstOpEI
-	er.getInstOpDAA = er.opsShift.InstOpDAA
-	er.getInstOpDEC16 = er.opsArithmetics.InstOpDEC16
+	er.getInstOpDAA = er.opsShift.OpDAA
+	er.getInstOpDEC16 = er.opsArithmetics.OpDEC16
 	er.getInstOpEXDEHL = er.opsExchange.InstOpEXDEHL
 	er.getInstOpEXSPHL = er.opsExchange.InstOpEXSPHL
-	er.getInstOpINC16 = er.opsArithmetics.InstOpINC16
+	er.getInstOpINC16 = er.opsArithmetics.OpINC16
 	er.getInstOpJPHL = er.opsJump.InstOpJPHL
-	er.getInstOpSCF = er.opsShift.InstOpSCF
-	er.getInstOpCPL = er.opsShift.InstOpCPL
-	er.getInstOpCCF = er.opsShift.InstOpCCF
-	er.getInstOpAddA = er.opsALU.InstOpAddA
-	er.getInstOpAdcA = er.opsALU.InstOpAdcA
-	er.getInstOpSubA = er.opsALU.InstOpSubA
-	er.getInstOpSbcA = er.opsALU.InstOpSbcA
-	er.getInstOpAndA = er.opsALU.InstOpAndA
-	er.getInstOpXorA = er.opsALU.InstOpXorA
-	er.getInstOpOrA = er.opsALU.InstOpOrA
-	er.getInstOpCpA = er.opsALU.InstOpCpA
-	er.getInstOpRLCA = er.opsShift.InstOpRLCA
-	er.getInstOpRRCA = er.opsShift.InstOpRRCA
-	er.getInstOpRLA = er.opsShift.InstOpRLA
-	er.getInstOpRRA = er.opsShift.InstOpRRA
+	er.getInstOpSCF = er.opsShift.OpSCF
+	er.getInstOpCPL = er.opsShift.OpCPL
+	er.getInstOpCCF = er.opsShift.OpCCF
+	er.getInstOpAddA = er.opsALU.OpAddA
+	er.getInstOpAdcA = er.opsALU.OpAdcA
+	er.getInstOpSubA = er.opsALU.OpSubA
+	er.getInstOpSbcA = er.opsALU.OpSbcA
+	er.getInstOpAndA = er.opsALU.OpAndA
+	er.getInstOpXorA = er.opsALU.OpXorA
+	er.getInstOpOrA = er.opsALU.OpOrA
+	er.getInstOpCpA = er.opsALU.OpCpA
+	er.getInstOpRLCA = er.opsShift.OpRLCA
+	er.getInstOpRRCA = er.opsShift.OpRRCA
+	er.getInstOpRLA = er.opsShift.OpRLA
+	er.getInstOpRRA = er.opsShift.OpRRA
 	er.getCB1 = er.opsCB.CB1
 	er.getCB2Reg = er.opsCB.CB2Reg
 	er.getCB2Mem = er.opsCB.CB2Mem
@@ -1335,8 +1335,8 @@ func (er *ControlUnit) buildAccessor() {
 	er.getInstOpLDHLbc = er.opsLoad.InstOpLDHLbc
 	er.getInstOpLDHLde = er.opsLoad.InstOpLDHLde
 	er.getInstOpLDHLhl = er.opsLoad.InstOpLDHLhl
-	er.getInstOpADCHL = er.opsArithmetics.InstOpADCHL
-	er.getInstOpSBC16 = er.opsArithmetics.InstOpSBC16
+	er.getInstOpADCHL = er.opsArithmetics.OpADCHL
+	er.getInstOpSBC16 = er.opsArithmetics.OpSBC16
 	er.getInstOpLDI = er.opsBlock.InstOpLDI
 	er.getInstOpLDD = er.opsBlock.InstOpLDD
 	er.getInstOpLDIR = er.opsBlock.InstOpLDIR

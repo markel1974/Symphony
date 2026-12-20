@@ -7,7 +7,7 @@
 // Pattern:
 //   - Each instruction has a PUBLIC entry point (unnumbered) that sets cpu.next
 //     to its private numbered chain (starting at 1).
-//   - The private numbered chain (instOp…1, instOp…2, …) is fully unrolled
+//   - The private numbered chain (microOp…1, microOp…2, …) is fully unrolled
 //     inside this file. Each micro-op does its logic then sets cpu.next to the
 //     next micro-op. The last micro-op sets cpu.next to ReturnToDispatcher.
 //     No master chains (GetTxCy0) are used.
@@ -26,13 +26,15 @@ func NewOpsShift(cu *ControlUnit) *OpsShift {
 	}
 }
 
-// InstOpDAA implements the DAA (decimal adjust accumulator) instruction (4 T-states).
+// OpDAA implements the DAA (decimal adjust accumulator) instruction (4 T-states).
 // Public entry point: sets cpu.next to the private numbered chain.
-func (er *OpsShift) InstOpDAA(cpu *Z80) {
-	cpu.next = er.instOpDAA1
+func (er *OpsShift) OpDAA(cpu *Z80) {
+	cpu.next = er.microOpDAA1
 }
 
-func (er *OpsShift) instOpDAA1(cpu *Z80) {
+// microOpDAA1 performs the DAA micro-operation, decimal-adjusting A and updating flags.
+// microOpDAA1 preserves N, updates S, Z, H, P, C, X, and Y, then returns to the dispatcher.
+func (er *OpsShift) microOpDAA1(cpu *Z80) {
 	a := cpu.a
 	orig := a // Keep original for flag computation
 	carry := cpu.GetFlag(FLAG_C)
@@ -80,13 +82,14 @@ func (er *OpsShift) instOpDAA1(cpu *Z80) {
 	cpu.next = er.cu.ReturnToDispatcher
 }
 
-// InstOpCPL implements the CPL (complement accumulator) instruction (4 T-states).
+// OpCPL implements the CPL (complement accumulator) instruction (4 T-states).
 // Public entry point: sets cpu.next to the private numbered chain.
-func (er *OpsShift) InstOpCPL(cpu *Z80) {
-	cpu.next = er.instOpCPL1
+func (er *OpsShift) OpCPL(cpu *Z80) {
+	cpu.next = er.microOpCPLD1
 }
 
-func (er *OpsShift) instOpCPL1(cpu *Z80) {
+// microOpCPLD1 complements the accumulator for CPL, sets N and H, updates X/Y, and returns to the dispatcher.
+func (er *OpsShift) microOpCPLD1(cpu *Z80) {
 	// Complement A
 	cpu.a = ^cpu.a
 
@@ -98,15 +101,14 @@ func (er *OpsShift) instOpCPL1(cpu *Z80) {
 	cpu.next = er.cu.ReturnToDispatcher
 }
 
-// InstOpSCF implements the SCF (set carry flag) instruction (4 T-states).
+// OpSCF implements the SCF (set carry flag) instruction (4 T-states).
 // Public entry point: sets cpu.next to the private numbered chain.
-func (er *OpsShift) InstOpSCF(cpu *Z80) {
+func (er *OpsShift) OpSCF(cpu *Z80) {
 	// T1: decode — salva lo stato necessario per l'execute
-
-	cpu.next = er.instOpSCF1
+	cpu.next = er.microOpSCFD1
 }
 
-func (er *OpsShift) instOpSCF1(cpu *Z80) {
+func (er *OpsShift) microOpSCFD1(cpu *Z80) {
 	// T2: execute — usa il valore salvato in T1
 
 	// Update X/Y bits: xy = (A | (F ^ Q)) & 0x28
@@ -125,13 +127,13 @@ func (er *OpsShift) instOpSCF1(cpu *Z80) {
 	cpu.next = er.cu.ReturnToDispatcher
 }
 
-// InstOpCCF implements the CCF (complement carry flag) instruction (4 T-states).
+// OpCCF implements the CCF (complement carry flag) instruction (4 T-states).
 // Public entry point: sets cpu.next to the private numbered chain.
-func (er *OpsShift) InstOpCCF(cpu *Z80) {
-	cpu.next = er.instOpCCF1
+func (er *OpsShift) OpCCF(cpu *Z80) {
+	cpu.next = er.microOpCCFD1
 }
 
-func (er *OpsShift) instOpCCF1(cpu *Z80) {
+func (er *OpsShift) microOpCCFD1(cpu *Z80) {
 	oldCarry := cpu.GetFlag(FLAG_C)
 
 	// Update X/Y bits:
@@ -155,50 +157,50 @@ func (er *OpsShift) instOpCCF1(cpu *Z80) {
 	cpu.next = er.cu.ReturnToDispatcher
 }
 
-// InstOpRLCA implements RLCA (rotate left circular accumulator, 4 T-states).
+// OpRLCA implements RLCA (rotate left circular accumulator, 4 T-states).
 // Public entry point: sets cpu.next to the private numbered chain.
-func (er *OpsShift) InstOpRLCA(cpu *Z80) {
-	cpu.next = er.instOpRLCAD1
+func (er *OpsShift) OpRLCA(cpu *Z80) {
+	cpu.next = er.microOpRLCAD1
 }
 
-// instOpRLCAD1: D1 — execute RLCA (rotate left circular) and set flags.
-func (er *OpsShift) instOpRLCAD1(cpu *Z80) {
+// microOpRLCAD1: D1 — execute RLCA (rotate left circular) and set flags.
+func (er *OpsShift) microOpRLCAD1(cpu *Z80) {
 	cpu.ExecRLCA()
 	cpu.next = er.cu.ReturnToDispatcher
 }
 
-// InstOpRRCA implements RRCA (rotate right circular accumulator, 4 T-states).
+// OpRRCA implements RRCA (rotate right circular accumulator, 4 T-states).
 // Public entry point: sets cpu.next to the private numbered chain.
-func (er *OpsShift) InstOpRRCA(cpu *Z80) {
-	cpu.next = er.instOpRRCAD1
+func (er *OpsShift) OpRRCA(cpu *Z80) {
+	cpu.next = er.microOpRRCAD1
 }
 
-// instOpRRCAD1: D1 — execute RRCA (rotate right circular) and set flags.
-func (er *OpsShift) instOpRRCAD1(cpu *Z80) {
+// microOpRRCAD1: D1 — execute RRCA (rotate right circular) and set flags.
+func (er *OpsShift) microOpRRCAD1(cpu *Z80) {
 	cpu.ExecRRCA()
 	cpu.next = er.cu.ReturnToDispatcher
 }
 
-// InstOpRLA implements RLA (rotate left accumulator, 4 T-states).
+// OpRLA implements RLA (rotate left accumulator, 4 T-states).
 // Public entry point: sets cpu.next to the private numbered chain.
-func (er *OpsShift) InstOpRLA(cpu *Z80) {
-	cpu.next = er.instOpRLAD1
+func (er *OpsShift) OpRLA(cpu *Z80) {
+	cpu.next = er.microOpRLAD1
 }
 
-// instOpRLAD1: D1 — execute RLA (rotate left through carry) and set flags.
-func (er *OpsShift) instOpRLAD1(cpu *Z80) {
+// microOpRLAD1: D1 — execute RLA (rotate left through carry) and set flags.
+func (er *OpsShift) microOpRLAD1(cpu *Z80) {
 	cpu.ExecRLA()
 	cpu.next = er.cu.ReturnToDispatcher
 }
 
-// InstOpRRA implements RRA (rotate right accumulator, 4 T-states).
+// OpRRA implements RRA (rotate right accumulator, 4 T-states).
 // Public entry point: sets cpu.next to the private numbered chain.
-func (er *OpsShift) InstOpRRA(cpu *Z80) {
-	cpu.next = er.instOpRRAD1
+func (er *OpsShift) OpRRA(cpu *Z80) {
+	cpu.next = er.microOpRRAD1
 }
 
-// instOpRRAD1: D1 — execute RRA (rotate right through carry) and set flags.
-func (er *OpsShift) instOpRRAD1(cpu *Z80) {
+// microOpRRAD1: D1 — execute RRA (rotate right through carry) and set flags.
+func (er *OpsShift) microOpRRAD1(cpu *Z80) {
 	cpu.ExecRRA()
 	cpu.next = er.cu.ReturnToDispatcher
 }

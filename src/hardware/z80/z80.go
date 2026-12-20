@@ -1016,6 +1016,136 @@ func (cpu *Z80) IncReg(reg uint8, isInc bool) uint8 {
 	return cpu.IncDecFlags(val, isInc)
 }
 
+// IncDecReg performs an INC/DEC 8-bit register operation in a single step:
+// reads the operand (register or memory via EffHL), increments/decrements,
+// writes back, and updates all flags. Returns the new value. Used by micro-op D1
+// of INC8/DEC8 private chains.
+func (cpu *Z80) IncDecReg(reg uint8, isInc bool) uint8 {
+	var val uint8
+	switch reg {
+	case 0: // B
+		val = uint8(cpu.bc >> 8)
+		var res uint8
+		if isInc {
+			res = val + 1
+		} else {
+			res = val - 1
+		}
+		cpu.bc = cpu.bc&0xFF | uint16(res)<<8
+	case 1: // C
+		val = uint8(cpu.bc)
+		var res uint8
+		if isInc {
+			res = val + 1
+		} else {
+			res = val - 1
+		}
+		cpu.bc = cpu.bc&0xFF00 | uint16(res)
+	case 2: // D
+		val = uint8(cpu.de >> 8)
+		var res uint8
+		if isInc {
+			res = val + 1
+		} else {
+			res = val - 1
+		}
+		cpu.de = cpu.de&0xFF | uint16(res)<<8
+	case 3: // E
+		val = uint8(cpu.de)
+		var res uint8
+		if isInc {
+			res = val + 1
+		} else {
+			res = val - 1
+		}
+		cpu.de = cpu.de&0xFF00 | uint16(res)
+	case 4: // H — with index prefix, access IX/IY high byte with writeback
+		var base uint16
+		if cpu.indexPrefix == 0xDD {
+			base = cpu.ix
+		} else if cpu.indexPrefix == 0xFD {
+			base = cpu.iy
+		} else {
+			base = cpu.hl
+		}
+		val = uint8(base >> 8)
+		var res uint8
+		if isInc {
+			res = val + 1
+		} else {
+			res = val - 1
+		}
+		// Write back to the same register (HL/IX/IY)
+		if cpu.indexPrefix == 0xDD {
+			cpu.ix = cpu.ix&0xFF | uint16(res)<<8
+		} else if cpu.indexPrefix == 0xFD {
+			cpu.iy = cpu.iy&0xFF | uint16(res)<<8
+		} else {
+			cpu.hl = cpu.hl&0xFF | uint16(res)<<8
+		}
+	case 5: // L — with index prefix, access IX/IY low byte with writeback
+		var base uint16
+		if cpu.indexPrefix == 0xDD {
+			base = cpu.ix
+		} else if cpu.indexPrefix == 0xFD {
+			base = cpu.iy
+		} else {
+			base = cpu.hl
+		}
+		val = uint8(base)
+		var res uint8
+		if isInc {
+			res = val + 1
+		} else {
+			res = val - 1
+		}
+		// Write back to the same register (HL/IX/IY)
+		if cpu.indexPrefix == 0xDD {
+			cpu.ix = cpu.ix&0xFF00 | uint16(res)
+		} else if cpu.indexPrefix == 0xFD {
+			cpu.iy = cpu.iy&0xFF00 | uint16(res)
+		} else {
+			cpu.hl = cpu.hl&0xFF00 | uint16(res)
+		}
+	case 6: // (HL) — use EffHL for index prefix support
+		val = cpu.ReadEffHL()
+		var res uint8
+		if isInc {
+			res = val + 1
+		} else {
+			res = val - 1
+		}
+		cpu.WriteEffHL(res)
+	case 7: // A
+		val = cpu.a
+		if isInc {
+			cpu.a = val + 1
+		} else {
+			cpu.a = val - 1
+		}
+	}
+
+	// Update flags using IncDecFlags logic
+	var result uint8
+	var half, ovf bool
+	if isInc {
+		result = val + 1
+		half = (val & 0x0F) == 0x0F
+		ovf = val == 0x7F
+	} else {
+		result = val - 1
+		half = (val & 0x0F) == 0x00
+		ovf = val == 0x80
+	}
+	cpu.SetFlagValue(FLAG_N, !isInc)
+	cpu.SetFlagValue(FLAG_H, half)
+	cpu.SetFlagValue(FLAG_Z, result == 0)
+	cpu.SetFlagValue(FLAG_S, result&0x80 != 0)
+	cpu.SetFlagValue(FLAG_P, ovf)
+	cpu.SetXY(result)
+	return val
+}
+
 // AddHL adds a 16-bit value to HL and updates flags.
 func (cpu *Z80) AddHL(v uint16) {
 	// With an index prefix, ADD IX/IX,IY etc. operate on the index register.
