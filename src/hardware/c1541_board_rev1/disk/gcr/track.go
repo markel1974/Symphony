@@ -2,7 +2,7 @@ package gcr
 
 import (
 	"bytes"
-	"fmt"
+	"log"
 	"math/rand"
 )
 
@@ -79,7 +79,7 @@ func (t *Track) Load(diskImage []byte, headerLen uint8, id1 uint8, id2 uint8, tr
 	if totalEmptySpace := totalTrackBytes - totalUsedBySectors; totalEmptySpace > 0 {
 		tailGapSize := totalEmptySpace
 		if tailGapSize > gcrSectorLen {
-			fmt.Printf("track %d exceeding tail gap limit (%d), resizing to %d\n", t.trackIdx, tailGapSize, gcrSectorLen)
+			log.Printf("track %d exceeding tail gap limit (%d), resizing to %d\n", t.trackIdx, tailGapSize, gcrSectorLen)
 			tailGapSize = gcrSectorLen
 			spaceToDistribute := totalEmptySpace - tailGapSize
 			if spaceToDistribute > 0 {
@@ -146,17 +146,30 @@ func (t *Track) Cursor() uint32 {
 	return t.cursor
 }
 
-// Enter sets the cursor to the specified position modulo the track data length and resets the write count to zero.
+// Enter sets the cursor to the specified position modulo the track data length.
+// On an empty track (no data loaded) the cursor is forced to 0 and the operation
+// is a no-op, so that subsequent Read/Write/Next/Advance calls are safe.
 func (t *Track) Enter(cursor uint32) {
+	if len(t.data) == 0 {
+		t.cursor = 0
+		return
+	}
 	t.cursor = cursor % uint32(len(t.data))
 }
 
-// Leave resets the write count of the track to zero, indicating no pending writes on the track.
+// Leave is a no-op placeholder. Historically the track kept a write counter that
+// was reset on leave; that field no longer exists, so this method is retained only
+// for interface compatibility with the older implementation.
 func (t *Track) Leave() {
 }
 
-// Advance increments the cursor position within the track and wraps around to the start if the end is reached.
+// Advance increments the cursor position within the track and wraps around to the
+// start if the end is reached. On an empty track the cursor stays at 0.
 func (t *Track) Advance() {
+	if len(t.data) == 0 {
+		t.cursor = 0
+		return
+	}
 	t.cursor++
 	if t.cursor >= uint32(len(t.data)) {
 		t.cursor = 0
@@ -164,12 +177,20 @@ func (t *Track) Advance() {
 }
 
 // Read retrieves the byte at the current cursor position in the track's data buffer.
+// Returns 0 if the track has no data (empty/unloaded track).
 func (t *Track) Read() uint8 {
+	if len(t.data) == 0 {
+		return 0
+	}
 	return t.data[t.cursor]
 }
 
-// Next retrieves the value at the position immediately following the current cursor without advancing the cursor.
+// Next retrieves the value at the position immediately following the current cursor
+// without advancing the cursor. Returns 0 if the track has no data.
 func (t *Track) Next() uint8 {
+	if len(t.data) == 0 {
+		return 0
+	}
 	cursor := t.cursor + 1
 	if cursor >= uint32(len(t.data)) {
 		cursor = 0
@@ -178,6 +199,10 @@ func (t *Track) Next() uint8 {
 }
 
 // Write writes the specified byte of data to the current cursor position in the track.
+// The write is ignored if the track has no data (empty/unloaded track).
 func (t *Track) Write(data uint8) {
+	if len(t.data) == 0 {
+		return
+	}
 	t.data[t.cursor] = data
 }

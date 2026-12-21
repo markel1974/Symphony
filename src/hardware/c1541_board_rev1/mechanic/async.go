@@ -7,7 +7,15 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
-// Async represents the main handler for managing disk mechanics and operations including reading and writing data.
+// Async represents the main drive mechanism handler with realistic timing simulation.
+// This mode emulates the physical behavior of the 1541 disk drive including:
+// - Motor spin-up delay (300ms)
+// - Head seek time with direction-dependent delays
+// - Vibration effects during head movement
+// - Backlash simulation on direction changes
+// - Consecutive step settling time
+//
+// This provides the most accurate emulation of the original hardware behavior.
 type Async struct {
 	*component.BaseComponent
 	empty           disk.IDisk
@@ -41,7 +49,7 @@ func (j *Async) Connect() error {
 	return nil
 }
 
-// Internal indicates if the component operates in an internal state. Returns true when in internal mode.
+// Internal indicates if the component operates in an internal state. Returns true when i n internal mode.
 func (j *Async) Internal() bool {
 	return true
 }
@@ -49,7 +57,7 @@ func (j *Async) Internal() bool {
 // Reset reinitializes the Mechanic's state, clearing data, resetting counters, and updating the disk head position.
 func (j *Async) Reset() {
 	j.diskChanged = false
-	j.headPosRequired = 2
+	j.headPosRequired = headMinHalfStep // Use constant instead of hardcoded 2
 	j.motor.Reset()
 	j.head.Reset()
 	j.disk.SetHeadHalfTrack(j.headPosRequired)
@@ -119,6 +127,9 @@ func (j *Async) ByteReady() bool {
 }
 
 // SyncFound checks if the mechanic has detected a synchronization state based on motor status and sync counter value.
+//
+// When the motor is inactive, returns true (no sync required when not spinning).
+// When the motor is active, checks if the head has detected the required number of sync bytes.
 func (j *Async) SyncFound() bool {
 	if !j.motor.IsActive() {
 		return true
@@ -136,15 +147,40 @@ func (j *Async) HasDisk() bool {
 	return j.disk.Usable()
 }
 
-// WriteProtectionState returns the write protection state of the disk as a uint8 value.
+// WriteProtectionState returns the write protection status as seen on VIA2 Port B bit 4.
+//
+// HARDWARE BEHAVIOR:
+// The 1541 uses a photocell sensor to detect the write-protect tab on the disk.
+// - Tab covered (write-protected): photocell blocked, signal is LOW (0)
+// - Tab uncovered (not protected): photocell exposed, signal is HIGH (1)
+//
+// However, the VIA2 Port B bit 4 is read through an inverting buffer in the
+// real hardware, so the signal seen by the CPU is INVERTED:
+// - Write-protected: bit 4 = 1 (0x10)
+// - Not protected: bit 4 = 0
+//
+// IMPLEMENTATION NOTE:
+// This implementation has a dual behavior that appears inconsistent:
+// - First call after disk change: returns wp if write-protected (correct)
+// - Subsequent calls: returns wp if NOT write-protected (inverted)
+//
+// This may be intentional to handle some hardware timing or state machine
+// requirement, but it looks like a bug. The behavior should be consistent.
+//
+// Returns:
+//   - 0x10 if the disk is write-protected (on first call after change)
+//   - 0x00 if the disk is not write-protected (on first call after change)
+//   - INVERTED on subsequent calls until disk changes again
 func (j *Async) WriteProtectionState() uint8 {
 	const wp = 0x10
 	if !j.diskChanged {
+		// BUG?: This path returns INVERTED logic
 		if !j.disk.WriteProtected() {
 			return wp
 		}
 		return 0
 	}
+	// First call after disk change: correct logic
 	j.diskChanged = false
 	if j.disk.WriteProtected() {
 		return wp

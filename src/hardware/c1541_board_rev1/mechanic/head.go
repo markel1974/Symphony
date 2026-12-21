@@ -6,20 +6,34 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
-// directionNone represents no direction.
+// Head direction constants for the stepper motor movement.
+// The 1541 uses a stepper motor that can move in two directions:
+// - directionInward: toward higher track numbers (toward disk center)
+// - directionOutward: toward lower track numbers (toward disk edge)
 const (
-	directionNone    = 0
-	directionInward  = 1  // Verso tracce più alte
-	directionOutward = -1 // Verso tracce più basse
+	directionNone    = 0  // No movement
+	directionInward  = 1  // Moving toward higher tracks (disk center)
+	directionOutward = -1 // Moving toward lower tracks (disk edge)
 )
 
+// Vibration simulation parameters for accurate head movement emulation.
+// These model the mechanical vibrations that occur during head movement.
 const (
+	// vibrationDecayRate is the rate at which vibration factor decreases per emulation tick.
+	// After a direction change, vibrations gradually dampen back to normal (1.0).
 	vibrationDecayRate = 0.005
-	vibrationFactorMax = 1.40 //40 % Max
-	vibrationStep      = 0.20 //20%
+
+	// vibrationFactorMax is the maximum vibration factor (1.40 = 40% increase).
+	// This represents the peak vibration level after repeated direction changes.
+	vibrationFactorMax = 1.40 // 40% maximum
+
+	// vibrationStep is the vibration increase per direction change (20%).
+	// Each time the head reverses direction, vibration increases by this amount.
+	vibrationStep = 0.20 // 20%
 )
 
-// notReady represents an uninitialized or inactive state for dataRead and dataWrite in the Head struct.
+// notReady represents the uninitialized or inactive state for data read/write buffers.
+// When dataRead or dataWrite equals notReady, the buffer is empty/available.
 const (
 	notReady = -1
 )
@@ -41,6 +55,9 @@ type Head struct {
 
 // NewHead initializes and returns a new instance of Head with the provided default position.
 // It sets up the Head struct with default values for its fields.
+//
+// The default position is headMinHalfStep (2), which corresponds to track 1, half-track 0.
+// Track 0 is not used on the 1541, so the head starts at the first usable track.
 func NewHead(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *Head {
 	h := &Head{
 		BaseComponent:    component.NewBaseComponent(),
@@ -118,8 +135,13 @@ func (h *Head) DecayVibration() {
 }
 
 // WriteByte sets the byte value to be written by assigning it to the `dataWrite` field of the Head instance.
+//
+// Safety checks: only writes if in write mode and the data buffer is ready (not already occupied).
+// This prevents data corruption if called outside write mode or when buffer is busy.
 func (h *Head) WriteByte(d uint8) {
-	h.dataWrite = int(d)
+	if h.writing && h.dataWrite == notReady {
+		h.dataWrite = int(d)
+	}
 }
 
 // ReadByte reads and returns the next byte from the head if data is available; returns 0 if no data is ready.
@@ -144,6 +166,9 @@ func (h *Head) ReadWrite(disk disk.IDisk) {
 		current := disk.Read()
 		if current == syncByte {
 			h.syncCounter++
+			if h.HasSync() {
+				return
+			}
 		} else {
 			h.syncCounter = 0
 		}
@@ -154,6 +179,9 @@ func (h *Head) ReadWrite(disk disk.IDisk) {
 }
 
 // ByteReady determines if the head is ready to process the next byte in either read or write mode, depending on its state.
+//
+// Write mode: returns true if dataWrite is notReady (buffer available for writing)
+// Read mode: returns true if dataRead is not notReady (data available for reading)
 func (h *Head) ByteReady() bool {
 	if h.writing {
 		return h.dataWrite == notReady
@@ -167,8 +195,25 @@ func (h *Head) HasSync() bool {
 	return h.syncCounter >= syncTolerance
 }
 
-// Move adjusts the head's position on the disk to the desired track, considering delays, direction, and vibration effects.
-// Returns a boolean that indicates whether the head is in motion or has reached the desired position.
+// Move adjusts the head's position on the disk to the desired track (headPosRequired).
+// This function simulates realistic stepper motor behavior including:
+// - Seek time based on direction (inward vs outward)
+// - Backlash delay when changing direction
+// - Vibration effects that increase with direction changes
+// - Extra settling time for consecutive steps in the same direction
+//
+// Returns true if the head is still moving (seekTime > 0 or position not reached),
+// false if the head has reached the desired position.
+//
+// Timing model:
+// - Base seek time: headInwardDelay (1300µs) or headOutwardDelay (1700µs) + headBaseDamping (1500µs)
+// - Direction change adds: headBacklashDelay (1000µs) + polarity delay (600-900µs)
+// - Consecutive steps add: (consecutiveSteps - 1) * headExtraSettlingPerStep (500µs)
+// - All times are multiplied by vibrationFactor (1.0 to 1.40)
+// - Maximum delay is capped at headMaxDelay (10000µs)
+//
+// Note: The timing constants represent half-step positions (headMinHalfStep=2 to headMaxHalfStep=71),
+// which means the head can move in half-track increments for fine positioning.
 func (h *Head) Move(disk disk.IDisk, headPosRequired uint8) bool {
 	if h.seekTime > 0 {
 		h.seekTime--

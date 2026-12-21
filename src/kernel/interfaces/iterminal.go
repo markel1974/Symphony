@@ -33,6 +33,13 @@ const (
 
 type KeyFunc func(event *KeyData)
 
+// ScanKey pairs a key type with its associated rune value. It is used to
+// return multiple decoded keys from a single chunk of input bytes.
+type ScanKey struct {
+	Kind KeyType
+	Key  rune
+}
+
 type ITerminal interface {
 	CreateEmpty() string
 
@@ -55,4 +62,12 @@ type ITerminal interface {
 	CreateClearScreen() []byte
 
 	CreateScanKey(data []byte) (KeyType, rune)
+
+	// ScanChunk decodes every key contained in a chunk of input bytes and
+	// returns them in order. Unlike CreateScanKey, which returns only the
+	// first recognized key, ScanChunk processes the whole chunk so that
+	// multi-byte reads (e.g. a full command line plus the enter key) are not
+	// truncated. Incomplete escape sequences at the end of the chunk yield no
+	// key for those trailing bytes.
+	ScanChunk(data []byte) []ScanKey
 }

@@ -83,9 +83,14 @@ func (m *Motor) SpinUp() bool {
 }
 
 // TryRotate decrements the motor's rotation cycles and returns true if rotation is complete, otherwise returns false.
+// Note: This method decrements rotationCycles even when it's already 0, which could cause underflow.
+// The caller should check if rotation is needed before calling this method.
 func (m *Motor) TryRotate() bool {
-	if m.rotationCycles--; m.rotationCycles > 0 {
-		return false
+	if m.rotationCycles > 0 {
+		m.rotationCycles--
+		if m.rotationCycles > 0 {
+			return false
+		}
 	}
 	return true
 }

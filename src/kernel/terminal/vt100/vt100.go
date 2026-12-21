@@ -236,13 +236,30 @@ func (l *VT100) colorBgAdapter(c interfaces.ColorDef) colorCode {
 
 // CreateScanKey processes the input data byte slice and returns a KeyType and the corresponding rune based on the input sequence.
 func (l *VT100) CreateScanKey(data []byte) (interfaces.KeyType, rune) {
+	keys := l.ScanChunk(data)
+	if len(keys) == 0 {
+		return interfaces.KeyTypeNone, 0
+	}
+	return keys[0].Kind, keys[0].Key
+}
+
+// ScanChunk decodes every key contained in data and returns them in order.
+// It preserves the escape-sequence state machine of the original CreateScanKey
+// but, instead of returning on the first recognized key, it accumulates all
+// keys found in the chunk. This ensures multi-byte reads are fully processed
+// rather than being truncated after the first key.
+func (l *VT100) ScanChunk(data []byte) []interfaces.ScanKey {
+	var keys []interfaces.ScanKey
+	emit := func(kind interfaces.KeyType, key rune) {
+		keys = append(keys, interfaces.ScanKey{Kind: kind, Key: key})
+	}
+
 	escape := false
 	var escapeSequence []byte
 	var escapeParameter byte
-	//var escapeIntermediate byte
 
 	if len(data) <= 0 {
-		return interfaces.KeyTypeNone, 0
+		return keys
 	}
 
 	//UTF8
@@ -270,16 +287,16 @@ func (l *VT100) CreateScanKey(data []byte) (interfaces.KeyType, rune) {
 					escapeSequence = append(escapeSequence, byte(key))
 					switch byte(key) {
 					case 65:
-						return interfaces.KeyTypeCursor, rune(interfaces.CursorUpDef)
+						emit(interfaces.KeyTypeCursor, rune(interfaces.CursorUpDef))
 					case 66:
-						return interfaces.KeyTypeCursor, rune(interfaces.CursorDownDef)
+						emit(interfaces.KeyTypeCursor, rune(interfaces.CursorDownDef))
 					case 67:
-						return interfaces.KeyTypeCursor, rune(interfaces.CursorRightDef)
+						emit(interfaces.KeyTypeCursor, rune(interfaces.CursorRightDef))
 					case 68:
-						return interfaces.KeyTypeCursor, rune(interfaces.CursorLeftDef)
+						emit(interfaces.KeyTypeCursor, rune(interfaces.CursorLeftDef))
 					case 126:
 						if escapeParameter == 51 {
-							return interfaces.KeyTypeCancel, 127
+							emit(interfaces.KeyTypeCancel, 127)
 						}
 					}
 					escape = false
@@ -291,17 +308,17 @@ func (l *VT100) CreateScanKey(data []byte) (interfaces.KeyType, rune) {
 			}
 		} else {
 			if key == 9 {
-				return interfaces.KeyTypeTab, '\t'
+				emit(interfaces.KeyTypeTab, '\t')
 			} else {
 				switch key {
 				case l.enterKey:
-					return interfaces.KeyTypeEnter, '\n'
+					emit(interfaces.KeyTypeEnter, '\n')
 				case 3:
-					return interfaces.KeyTypeCtrl, key
+					emit(interfaces.KeyTypeCtrl, key)
 				case 4:
-					return interfaces.KeyTypeCtrl, key
+					emit(interfaces.KeyTypeCtrl, key)
 				case 8:
-					return interfaces.KeyTypeBackspace, 8
+					emit(interfaces.KeyTypeBackspace, 8)
 				case 27:
 					escape = true
 					escapeSequence = nil
@@ -309,14 +326,14 @@ func (l *VT100) CreateScanKey(data []byte) (interfaces.KeyType, rune) {
 					escapeParameter = 0
 					escapeSequence = append(escapeSequence, byte(key))
 				case 127:
-					return interfaces.KeyTypeBackspace, 8
+					emit(interfaces.KeyTypeBackspace, 8)
 				default:
-					return interfaces.KeyTypeKey, key
+					emit(interfaces.KeyTypeKey, key)
 				}
 			}
 		}
 	}
-	return interfaces.KeyTypeNone, 0
+	return keys
 }
 
 //func (l * VT100) RetrieveBuffer() string {

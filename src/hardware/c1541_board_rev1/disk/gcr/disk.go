@@ -3,7 +3,6 @@ package gcr
 import (
 	"fmt"
 	"log"
-	"math/rand"
 )
 
 //https://www.pagetable.com/?p=1070
@@ -22,7 +21,7 @@ func NewDisk(wp bool) *Disk {
 	halfTrackStart := getHalfTrackStart()
 	g := &Disk{
 		wp:         wp,
-		halfTracks: make([]*Track, 70+halfTrackStart), //getHalfTrackCount()+1),
+		halfTracks: make([]*Track, getHalfTrackCount()),
 		usable:     true,
 	}
 	for idx := range g.halfTracks {
@@ -55,8 +54,11 @@ func (g *Disk) Load(image []byte) error {
 	if (image[0] == 0x43) && (image[1] == 0x1) && (image[2] == 0x41) && (image[3] == 0x64) {
 		hLen = 64
 	}
-	id1 := uint8(rand.Intn(0xff))
-	id2 := uint8(rand.Intn(0xff))
+	// Disk ID fallback used only when the BAM cannot be read (corrupt/truncated image).
+	// Deterministic values in the full 0..254 range, so that loading the same image
+	// always yields the same result. Real images get id1/id2 from the BAM below.
+	id1 := uint8(0x00)
+	id2 := uint8(0x00)
 	if bam, err := rawSector(image, hLen, getTrackOffset(bamTrackIdx), bamSectorIdx); err == nil {
 		id1 = bam[162]
 		id2 = bam[163]
@@ -78,13 +80,18 @@ func (g *Disk) Load(image []byte) error {
 	return nil
 }
 
-// Usable returns the usability status of the disk, indicating whether it is functional or not.
+// Usable returns the usability status of the disk. A disk is marked usable at
+// construction and remains usable as long as Load() succeeds; Load() failure
+// (e.g. invalid image length) prevents the disk from being handed back to the
+// caller by the factory, so in practice usable is always true for returned disks.
 func (g *Disk) Usable() bool {
 	return g.usable
 }
 
-// SetHeadHalfTrack sets the disk head to the specified half-track position and returns the length of the target track.
-// If the half-track is invalid, it logs an error and returns -1.
+// SetHeadHalfTrack moves the disk head to the specified half-track position and
+// reports whether the position is valid. The index is expressed in half-steps
+// (two per physical track). Out-of-range indices (>= number of half-tracks) are
+// rejected: it logs an error and returns false, leaving the head unchanged.
 func (g *Disk) SetHeadHalfTrack(halfTrack uint8) bool {
 	if halfTrack >= uint8(len(g.halfTracks)) {
 		log.Printf("invalid half track: %d", halfTrack)

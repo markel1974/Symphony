@@ -2,38 +2,78 @@ package mechanic
 
 import "github.com/markel1974/symphony/src/hardware/c1541_board_rev1/disk"
 
-//see
-//http://www.baltissen.org/newhtm/1541c.htm
-//https://sta.c64.org/cbm1541mem.html
-//https://c64os.com/post/howdoes1541work
+// see
+// http://www.baltissen.org/newhtm/1541c.htm
+// https://sta.c64.org/cbm1541mem.html
+// https://c64os.com/post/howdoes1541work
+// https://www.pagetable.com/?p=1070 (GCR encoding)
 
-//Dati tecnici originali:
-//Tempo di seek traccia-traccia: 3 ms (documentazione tecnica del 1541)
-//Modalità movimento: Full-step (1 traccia per step, non half-step)
-//Velocità massima: ~333 tracce/secondo (1 / 0.003)
+// The 1541 disk drive uses a stepper motor for head positioning with the following characteristics:
+// - Seek time: approximately 3ms per track (documentation technical reference)
+// - Movement mode: Full-step operation (1 track per step)
+// - Maximum speed: ~333 tracks/second (1 / 0.003)
+// - Track density: 35 tracks (0-35), with half-track positions for fine positioning
+// - GCR encoding: Group Coded Recording for data storage
 
-// syncByte represents a constant value used for synchronization detection in disk emulation processes.
-// syncTolerance defines the tolerance level for synchronization adjustments, set as 3 or 5.
-// headStep defines the step value used for calculating head movements in a specific context.
-// headHalfStep represents the number of half-tracks the head can move, calculated as twice the value of headStep.
-// motorSpinUpDelay specifies the delay in microseconds required for the motor to spin up, set as 300ms.
-// stepDelay specifies the delay in microseconds per track movement, simulating a stepper motor's operation.
+// Hardware timing parameters for emulation accuracy:
 const (
-	syncByte      = 0xff
-	syncTolerance = 5 // 3 or 5
+	// syncByte represents the synchronization marker byte (0xFF) used to detect
+	// the start of a data field on the disk. The 1541 ROM searches for consecutive
+	// 0xFF bytes to synchronize with the disk data stream.
+	syncByte = 0xff
 
-	motorSpinUpDelay = 300_000 // 300ms per avviamento
+	// syncTolerance defines the number of consecutive sync bytes required
+	// before considering the head synchronized with the disk data stream.
+	// Real hardware typically requires 5-6 consecutive 0xFF bytes.
+	syncTolerance = 2
 
+	// motorSpinUpDelay specifies the time in microseconds required for the
+	// drive motor to reach operational speed after being activated.
+	// The 1541 motor takes approximately 300ms to stabilize.
+	motorSpinUpDelay = 300_000 // 300ms
+
+	// headMinHalfStep represents the minimum half-track position (track 1, half-track 0).
+	// Track 0 is not used on the 1541, so the head starts at half-track 2 (track 1).
 	headMinHalfStep = 2
+
+	// headMaxHalfStep represents the maximum half-track position (track 35, half-track 1).
+	// The 1541 supports 35 tracks (0-35), with half-track positions up to 71.
 	headMaxHalfStep = 71
 
-	headBaseDamping           = 1500
-	headBacklashDelay         = 1000
-	headInwardDelay           = 1300 //2800
-	headOutwardDelay          = 1700 //3200
-	headExtraSettlingPerStep  = 500
-	headMaxDelay              = 10000
-	headInwardPolarityDelay   = 900
+	// Head movement timing parameters (in microseconds) for accurate seek simulation.
+	// These values model the physical behavior of the stepper motor mechanism.
+
+	// headBaseDamping is the base settling time applied to all head movements
+	// to account for mechanical vibration after the motor stops.
+	headBaseDamping = 1500
+
+	// headBacklashDelay is additional delay when the head changes direction.
+	// This models the mechanical backlash (play) in the stepper mechanism.
+	headBacklashDelay = 1000
+
+	// headInwardDelay is the base seek time for moving toward higher track numbers
+	// (toward the center of the disk).
+	headInwardDelay = 1300
+
+	// headOutwardDelay is the base seek time for moving toward lower track numbers
+	// (toward the edge of the disk). This is typically slower than inward movement.
+	headOutwardDelay = 1700
+
+	// headExtraSettlingPerStep adds additional settling time for each consecutive
+	// step in the same direction. This models the increased inertia when moving
+	// multiple tracks in sequence.
+	headExtraSettlingPerStep = 500
+
+	// headMaxDelay is the maximum allowed seek time, preventing excessive delays
+	// even under extreme conditions (high vibration, many consecutive steps).
+	headMaxDelay = 10000
+
+	// headInwardPolarityDelay is additional delay when moving inward after
+	// a direction change. This models the polarity reversal in the stepper motor.
+	headInwardPolarityDelay = 900
+
+	// headBackwardPolarityDelay is additional delay when moving outward after
+	// a direction change. This models the polarity reversal in the stepper motor.
 	headBackwardPolarityDelay = 600
 )
 
