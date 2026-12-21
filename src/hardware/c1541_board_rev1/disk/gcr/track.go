@@ -146,15 +146,22 @@ func (t *Track) Cursor() uint32 {
 	return t.cursor
 }
 
-// Enter sets the cursor to the specified position modulo the track data length.
-// On an empty track (no data loaded) the cursor is forced to 0 and the operation
-// is a no-op, so that subsequent Read/Write/Next/Advance calls are safe.
-func (t *Track) Enter(cursor uint32) {
-	if len(t.data) == 0 {
+// Enter rescales the cursor position so that the angular phase is preserved when
+// switching between tracks of different byte lengths (different speed zones).
+// oldCursor is the cursor position in the previous track, oldLen its data length.
+// The new cursor is oldCursor/oldLen * newLen, rounded to the nearest byte. If
+// rounding reaches the end of the track (pos == len(data)), the cursor wraps to 0
+// because angle 2pi coincides with 0. On an empty track the cursor is forced to 0.
+func (t *Track) Enter(oldCursor, oldLen uint32) {
+	if oldLen == 0 || len(t.data) == 0 {
 		t.cursor = 0
 		return
 	}
-	t.cursor = cursor % uint32(len(t.data))
+	pos := (uint64(oldCursor)*uint64(len(t.data)) + uint64(oldLen)/2) / uint64(oldLen)
+	if pos >= uint64(len(t.data)) {
+		pos = 0
+	}
+	t.cursor = uint32(pos)
 }
 
 // Leave is a no-op placeholder. Historically the track kept a write counter that
@@ -199,10 +206,35 @@ func (t *Track) Next() uint8 {
 }
 
 // Write writes the specified byte of data to the current cursor position in the track.
-// The write is ignored if the track has no data (empty/unloaded track).
+//
+// On a fresh (never-loaded) track the data buffer is empty and there is nothing
+// to overwrite. Such a track is lazily materialised to its full physical length
+// (in GCR bytes, per the sector geometry) filled with $00 — the "no flux
+// transitions" blank state of a real formatted disk. This is what allows the
+// 1541 ROM's hardware formatting routine to write headers and data onto a blank
+// disk: the bytes land in the freshly allocated buffer instead of being discarded.
 func (t *Track) Write(data uint8) {
 	if len(t.data) == 0 {
+		t.allocate()
+	}
+	if len(t.data) == 0 {
+		// Nothing to write into (invalid track / unknown geometry).
 		return
 	}
 	t.data[t.cursor] = data
+	t.cursor = (t.cursor + 1) % uint32(len(t.data))
+}
+
+// allocate materialises the track's data buffer to its full physical length
+// (in GCR bytes) filled with $00. It is a no-op for invalid tracks (track 0),
+// which physically carry no data, and for tracks with no known geometry.
+func (t *Track) allocate() {
+	if !t.valid {
+		return
+	}
+	_, _, size := getTrackInfo(t.trackIdx)
+	if size <= 0 {
+		return
+	}
+	t.data = make([]uint8, size)
 }

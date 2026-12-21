@@ -156,7 +156,7 @@ func (r *Server) AsyncStart() {
 func (r *Server) handleConnection(nConn net.Conn) {
 	conn, channels, reqs, err := ssh.NewServerConn(nConn, r.config)
 	if err != nil {
-		log.Println("failed to handshake: ", err)
+		log.Printf("failed to handshake from %s: %v\n", nConn.RemoteAddr(), err)
 		return
 	}
 

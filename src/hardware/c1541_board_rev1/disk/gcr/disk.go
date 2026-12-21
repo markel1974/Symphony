@@ -97,11 +97,13 @@ func (g *Disk) SetHeadHalfTrack(halfTrack uint8) bool {
 		log.Printf("invalid half track: %d", halfTrack)
 		return false
 	}
-	//Simulate all track rotation
-	cursor := g.currentTrack.Cursor()
+	//Simulate all track rotation. The cursor phase is preserved across tracks of
+	//different byte lengths (speed zones) so the angular position is continuous.
+	oldCursor := g.currentTrack.Cursor()
+	oldLen := uint32(g.currentTrack.Len())
 	g.currentTrack.Leave()
 	g.currentTrack = g.halfTracks[halfTrack]
-	g.currentTrack.Enter(cursor)
+	g.currentTrack.Enter(oldCursor, oldLen)
 	return true
 }
 

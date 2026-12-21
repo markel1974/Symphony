@@ -299,6 +299,12 @@ func (bc *BaseComponent) Print(w io.Writer, indent string, showComponents bool) 
 	}
 }
 
+// GetText returns the component text as bytes.
+func (bc *BaseComponent) GetText() []byte {
+	//Nothing to do
+	return nil
+}
+
 // dump recursively extracts and organizes the state of a component and its children into a hierarchical map structure.
 // It handles component properties and child relationships and returns an error if a component state fails to dump.
 func (bc *BaseComponent) dump(component references.IComponent, state map[string]interface{}) error {

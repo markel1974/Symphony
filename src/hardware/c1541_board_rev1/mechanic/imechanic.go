@@ -22,10 +22,12 @@ const (
 	// 0xFF bytes to synchronize with the disk data stream.
 	syncByte = 0xff
 
-	// syncTolerance defines the number of consecutive sync bytes required
+	// syncBits represents the number of consecutive sync bits required
 	// before considering the head synchronized with the disk data stream.
-	// Real hardware typically requires 5-6 consecutive 0xFF bytes.
-	syncTolerance = 2
+	// Real hardware (74LS133 / Gate Array) triggers /SYNC after 10 consecutive
+	// 1-bits (approximately 1.25 bytes). Since we work at byte granularity,
+	// we count 8 bits per 0xFF byte and require 10 bits total.
+	syncBits = 10
 
 	// motorSpinUpDelay specifies the time in microseconds required for the
 	// drive motor to reach operational speed after being activated.

@@ -1,6 +1,9 @@
 package mechanic
 
 import (
+	"fmt"
+	"os"
+
 	"github.com/markel1974/symphony/src/hardware/c1541_board_rev1/disk"
 	"github.com/markel1974/symphony/src/kernel/component"
 	"github.com/markel1974/symphony/src/references"
@@ -49,8 +52,15 @@ type Head struct {
 	writing          bool
 	dataWrite        int
 	dataRead         int
-	syncCounter      int
+	syncBits         int
 	vibrationFactor  float64
+
+	// The head writes a raw dump of every byte it writes to the disk, to a
+	// per-track file (track<NN>.gcr, NN = physical track = currentPos>>1) in
+	// the working directory. This captures exactly what the emulated 1541 ROM
+	// formats onto the disk, for inspection/comparison against a reference d64.
+	dumpFile  *os.File
+	dumpTrack int // physical track currently being dumped; -1 = none open
 }
 
 // NewHead initializes and returns a new instance of Head with the provided default position.
@@ -67,10 +77,11 @@ func NewHead(parent references.IComponent, factory references.IComponentFactory,
 		seekTime:         0,
 		direction:        directionNone,
 		writing:          false,
-		syncCounter:      0,
+		syncBits:         0,
 		dataWrite:        notReady,
 		dataRead:         notReady,
 		vibrationFactor:  1.0,
+		dumpTrack:        -1,
 	}
 	h.BaseComponent.Register(factory, parent, "head", instance, h, references.IdInternalComponent(label, instance, "Head"))
 	return h
@@ -107,7 +118,7 @@ func (h *Head) Reset() {
 	h.seekTime = 0
 	h.direction = directionNone
 	h.writing = false
-	h.syncCounter = 0
+	h.syncBits = 0
 	h.dataWrite = notReady
 	h.dataRead = notReady
 	h.vibrationFactor = 1.0
@@ -120,6 +131,32 @@ func (h *Head) DefaultPos() uint8 {
 // SetWritingMode sets the writing mode of the Head to the specified boolean value.
 func (h *Head) SetWritingMode(w bool) {
 	h.writing = w
+}
+
+// closeDump closes the currently open dump file, if any, and resets the track marker.
+func (h *Head) closeDump() {
+	if h.dumpFile != nil {
+		h.dumpFile.Close()
+		h.dumpFile = nil
+	}
+	h.dumpTrack = -1
+}
+
+// dumpWrite appends a single written byte to the per-track dump file, lazily
+// opening (or switching) the file when the head moves to a different physical
+// track. The filename is track<NN>.gcr with NN = physical track number.
+func (h *Head) dumpWrite(b uint8) {
+	track := int(h.currentPos) >> 1
+	if h.dumpFile == nil || track != h.dumpTrack {
+		h.closeDump()
+		f, err := os.Create(fmt.Sprintf("track%02d.gcr", track))
+		if err != nil {
+			return
+		}
+		h.dumpFile = f
+		h.dumpTrack = track
+	}
+	_, _ = h.dumpFile.Write([]byte{b})
 }
 
 // DecayVibration reduces the vibrationFactor of the head toward a stable value, stopping at a minimum threshold of 1.0.
@@ -159,22 +196,27 @@ func (h *Head) ReadByte() uint8 {
 func (h *Head) ReadWrite(disk disk.IDisk) {
 	if h.writing {
 		if h.dataWrite != notReady {
+			h.dumpWrite(uint8(h.dataWrite))
 			disk.Write(uint8(h.dataWrite))
 			h.dataWrite = notReady
 		}
 	} else {
 		current := disk.Read()
 		if current == syncByte {
-			h.syncCounter++
+			// Each 0xFF byte represents 8 consecutive 1-bits on the disk.
+			// We count bits to match the hardware's 10-bit sync threshold.
+			h.syncBits += 8
 			if h.HasSync() {
 				return
 			}
 		} else {
-			h.syncCounter = 0
+			h.syncBits = 0
 		}
-		if h.dataRead == notReady {
-			h.dataRead = int(current)
-		}
+		// On real 1541 hardware, the shift register always overwrites the latch
+		// on Port A with each new byte, regardless of whether the previous byte
+		// was read by the 6502. This ensures the CPU always sees the most recent
+		// byte from the disk, even after gaps or unread bytes.
+		h.dataRead = int(current)
 	}
 }
 
@@ -190,9 +232,10 @@ func (h *Head) ByteReady() bool {
 	return v
 }
 
-// HasSync checks whether the sync counter has reached or exceeded the required synchronization tolerance.
+// HasSync checks whether the sync bit counter has reached or exceeded the required synchronization threshold.
+// Real hardware triggers /SYNC after 10 consecutive 1-bits on the shift register.
 func (h *Head) HasSync() bool {
-	return h.syncCounter >= syncTolerance
+	return h.syncBits >= syncBits
 }
 
 // Move adjusts the head's position on the disk to the desired track (headPosRequired).
@@ -265,7 +308,7 @@ func (h *Head) Move(disk disk.IDisk, headPosRequired uint8) bool {
 		h.seekTime = int(seekTime)
 		h.direction = direction
 		h.dataRead = notReady
-		h.syncCounter = 0
+		h.syncBits = 0
 	}
 	return true
 }

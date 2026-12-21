@@ -1,12 +1,13 @@
 package references
 
 import (
-	"github.com/markel1974/symphony/src/config"
-	"github.com/markel1974/symphony/src/kernel/interfaces"
 	"io"
 	"log"
 	"reflect"
 	"strconv"
+
+	"github.com/markel1974/symphony/src/config"
+	"github.com/markel1974/symphony/src/kernel/interfaces"
 )
 
 // INode defines a hierarchical structure for managing components and their relationships in a tree-like format.
@@ -50,6 +51,8 @@ type IHardware interface {
 	Internal() bool
 
 	Reset()
+
+	GetText() []byte
 }
 
 // ICommand defines an interface for managing and executing commands in a system.

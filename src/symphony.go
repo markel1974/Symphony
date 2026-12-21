@@ -2,10 +2,11 @@ package symphony
 
 import (
 	"fmt"
+	"log"
+
 	"github.com/markel1974/symphony/src/config"
 	"github.com/markel1974/symphony/src/hardware"
 	"github.com/markel1974/symphony/src/references"
-	"log"
 )
 
 var _c64DefaultHardware = []struct {

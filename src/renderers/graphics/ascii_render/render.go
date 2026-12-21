@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/markel1974/symphony/src/config"
 	"github.com/markel1974/symphony/src/kernel/component"
@@ -109,8 +110,14 @@ func (g *Render) Start() error {
 			}
 		}
 	}()
+	// Emulation loop: simulate 1MHz clock (1µs per tick)
+	// The C1541 CPU runs at ~1MHz, and the disk rotation timing assumes this.
+	ticker := time.NewTicker(time.Microsecond)
+	defer ticker.Stop()
+
 	for g.run {
 		g.board.Emulate()
+		<-ticker.C // Wait for next tick (1µs)
 	}
 	return nil
 }

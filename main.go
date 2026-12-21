@@ -16,6 +16,7 @@ import (
 	"github.com/markel1974/symphony/src/kernel/interfaces"
 	"github.com/markel1974/symphony/src/kernel/process"
 	"github.com/markel1974/symphony/src/nexus/compilers/native/stub"
+	"github.com/markel1974/symphony/src/references"
 	"github.com/markel1974/symphony/src/renderers/audio"
 	"github.com/markel1974/symphony/src/renderers/graphics"
 	"github.com/markel1974/symphony/src/version"
@@ -46,19 +47,23 @@ func restoreTest(factory references.IComponentFactory) {
 }
 */
 
-func createShell(target interfaces.ICommand) error {
+func createShell(target references.IComponent) error {
 	const prompt = "symphony" + " " + "1.4.3" + "> "
 	const port = 1234
 	const user = "u"
 	const secure = true
 	const pass = "p"
 
+	//target.GetText()
+
 	run := func(proc interfaces.IUserProcess, args []string) error {
 		return nil
 	}
 	t := process.NewCommand("bin", interfaces.CommandTypeDirectory, nil, false, run)
 	t.SetHelp("Bin", "Bin")
-	_ = t.AddCommand(target)
+	cmd := target.GetCommand()
+	_ = t.AddCommand(cmd)
+
 	auth := authenticator.NewSimpleAuthenticator()
 	if err := auth.Setup(user, pass); err != nil {
 		return err
@@ -236,9 +241,9 @@ func main() {
 	if err = emulator.Setup(opt); err != nil {
 		log.Fatal(err)
 	}
-	board := emulator.GetBoard()
 	if !noShell {
-		if err = createShell(board.GetCommand()); err != nil {
+		board := emulator.GetBoard()
+		if err = createShell(board); err != nil {
 			log.Fatal(err)
 		}
 	}

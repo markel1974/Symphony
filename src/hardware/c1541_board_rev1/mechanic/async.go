@@ -93,6 +93,7 @@ func (j *Async) EmulationRequired() bool {
 }
 
 // Emulate performs the main emulation logic for the Mechanic, handling motor operation, head movement, and disk I/O.
+// The disk rotates continuously at 300 RPM, even during head seeking (like real hardware).
 func (j *Async) Emulate() {
 	if !j.motor.IsActive() {
 		return
@@ -100,15 +101,16 @@ func (j *Async) Emulate() {
 	if j.motor.SpinUp() {
 		return
 	}
-	if j.head.Move(j.disk, j.headPosRequired) {
-		return
+
+	// Disk ALWAYS rotates, even during head movement (hardware-faithful behavior)
+	if j.motor.TryRotate() {
+		j.head.ReadWrite(j.disk)
+		j.motor.Rotate(j.disk)
 	}
+
+	// Head movement (seek) happens independently of disk rotation
+	j.head.Move(j.disk, j.headPosRequired)
 	j.head.DecayVibration()
-	if !j.motor.TryRotate() {
-		return
-	}
-	j.head.ReadWrite(j.disk)
-	j.motor.Rotate(j.disk)
 }
 
 // WriteByte sets the byte value to be written to the disk by assigning it to the `dataWrite` field of the Mechanic instance.
