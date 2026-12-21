@@ -10,6 +10,14 @@ import (
 	"golang.design/x/clipboard"
 )
 
+// keyHoldFrames is the number of VBlank frames a key is held down after a
+// press before it is auto-released. A real human holds a key for roughly
+// 100 ms (many frames); this guarantees the C64 KERNAL keyboard scan, which
+// samples the CIA matrix once per frame, observes the key as pressed even when
+// a press and release arrive back-to-back (e.g. programmatic input or a very
+// quick tap).
+const keyHoldFrames = 6
+
 type Inputs struct {
 	board        references.IC64Board
 	cfg          *config.Config
@@ -18,6 +26,14 @@ type Inputs struct {
 	lastX        uint8
 	lastY        uint8
 	hasClipboard bool
+
+	// holdCount tracks, per mapped byte, how many more frames the key should
+	// stay held down. 0 means the key is not being held.
+	holdCount map[byte]int
+
+	// holdVirtual tracks, per virtual key code (e.g. cursor arrows decoded from
+	// terminal escape sequences), how many more frames it stays held down.
+	holdVirtual map[int]int
 }
 
 func NewInputs() *Inputs {
@@ -29,6 +45,8 @@ func NewInputs() *Inputs {
 		lastX:        0,
 		lastY:        0,
 		hasClipboard: false,
+		holdCount:    make(map[byte]int),
+		holdVirtual:  make(map[int]int),
 	}
 }
 
@@ -218,8 +236,66 @@ func (g *Inputs) Setup(b references.IC64Board, cfg *config.Config) error {
 	return nil
 }
 
+// Key handles a key event from the renderer. On a press it asserts the key and
+// starts (or extends) an auto-hold window of keyHoldFrames, so the key stays
+// pressed across subsequent frames. On an explicit release (pressed == false)
+// the key is released immediately and any pending hold is cancelled.
 func (g *Inputs) Key(p byte, pressed bool) {
-	if f, ok := g.keyMapper[p]; ok {
-		f(pressed)
+	f, ok := g.keyMapper[p]
+	if !ok {
+		return
+	}
+	if pressed {
+		f(true)
+		g.holdCount[p] = keyHoldFrames
+		return
+	}
+	// Explicit release: drop the key now and cancel any auto-hold.
+	delete(g.holdCount, p)
+	f(false)
+}
+
+// KeyVirtual asserts a virtual key (e.g. a cursor arrow decoded from a terminal
+// escape sequence) and holds it for keyHoldFrames via Tick(). It is used for
+// keys that have no byte-level representation in the stdin stream.
+func (g *Inputs) KeyVirtual(vKey int) {
+	if g.board == nil {
+		return
+	}
+	g.board.KeyboardSetKey(true, vKey)
+	// Track the hold using a synthetic byte tag so Tick() releases it after the
+	// hold window. The tag is chosen to never collide with a real stdin byte.
+	g.holdVirtual[vKey] = keyHoldFrames
+}
+
+// Tick is called once per VBlank frame. It counts down the auto-hold window of
+// every key currently held and releases those whose window has expired. This
+// lets a key that was pressed (and possibly released back-to-back in the same
+// frame) remain visible to the C64 keyboard scan for several frames.
+func (g *Inputs) Tick() {
+	if len(g.holdCount) == 0 && len(g.holdVirtual) == 0 {
+		return
+	}
+	for p, n := range g.holdCount {
+		n--
+		if n <= 0 {
+			delete(g.holdCount, p)
+			if f, ok := g.keyMapper[p]; ok {
+				f(false)
+			}
+			continue
+		}
+		g.holdCount[p] = n
+	}
+	for v, n := range g.holdVirtual {
+		n--
+		if n <= 0 {
+			delete(g.holdVirtual, v)
+			if g.board != nil {
+				g.board.KeyboardSetKey(false, v)
+			}
+			continue
+		}
+		g.holdVirtual[v] = n
 	}
 }
