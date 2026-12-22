@@ -53,6 +53,8 @@ type IHardware interface {
 	Reset()
 
 	GetText() []byte
+
+	AdaptText(rune) rune
 }
 
 // ICommand defines an interface for managing and executing commands in a system.

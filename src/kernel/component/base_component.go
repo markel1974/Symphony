@@ -305,6 +305,11 @@ func (bc *BaseComponent) GetText() []byte {
 	return nil
 }
 
+// AdaptText returns r unchanged.
+func (bc *BaseComponent) AdaptText(r rune) rune {
+	return r
+}
+
 // dump recursively extracts and organizes the state of a component and its children into a hierarchical map structure.
 // It handles component properties and child relationships and returns an error if a component state fails to dump.
 func (bc *BaseComponent) dump(component references.IComponent, state map[string]interface{}) error {

@@ -20,6 +20,33 @@ const (
 	intrIrqExpansionBit = 3
 )
 
+// screenCodeToASCII maps a VIC-II screen code (as stored in screen RAM) to a
+// printable terminal character. Screen codes are not ASCII: in the default
+// uppercase/lowercase charset $00 is '@', $01-$1A are 'a'-'z', $20-$3F match
+// ASCII punctuation/digits, and $40-$5A hold '@' and 'A'-'Z'. The remaining
+// codes are graphics/pound/arrow glyphs with no terminal equivalent, so they
+// are rendered as '#'.
+
+// screenCodeToASCII converts a screen-code byte to its closest ASCII rune for display.
+// Unsupported control, arrow, and graphics codes are returned as '#'.
+func screenCodeToASCII(c rune) rune {
+	switch {
+	case c == 0x00:
+		return ' '
+	case c >= 0x01 && c <= 0x1a:
+		return 'a' + rune(c) - 0x01
+	case c >= 0x20 && c <= 0x3f:
+		return c // space, punctuation, digits: same layout as ASCII
+	case c >= 0x41 && c <= 0x5a:
+		return 'A' + rune(c) - 0x41
+	case c == 0x40:
+		return ' '
+	default:
+		// $1B-$1F, $5B-$FF: arrows, pound, block graphics.
+		return '#'
+	}
+}
+
 // Board represents the main structure of a system board with various hardware component sockets and configurations.
 type Board struct {
 	*component.BaseComponent
@@ -291,6 +318,11 @@ func (s *Board) LedActivityTrigger(deviceNumber uint8, led bool) {
 // GetText retrieves a byte slice containing the text data from the underlying vicSocket of the Board.
 func (s *Board) GetText() []byte {
 	return s.vicSocket.GetText()
+}
+
+// AdaptText converts the provided screen code rune to its ASCII equivalent.
+func (s *Board) AdaptText(in rune) rune {
+	return screenCodeToASCII(in)
 }
 
 // HardwareButton handles the state of a hardware button, passing the pressed state and a value to the cartridge socket.
