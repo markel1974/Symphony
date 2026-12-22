@@ -59,6 +59,7 @@ type VIC struct {
 	aecLowNextCycle uint64 // aecLowNextCycle represents the counter for the next cycle in the AEC low-level operation.
 	vBlankNextCycle bool   // vBlankNextCycle indicates whether the next cycle will trigger a vertical blanking interval (vBlank) in the display.
 	drawLine        bool
+	textBuffer      *TextBuffer
 }
 
 // NewVIC creates and initializes a new VIC instance with default configuration and registers it with the parent component.
@@ -102,6 +103,8 @@ func (vic *VIC) Bind(socket references.IMos6569Socket) error {
 	} else {
 		sequencer = NewSequencerNtsc(vic)
 	}
+	vic.textBuffer = NewTextBuffer(int(sequencer.GetRasterYMax()), columnsMax)
+
 	vic.curr = sequencer.Start()
 	vic.rasterYMax = sequencer.GetRasterYMax()
 	vic.rasterY = vic.rasterYMax
@@ -116,8 +119,8 @@ func (vic *VIC) Bind(socket references.IMos6569Socket) error {
 	vic.memory = NewMemory(vic, vic.GetFactory(), vic.label, 0, socket.ReadRam, socket.ReadColorRam, socket.ReadCharRom)
 	vic.interrupts = NewInterrupts(vic, vic.GetFactory(), vic.label, 0, socket.IRQTrigger, socket.IRQClearTrigger)
 	vic.collisions = NewCollisions(vic, vic.GetFactory(), vic.label, 0, vic.interrupts.Emit)
-	vic.graphics = NewGraphics(vic, vic.GetFactory(), vic.label, 0, vic.memory, vic.collisions, vic.beam, vic.rasterYMax, sequencer.GetFirstDmaLine(), sequencer.GetLastDmaLine())
-	vic.sprites = NewSprites(vic, vic.GetFactory(), vic.label, 0, vic.memory, vic.collisions, vic.beam, sequencer.GetLineWidth(), sequencer.GetSpriteXLimit())
+	vic.graphics = NewGraphics(vic, vic.GetFactory(), vic.label, 0, vic.memory, vic.collisions, vic.beam, vic.rasterYMax, sequencer.GetFirstDmaLine(), sequencer.GetLastDmaLine(), vic.textBuffer)
+	vic.sprites = NewSprites(vic, vic.GetFactory(), vic.label, 0, vic.memory, vic.collisions, vic.beam, sequencer.GetLineWidth(), sequencer.GetSpriteXLimit(), vic.textBuffer)
 	vic.borders = NewBorder(vic, vic.GetFactory(), vic.label, 0, vic.beam, sequencer.GetLineWidth())
 	vic.lightPen = NewLightPen(vic, vic.GetFactory(), vic.label, 0, vic.interrupts.Emit)
 	vic.borders.SetDYTop(sequencer.GetRow24YStart())
@@ -173,7 +176,7 @@ func (vic *VIC) Reset() {
 
 // GetText retrieves the current text data as a byte slice from the VIC's bgrState system.
 func (vic *VIC) GetText() []byte {
-	return vic.graphics.GetText()
+	return vic.textBuffer.Retrieve()
 }
 
 // GetTextString returns the textual content of the VIC object as a string. It is a wrapper around the GetText method.

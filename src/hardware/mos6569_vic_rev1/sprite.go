@@ -196,7 +196,7 @@ func (sp *Sprite) startLine() {
 // lowest-numbered sprite owns the pixel (sprite-sprite collision otherwise).
 //
 //go:nosplit
-func (sp *Sprite) drawRange(latchIndex int, x0, x1, xPos int, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) {
+func (sp *Sprite) drawRange(latchIndex int, x0, x1, xPos int, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) bool {
 	width := spriteUnexpandedPixels
 	if expandedH {
 		width = spriteExpandedPixels
@@ -212,11 +212,11 @@ func (sp *Sprite) drawRange(latchIndex int, x0, x1, xPos int, multiColor, expand
 	// X comparator.
 	if !sp.started {
 		if sp.exhausted && !sp.reloaded {
-			return
+			return false
 		}
 
 		if xPos < x0 || xPos >= x1 {
-			return
+			return false
 		}
 
 		sp.started = true
@@ -244,12 +244,13 @@ func (sp *Sprite) drawRange(latchIndex int, x0, x1, xPos int, multiColor, expand
 	}
 
 	if from >= to {
-		return
+		return false
 	}
 
 	// Load the 24-bit sprite shift register.
 	data := uint32(sp.latch[latchIndex+latchData0])<<24 | uint32(sp.latch[latchIndex+latchData1])<<16 | uint32(sp.latch[latchIndex+latchData2])<<8
 
+	draw := false
 	for x := from; x < to; x++ {
 		i := x - sp.start
 
@@ -286,6 +287,8 @@ func (sp *Sprite) drawRange(latchIndex int, x0, x1, xPos int, multiColor, expand
 		// Pixel visibility.
 		if !behind && !occupied {
 			sp.beam.Draw(x, c)
+			draw = true
 		}
 	}
+	return draw
 }

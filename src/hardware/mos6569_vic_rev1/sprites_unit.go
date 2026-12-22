@@ -59,11 +59,12 @@ type SpritesUnit struct {
 	bufferIndex        int
 	spritesData        [spritesDataSize][]uint8
 	active             *Sprite
+	textBuffer         *TextBuffer
 }
 
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
 // It sets up sprite data, counters, and dependencies using the provided VIC core, collisions, and display buffer.
-func NewSprites(parent references.IComponent, factory references.IComponentFactory, label string, instance int, memory *MemoryUnit, collisions *CollisionsUnit, surface *RasterBeam, lineWidth int, xLimit int) *SpritesUnit {
+func NewSprites(parent references.IComponent, factory references.IComponentFactory, label string, instance int, memory *MemoryUnit, collisions *CollisionsUnit, surface *RasterBeam, lineWidth int, xLimit int, textBuffer *TextBuffer) *SpritesUnit {
 	s := &SpritesUnit{
 		BaseComponent:      component.NewBaseComponent(),
 		lineWidth:          lineWidth,
@@ -87,6 +88,7 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		mm1:                sourced(srcMM1, 0),
 		bufferIndex:        0,
 		active:             nil,
+		textBuffer:         textBuffer,
 	}
 	s.reflect = NewSpritesUnitReflect(s, factory, parent, "spritesUnit", instance, references.IdInternalComponent(label, instance, "SpritesUnit"))
 	for i := range s.mXc {
@@ -632,7 +634,7 @@ func (sp *SpritesUnit) CommitSpriteFlags() {
 // sprite DMA of the line (latch).
 //
 //go:nosplit
-func (sp *SpritesUnit) DrawColumn(x0 int) {
+func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 	if sp.lineFlags == 0 {
 		return
 	}
@@ -641,13 +643,19 @@ func (sp *SpritesUnit) DrawColumn(x0 int) {
 		x1 = spritesFlushEnd
 	}
 	latchIndex := _latchStates[sp.bufferIndex]
+	inDisplay := x0 >= 32 && x0 <= 344 && displayAccess && vc > 0
+	//vc := (sp.graphics.videoCounter - 1) & 0x03ff
 	for _, sNum := range sp.spritesData[sp.lineFlags] {
 		if int(sp.mXx[sNum]) >= sp.xLimit {
 			continue // never matched by the X comparator
 		}
 		mask := uint8(1) << sNum
-		sp.sprites[sNum].drawRange(latchIndex, x0, x1, int(sp.mXx[sNum])+spriteNumber,
-			sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0)
+		if sp.sprites[sNum].drawRange(latchIndex, x0, x1, int(sp.mXx[sNum])+spriteNumber, sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0) {
+			if inDisplay {
+				vcIndex := (vc - 1) & 0x03ff
+				sp.textBuffer.Set(vcIndex, '*') //spriteMarker
+			}
+		}
 	}
 }
 

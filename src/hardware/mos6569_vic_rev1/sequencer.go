@@ -863,7 +863,9 @@ func (vic *VIC) drawColumnBackground() {
 	x0 := vic.graphics.offset()
 	vic.beam.BeginColumn(x0)
 	vic.graphics.DrawBackground()
-	vic.sprites.DrawColumn(x0)
+	//vc := (vic.graphics.videoCounter - 1) & 0x03ff
+	vc, da := vic.graphics.GetDisplayAccess()
+	vic.sprites.DrawColumn(vc, da, x0)
 }
 
 // drawColumnDisplay draws 8 graphics pixels (background inside the vertical
@@ -878,5 +880,6 @@ func (vic *VIC) drawColumnDisplay() {
 	} else {
 		vic.graphics.DrawForeground()
 	}
-	vic.sprites.DrawColumn(x0)
+	vc, da := vic.graphics.GetDisplayAccess()
+	vic.sprites.DrawColumn(vc, da, x0)
 }

@@ -85,11 +85,6 @@ func NewGraphicsUnitReflect(r *GraphicsUnit, factory references.IComponentFactor
 
 	r.PropertyAdd(reflectDisplayAccessId, "Display state", false, reflector.getDisplayAccess, reflector.setDisplayAccess)
 
-	r.PropertyAdd(reflectTextBufferId, "TextBuffer", false, reflector.getTextBuffer, reflector.setTextBuffer)
-
-	_ = r.CommandAdd("getTextBufferEntry", "TextBuffer", reflector.getTextBufferEntry)
-	_ = r.CommandAdd("setTextBufferEntry", "TextBuffer", reflector.setTextBufferEntry)
-
 	r.PropertyAdd(reflectXScrollId, "X scroll value", false, reflector.getXScroll, reflector.setXScroll)
 
 	r.PropertyAdd(reflectYScrollId, "Y scroll value", false, reflector.getYScroll, reflector.setYScroll)
@@ -342,34 +337,6 @@ func (s *GraphicsUnitReflect) getDisplayAccess() uint8 {
 func (s *GraphicsUnitReflect) setDisplayAccess(v uint8) error {
 	s.ref.displayAccess = v
 	return nil
-}
-
-// getTextBuffer is the generated getter for the textBuffer.
-func (s *GraphicsUnitReflect) getTextBuffer() []byte {
-	return s.ref.textBuffer
-}
-
-// setTextBuffer is the generated setter for the textBuffer field.
-func (s *GraphicsUnitReflect) setTextBuffer(v []byte) error {
-	copy(s.ref.textBuffer, v)
-	return nil
-}
-
-// getTextBufferEntry is the generated indexed getter for the textBuffer.
-func (s *GraphicsUnitReflect) getTextBufferEntry(idx int) (byte, error) {
-	if idx >= 0 && idx < len(s.ref.textBuffer) {
-		return s.ref.textBuffer[idx], nil
-	}
-	return *new(byte), s.outOfBoundsError
-}
-
-// setTextBufferEntry is the generated indexed setter for the textBuffer.
-func (s *GraphicsUnitReflect) setTextBufferEntry(idx int, v byte) error {
-	if idx >= 0 && idx < len(s.ref.textBuffer) {
-		s.ref.textBuffer[idx] = v
-		return nil
-	}
-	return errors.New("index out of bounds")
 }
 
 // getXScroll is the generated getter for the xScroll.

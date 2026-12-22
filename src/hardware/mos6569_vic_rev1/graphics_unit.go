@@ -1,8 +1,6 @@
 package mos6569
 
 import (
-	"fmt"
-
 	"github.com/markel1974/symphony/src/kernel/component"
 	"github.com/markel1974/symphony/src/references"
 )
@@ -46,10 +44,9 @@ type GraphicsUnit struct {
 	videoCounter          uint16  // Video counter
 	videoCounterLatch     uint16  // Video counter base
 	displayAccess         uint8   // Display state
-	textBuffer            []byte
-	xScroll               uint16 // X scroll value
-	yScroll               uint16 // Y scroll value
-	displayMode           uint8  // index of current display mode
+	xScroll               uint16  // X scroll value
+	yScroll               uint16  // Y scroll value
+	displayMode           uint8   // index of current display mode
 	bmm                   bool
 	ecm                   bool
 	b0c                   uint8 // VIC register - bgrState
@@ -64,10 +61,11 @@ type GraphicsUnit struct {
 	backgroundSequencer   []func(int)
 	backgroundColor       []func() uint8 // color of the "0" pixels of each display mode (same index as backgroundSequencer)
 	memoryRead            [memoryUnitSize]func(uint16)
+	textBuffer            *TextBuffer
 }
 
 // NewGraphics initializes and returns a new GraphicsUnit instance with the provided VIC core, collision handler, and display buffer.
-func NewGraphics(parent references.IComponent, factory references.IComponentFactory, label string, instance int, memory *MemoryUnit, collisions *CollisionsUnit, beam *RasterBeam, rasterYMax uint16, sequencerFirstDmaLine uint16, sequencerLastDmaLine uint16) *GraphicsUnit {
+func NewGraphics(parent references.IComponent, factory references.IComponentFactory, label string, instance int, memory *MemoryUnit, collisions *CollisionsUnit, beam *RasterBeam, rasterYMax uint16, sequencerFirstDmaLine uint16, sequencerLastDmaLine uint16, textBuffer *TextBuffer) *GraphicsUnit {
 	gr := &GraphicsUnit{
 		BaseComponent:         component.NewBaseComponent(),
 		memory:                memory,
@@ -92,7 +90,6 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 		b3c:                   sourced(srcB3C, 0),
 		videoMatrix:           make([]uint8, columnsMax),
 		colorLine:             make([]uint8, columnsMax),
-		textBuffer:            make([]uint8, (rasterYMax/8)*columnsMax),
 		rowCounter:            rowsMax,
 		videoCounter:          0,
 		videoCounterLatch:     0,
@@ -101,6 +98,7 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 		ecm:                   false,
 		badLine:               false,
 		badLineEnabler:        false,
+		textBuffer:            textBuffer,
 	}
 	for x := range gr.memoryRead {
 		gr.memoryRead[x] = gr.readGraphics
@@ -287,21 +285,9 @@ func (gr *GraphicsUnit) SetEcm(ecm bool) {
 	gr.ecm = ecm
 }
 
-// GetText retrieves the text buffer content from the GraphicsUnit instance as a slice of bytes.
-func (gr *GraphicsUnit) GetText() []byte {
-	return gr.textBuffer
-}
-
-// PrintText outputs the contents of the textBuffer in a formatted manner, wrapping lines at every 40 characters.
-// This is a helper function for debugging.
-func (gr *GraphicsUnit) PrintText() {
-	for x, v := range gr.textBuffer {
-		if (x % 40) == 0 {
-			fmt.Println()
-		}
-		fmt.Printf("%c", v)
-	}
-	fmt.Println()
+// GetDisplayAccess returns the current video counter and whether display access is enabled.
+func (gr *GraphicsUnit) GetDisplayAccess() (uint16, bool) {
+	return gr.videoCounter, gr.displayAccess != 0
 }
 
 // ResetVideoCounterLatch resets the video counter latch to zero.  This happens at the start of each frame.
@@ -435,6 +421,10 @@ func (gr *GraphicsUnit) DrawForeground() {
 	gr.collisions.IncrementBackgroundOffset()
 }
 
+func (gr *GraphicsUnit) PrintText() {
+
+}
+
 // setCharData sets the character data and determines the foreground color in Extended Color Mode based on character code bits 7 and 6.
 func (gr *GraphicsUnit) setCharData(data uint8) {
 	gr.charData = data
@@ -477,7 +467,7 @@ func (gr *GraphicsUnit) readGraphics(rasterY uint16) {
 	gr.setColorData(colorData)
 
 	if gr.rowCounter == 0 {
-		gr.textBuffer[gr.videoCounter] = charData
+		gr.textBuffer.Set(gr.videoCounter, charData)
 	}
 
 	gr.lineIndex++    // Increment the line index to point to the next character/color data.
