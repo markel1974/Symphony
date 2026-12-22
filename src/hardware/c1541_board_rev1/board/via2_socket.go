@@ -245,12 +245,12 @@ func (v *VIA2Socket) SignalPCR(pcr uint8) {
 func (v *VIA2Socket) WriteCB2(_ bool) {
 }
 
-// ByteReady returns true if the peripheral control register (pcr) is in a ready state for data handling.
-// Control SetOverflowBranch on 6502 cpu
-func (v *VIA2Socket) ByteReady() bool {
+// SOEnabled reports whether VIA2 enables the BYTE READY -> CPU SO connection.
+//
+// HARDWARE BEHAVIOR:
+// CA2 of VIA2 is the SOE (Set Overflow Enable) line. PCR bits 1-3 = %111 drive
+// CA2 high, which lets the BYTE READY pulse reach the 6502 SO pin.
+func (v *VIA2Socket) SOEnabled() bool {
 	pcr := v.IMos6522.ReadByte(0xc)
-	if (pcr & 0x0e) == 0x0e {
-		return v.mec.ByteReady()
-	}
-	return false
+	return (pcr & 0x0e) == 0x0e
 }

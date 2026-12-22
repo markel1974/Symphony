@@ -35,12 +35,6 @@ const (
 	vibrationStep = 0.20 // 20%
 )
 
-// notReady represents the uninitialized or inactive state for data read/write buffers.
-// When dataRead or dataWrite equals notReady, the buffer is empty/available.
-const (
-	notReady = -1
-)
-
 // Head represents the read/write head of a disk drive, managing position, state, and data operations.
 type Head struct {
 	*component.BaseComponent
@@ -50,9 +44,9 @@ type Head struct {
 	direction        int
 	seekTime         int
 	writing          bool
-	pra              uint8 // last value on VIA2 Port A: what the write shift register reloads every byte time
-	dataWrite        int   // pending "new byte" marker (notReady = no new byte since last byte time); drives BYTE READY in write mode
-	dataRead         int
+	pra              uint8 // VIA2 Port A output latch: reloaded into the write shift register every byte time
+	latch            uint8 // read data latch (VIA2 Port A input): last byte assembled by the read shift register
+	byteReady        bool  // BYTE READY pulse pending: one per byte time, consumed by the board (CPU SO pin)
 	syncBits         int
 	vibrationFactor  float64
 
@@ -79,8 +73,6 @@ func NewHead(parent references.IComponent, factory references.IComponentFactory,
 		direction:        directionNone,
 		writing:          false,
 		syncBits:         0,
-		dataWrite:        notReady,
-		dataRead:         notReady,
 		vibrationFactor:  1.0,
 		dumpTrack:        -1,
 	}
@@ -120,9 +112,9 @@ func (h *Head) Reset() {
 	h.direction = directionNone
 	h.writing = false
 	h.pra = 0
+	h.latch = 0
+	h.byteReady = false
 	h.syncBits = 0
-	h.dataWrite = notReady
-	h.dataRead = notReady
 	h.vibrationFactor = 1.0
 }
 
@@ -131,7 +123,12 @@ func (h *Head) DefaultPos() uint8 {
 }
 
 // SetWritingMode sets the writing mode of the Head to the specified boolean value.
+// On a mode change the sync detector restarts: in write mode the read shift
+// register is not fed by the disk, so no SYNC can be detected.
 func (h *Head) SetWritingMode(w bool) {
+	if w != h.writing {
+		h.syncBits = 0
+	}
 	h.writing = w
 }
 
@@ -180,72 +177,65 @@ func (h *Head) DecayVibration() {
 // the last value stored by the CPU (in any mode), and a later store simply
 // replaces an earlier one. In write mode the shift register reloads the latch
 // at every byte time, whether or not the CPU updated it.
-//
-// pra always tracks the latch. In write mode dataWrite additionally marks that
-// a new byte is pending for the next byte time (used for BYTE READY).
 func (h *Head) WriteByte(d uint8) {
 	h.pra = d
-	if h.writing {
-		h.dataWrite = int(d)
-	}
 }
 
-// ReadByte reads and returns the next byte from the head if data is available; returns 0 if no data is ready.
+// ReadByte returns the read data latch (VIA2 Port A input).
+//
+// HARDWARE BEHAVIOR:
+// The latch holds the last byte assembled by the read shift register; reading
+// it does not clear it. Bytes are signalled to the CPU by the BYTE READY pulse,
+// not by the latch content.
 func (h *Head) ReadByte() uint8 {
-	if h.dataRead == notReady {
-		return 0
-	}
-	v := uint8(h.dataRead)
-	//fmt.Printf("ReadByte %d From Track %d\n", v, j.currentPos)
-	h.dataRead = notReady
-	return v
+	return h.latch
 }
 
-// ReadWrite performs read or write operations with the disk based on the current writing mode of the head.
+// ReadWrite performs one byte time of disk I/O and generates the BYTE READY pulse.
+//
+// HARDWARE BEHAVIOR:
+//   - Write mode: the shift register reloads Port A and writes it, every byte
+//     time, repeating the previous byte if the CPU did not store a new one.
+//     A BYTE READY pulse is generated at every reload.
+//   - Read mode: while SYNC is active (>= 10 consecutive 1-bits) the bit counter
+//     is held in reset, so no byte is latched and no BYTE READY is generated.
+//     Otherwise the assembled byte always overwrites the latch (even if the CPU
+//     did not read the previous one) and a BYTE READY pulse is generated.
 func (h *Head) ReadWrite(disk disk.IDisk) {
 	if h.writing {
-		// The write shift register reloads Port A every byte time and always
-		// writes it: if the CPU did not store a new byte, the previous one is
-		// written again (hardware-faithful continuous write).
-		h.dataWrite = notReady
 		h.dumpWrite(h.pra)
 		disk.Write(h.pra)
-	} else {
-		current := disk.Read()
-		if current == syncByte {
-			// Each 0xFF byte represents 8 consecutive 1-bits on the disk.
-			// We count bits to match the hardware's 10-bit sync threshold.
-			h.syncBits += 8
-			if h.HasSync() {
-				return
-			}
-		} else {
-			h.syncBits = 0
-		}
-		// On real 1541 hardware, the shift register always overwrites the latch
-		// on Port A with each new byte, regardless of whether the previous byte
-		// was read by the 6502. This ensures the CPU always sees the most recent
-		// byte from the disk, even after gaps or unread bytes.
-		h.dataRead = int(current)
+		h.byteReady = true
+		return
 	}
+	current := disk.Read()
+	if current == syncByte {
+		// Each 0xFF byte represents 8 consecutive 1-bits on the disk.
+		// We count bits to match the hardware's 10-bit sync threshold.
+		h.syncBits += 8
+		if h.HasSync() {
+			return
+		}
+	} else {
+		h.syncBits = 0
+	}
+	h.latch = current
+	h.byteReady = true
 }
 
-// ByteReady determines if the head is ready to process the next byte in either read or write mode, depending on its state.
-//
-// Write mode: returns true if dataWrite is notReady (buffer available for writing)
-// Read mode: returns true if dataRead is not notReady (data available for reading)
-func (h *Head) ByteReady() bool {
-	if h.writing {
-		return h.dataWrite == notReady
-	}
-	v := h.dataRead != notReady
+// ConsumeByteReady reports whether a BYTE READY pulse occurred since the last
+// call, and clears it. The board forwards the pulse to the CPU SO pin when
+// VIA2 enables it (CA2 = SOE).
+func (h *Head) ConsumeByteReady() bool {
+	v := h.byteReady
+	h.byteReady = false
 	return v
 }
 
-// HasSync checks whether the sync bit counter has reached or exceeded the required synchronization threshold.
-// Real hardware triggers /SYNC after 10 consecutive 1-bits on the shift register.
+// HasSync reports whether the SYNC line is active: the sync bit counter has
+// reached the 10 consecutive 1-bits threshold and the head is in read mode.
 func (h *Head) HasSync() bool {
-	return h.syncBits >= syncBits
+	return !h.writing && h.syncBits >= syncBits
 }
 
 // Move adjusts the head's position on the disk to the desired track (headPosRequired).
@@ -317,7 +307,6 @@ func (h *Head) Move(disk disk.IDisk, headPosRequired uint8) bool {
 		h.currentPos = newPos
 		h.seekTime = int(seekTime)
 		h.direction = direction
-		h.dataRead = notReady
 		h.syncBits = 0
 	}
 	return true

@@ -123,7 +123,9 @@ func (j *Sync) SyncFound() bool {
 	return false
 }
 
-func (j *Sync) ByteReady() bool {
+// ConsumeByteReady always reports a BYTE READY pulse: Sync mode has no timing,
+// each ReadByte/WriteByte transfers a byte immediately, so the CPU must never wait.
+func (j *Sync) ConsumeByteReady() bool {
 	return true
 }
 

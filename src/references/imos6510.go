@@ -35,6 +35,8 @@ type IMos6510 interface {
 
 	SetOverflowBranch(sob func() bool)
 
+	SetOverflow()
+
 	TriggerReset()
 
 	TriggerIRQ(uint32)

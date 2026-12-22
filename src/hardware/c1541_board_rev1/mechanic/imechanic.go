@@ -100,7 +100,9 @@ type IMechanic interface {
 
 	SyncFound() bool
 
-	ByteReady() bool
+	// ConsumeByteReady reports whether a BYTE READY pulse occurred since the last
+	// call (and clears it). The board forwards it to the CPU SO pin.
+	ConsumeByteReady() bool
 
 	SetMotor(m bool)
 

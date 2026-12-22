@@ -102,7 +102,7 @@ func (m *Board) Bind(_ references.IIecDeviceSocket, deviceId uint8, deviceNumber
 	m.quartzSocket = NewQuartzSocket(m, m.label)
 	m.via1Socket = NewVIA1Socket(m, m.label, m, iec)
 	m.via2Socket = NewVIA2Socket(m, m.label, m, m.mec)
-	m.cpuSocket = NewCPUSocket(m, m.label, m.via2Socket)
+	m.cpuSocket = NewCPUSocket(m, m.label)
 	//m.picSocket = NewPICSocket(m, m.label)
 	m.plaSocket = NewPLASocket(m, m.label)
 
@@ -294,6 +294,20 @@ func (m *Board) rebuildEmulation() ([]func(), error) {
 	if m.mec.EmulationRequired() {
 		emulation = append(emulation, m.mec.Emulate)
 	}
+	emulation = append(emulation, m.byteReady)
 
 	return emulation, nil
+}
+
+// byteReady wires the disk controller BYTE READY line to the CPU SO pin.
+//
+// HARDWARE BEHAVIOR:
+// At every byte time (read: byte latched outside SYNC; write: shift register
+// reloaded) the controller emits a BYTE READY pulse. If VIA2 enables SOE (CA2),
+// the pulse sets the 6502 overflow flag V; the ROM waits with BVC * and clears
+// it with CLV. A pulse occurring while SOE is disabled is lost.
+func (m *Board) byteReady() {
+	if m.mec.ConsumeByteReady() && m.via2Socket.SOEnabled() {
+		m.cpuSocket.SetOverflow()
+	}
 }

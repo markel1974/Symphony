@@ -113,7 +113,7 @@ func (j *Async) Emulate() {
 	j.head.DecayVibration()
 }
 
-// WriteByte sets the byte value to be written to the disk by assigning it to the `dataWrite` field of the Mechanic instance.
+// WriteByte loads the VIA2 Port A latch, which the head writes to disk every byte time in write mode.
 func (j *Async) WriteByte(data uint8) {
 	j.head.WriteByte(data)
 }
@@ -123,9 +123,10 @@ func (j *Async) ReadByte() uint8 {
 	return j.head.ReadByte()
 }
 
-// ByteReady returns true if the mechanic's system is ready to read or write the next byte of data.
-func (j *Async) ByteReady() bool {
-	return j.head.ByteReady()
+// ConsumeByteReady reports (and clears) a pending BYTE READY pulse: one per byte
+// time while the disk rotates, in both read and write mode (none during SYNC).
+func (j *Async) ConsumeByteReady() bool {
+	return j.head.ConsumeByteReady()
 }
 
 // SyncFound checks if the mechanic has detected a synchronization state based on motor status and sync counter value.

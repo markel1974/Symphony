@@ -88,6 +88,16 @@ func TestCPU_SetOverflowBranch(t *testing.T) {
 	assert.True(t, cpu.overflowBranch())
 }
 
+func TestCPU_SetOverflow(t *testing.T) {
+	cpu := NewCPU(nil, nil, "", 0)
+	cpu.vFlag = 0
+	cpu.SetOverflow()
+	assert.Equal(t, uint8(1), cpu.vFlag)
+	// V stays set until cleared by software (SO is edge-triggered, not a level).
+	cpu.SetOverflow()
+	assert.Equal(t, uint8(1), cpu.vFlag)
+}
+
 func TestCPU_SetAECLow(t *testing.T) {
 	cpu := NewCPU(nil, nil, "", 0)
 

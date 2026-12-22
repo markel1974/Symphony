@@ -237,30 +237,31 @@ func TestAsyncReadWriteByte(t *testing.T) {
 	// Write mode
 	a.SetWrite(true)
 	a.WriteByte(0x42)
-	if a.head.dataWrite != 0x42 {
-		t.Errorf("head.dataWrite = %d, want 0x42", a.head.dataWrite)
+	if a.head.pra != 0x42 {
+		t.Errorf("head.pra = %#x, want 0x42", a.head.pra)
 	}
 
 	// Read mode
 	a.SetWrite(false)
-	a.head.dataRead = 0x99
+	a.head.latch = 0x99
 	v := a.ReadByte()
 	if v != 0x99 {
 		t.Errorf("ReadByte() = %d, want 0x99", v)
 	}
 }
 
-func TestAsyncByteReady(t *testing.T) {
+func TestAsyncConsumeByteReady(t *testing.T) {
 	a := NewAsync(nil, nil, "TEST", 0)
 
-	// Read mode, no data
-	if a.ByteReady() {
-		t.Error("ByteReady() = true with no data, want false")
+	if a.ConsumeByteReady() {
+		t.Error("ConsumeByteReady() = true with no byte time elapsed, want false")
 	}
-
-	a.head.dataRead = 0x42
-	if !a.ByteReady() {
-		t.Error("ByteReady() = false with data available, want true")
+	a.head.byteReady = true
+	if !a.ConsumeByteReady() {
+		t.Error("ConsumeByteReady() = false with pulse pending, want true")
+	}
+	if a.ConsumeByteReady() {
+		t.Error("ConsumeByteReady() must clear the pulse")
 	}
 }
 

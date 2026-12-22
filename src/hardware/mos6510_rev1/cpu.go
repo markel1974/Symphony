@@ -162,8 +162,20 @@ func (cpu *CPU) Reset() {
 }
 
 // SetOverflowBranch sets the function used to handle conditional overflow branching for the CPU.
+//
+// DEPRECATED: level-sampled emulation of the SO pin, evaluated only inside
+// BVC/BVS. Kept for compatibility with older boards; new code should drive the
+// SO pin with SetOverflow on each falling edge.
 func (cpu *CPU) SetOverflowBranch(sob func() bool) {
 	cpu.overflowBranch = sob
+}
+
+// SetOverflow emulates a falling edge on the 6502 SO (Set Overflow) pin: the
+// overflow flag V is set to 1. The flag stays set until software clears it
+// (CLV, PLP, RTI, ADC/SBC, BIT). On the 1541 the SO pin is driven by the
+// BYTE READY pulse of the disk controller.
+func (cpu *CPU) SetOverflow() {
+	cpu.vFlag = 1
 }
 
 // TriggerReset initiates a reset operation on the CPU by activating the corresponding reset mechanism in the PIC.

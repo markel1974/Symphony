@@ -4,32 +4,26 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
-type ICPUSocketConnections interface {
-	ByteReady() bool
-}
-
 // CPUSocket represents a CPU socket managing the integration of a 6510 CPU, programmable interrupt controller, memory banks, and VIA.
 type CPUSocket struct {
 	references.IMos6510
-	label       string
-	connections ICPUSocketConnections
-	parent      references.IComponent
-	component   references.IComponent
-	quartz      references.IQuartz
-	pla         references.IC1541Pla
-	via2        references.IMos6522
-	hwId        string
+	label     string
+	parent    references.IComponent
+	component references.IComponent
+	quartz    references.IQuartz
+	pla       references.IC1541Pla
+	via2      references.IMos6522
+	hwId      string
 }
 
 // NewCPUSocket creates and initializes a new CPUSocket instance with default nil values for its fields.
-func NewCPUSocket(parent references.IComponent, label string, connections ICPUSocketConnections) *CPUSocket {
+func NewCPUSocket(parent references.IComponent, label string) *CPUSocket {
 	c := &CPUSocket{
-		IMos6510:    nil,
-		parent:      parent,
-		label:       label,
-		connections: connections,
-		quartz:      nil,
-		pla:         nil,
+		IMos6510: nil,
+		parent:   parent,
+		label:    label,
+		quartz:   nil,
+		pla:      nil,
 	}
 	c.hwId = references.IdIMos6510(c.IMos6510, c.label, 0)
 	return c
@@ -62,7 +56,7 @@ func (w *CPUSocket) Wire() error {
 	if err = w.IMos6510.Bind(w, w.quartz, w.pla); err != nil {
 		return err
 	}
-	//w.IMos6510.SetOverflowBranch(w.via2.ByteReady)
-	w.IMos6510.SetOverflowBranch(w.connections.ByteReady)
+	// The SO pin is driven by edge (BYTE READY pulse) from Board.byteReady,
+	// not sampled as a level inside BVC/BVS: no SetOverflowBranch.
 	return nil
 }
