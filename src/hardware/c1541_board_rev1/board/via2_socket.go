@@ -17,8 +17,17 @@ const ledControl = uint8(0x8)
 // photocellControl represents the control code for managing photocell-related operations in the system.
 const photocellControl = uint8(0x10)
 
-// densityControl represents a constant value of type uint8 used for defining density settings or controls.
-//const densityControl = uint8(0x60)
+// densityControl selects PB5-PB6 (density / CLOCK SEL A, B), wired to D0-D1 of the
+// programmable clock divider (74LS193, UE7/UE6).
+const densityControl = uint8(0x60)
+
+// densityShift aligns PB5-PB6 to D0-D1.
+const densityShift = 5
+
+// IDensityInput is the D0-D1 input of the programmable clock divider.
+type IDensityInput interface {
+	SetDensity(d uint8)
+}
 
 // dataArrivedControl defines a bitmask used to indicate the arrival of data in specific operations or controls.
 const dataArrivedControl = uint8(0x80)
@@ -48,6 +57,7 @@ type VIA2Socket struct {
 	parent      references.IComponent
 	component   references.IComponent
 	mec         mechanic.IMechanic
+	density     IDensityInput
 	connections IVIA2SocketConnections
 	intrId      uint32
 	prbPrev     uint8
@@ -55,12 +65,13 @@ type VIA2Socket struct {
 }
 
 // NewVIA2Socket initializes a new VIA2Socket with the provided connections and mechanic, configuring IRQ and initial state.
-func NewVIA2Socket(parent references.IComponent, label string, connections IVIA2SocketConnections, mec mechanic.IMechanic) *VIA2Socket {
+func NewVIA2Socket(parent references.IComponent, label string, connections IVIA2SocketConnections, mec mechanic.IMechanic, density IDensityInput) *VIA2Socket {
 	v := &VIA2Socket{
 		IMos6522:    nil,
 		parent:      parent,
 		label:       label,
 		mec:         mec,
+		density:     density,
 		connections: connections,
 		intrId:      intrIrqVIA2Bit,
 		prbPrev:     0,
@@ -196,11 +207,11 @@ func (v *VIA2Socket) SignalPRB(prb uint8) {
 	//fmt.Println("TODO - PHOTOCELL", photocell)
 	//}
 	//bit [5-6]:
-	//Code density; %00 = Lowest; %11 = Highest.
-	//if (m & densityControl) != 0 {
-	//density := (prb & densityControl) >> 5
-	//fmt.Printf("TODO - DENSITY %2b\n", density)
-	//}
+	//Code density; %00 = Lowest; %11 = Highest. Wired to D0-D1 of the programmable
+	//clock divider (74LS193): divide by 16-d => bit cell 4.00/3.75/3.50/3.25 µs.
+	if (m & densityControl) != 0 {
+		v.density.SetDensity((prb & densityControl) >> densityShift)
+	}
 	//Bit [7]
 	//0 = SYNC marks are being currently read from disk; 1 = Code bytes are being read.
 	//if (m & dataArrivedControl) != 0 {

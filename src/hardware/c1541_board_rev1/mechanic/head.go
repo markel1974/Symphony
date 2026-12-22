@@ -44,10 +44,13 @@ type Head struct {
 	direction        int
 	seekTime         int
 	writing          bool
-	pra              uint8 // VIA2 Port A output latch: reloaded into the write shift register every byte time
-	latch            uint8 // read data latch (VIA2 Port A input): last byte assembled by the read shift register
-	byteReady        bool  // BYTE READY pulse pending: one per byte time, consumed by the board (CPU SO pin)
-	syncBits         int
+	pra              uint8      // VIA2 Port A output: data the CPU stores for writing
+	ud3              uint8      // write shift register UD3 (74LS165): loaded from Port A by UF3B, written every byte time
+	incoming         uint8      // read shift register UD2 (74LS164): byte under the head in the current byte time
+	latch            uint8      // VIA2 Port A input latch: UD2 latched by BYTE SYNC (CA1, ACR latch enable)
+	syncBits         int        // consecutive 1-bits seen by the SYNC detector (UC2)
+	syncOut          bool       // last level of the SYNC line notified (true = SYNC active)
+	onSync           func(bool) // SYNC line output (!BLOCK SYNC -> UE3 P̅L̅), nil if not connected
 	vibrationFactor  float64
 
 	// The head writes a raw dump of every byte it writes to the disk, to a
@@ -112,10 +115,12 @@ func (h *Head) Reset() {
 	h.direction = directionNone
 	h.writing = false
 	h.pra = 0
+	h.ud3 = 0
+	h.incoming = 0
 	h.latch = 0
-	h.byteReady = false
 	h.syncBits = 0
 	h.vibrationFactor = 1.0
+	h.updateSync()
 }
 
 func (h *Head) DefaultPos() uint8 {
@@ -130,6 +135,26 @@ func (h *Head) SetWritingMode(w bool) {
 		h.syncBits = 0
 	}
 	h.writing = w
+	h.updateSync()
+}
+
+// SetSyncOutput connects the SYNC line output (true = SYNC active). On the board
+// it drives P̅L̅ of UE3 (74LS191) through !BLOCK SYNC.
+func (h *Head) SetSyncOutput(out func(sync bool)) {
+	h.onSync = out
+	h.syncOut = h.HasSync()
+}
+
+// updateSync notifies the SYNC line output when its level changes.
+func (h *Head) updateSync() {
+	s := h.HasSync()
+	if s == h.syncOut {
+		return
+	}
+	h.syncOut = s
+	if h.onSync != nil {
+		h.onSync(s)
+	}
 }
 
 // closeDump closes the currently open dump file, if any, and resets the track marker.
@@ -173,39 +198,54 @@ func (h *Head) DecayVibration() {
 // WriteByte is called on every CPU write to VIA2 Port A.
 //
 // HARDWARE BEHAVIOR:
-// Port A is a latch feeding the write shift register. The latch always holds
-// the last value stored by the CPU (in any mode), and a later store simply
-// replaces an earlier one. In write mode the shift register reloads the latch
-// at every byte time, whether or not the CPU updated it.
+// Port A holds the last value stored by the CPU (in any mode); a later store
+// simply replaces an earlier one. It reaches the disk only when UF3B loads it
+// into the write shift register UD3 (see LoadWriteRegister).
 func (h *Head) WriteByte(d uint8) {
 	h.pra = d
 }
 
-// ReadByte returns the read data latch (VIA2 Port A input).
+// ReadByte returns the VIA2 Port A input latch.
 //
 // HARDWARE BEHAVIOR:
-// The latch holds the last byte assembled by the read shift register; reading
-// it does not clear it. Bytes are signalled to the CPU by the BYTE READY pulse,
-// not by the latch content.
+// VIA2 has Port A latching enabled (ACR bit 0, set by the ROM: ACR = $41), with
+// CA1 driven by !BYTE SYNC: the CPU reads the byte latched at the last BYTE
+// SYNC. Reading does not clear it.
 func (h *Head) ReadByte() uint8 {
 	return h.latch
 }
 
-// ReadWrite performs one byte time of disk I/O and generates the BYTE READY pulse.
+// LatchByte latches the read shift register UD2 into the VIA2 Port A input
+// latch: called on BYTE SYNC (CA1). In write mode the read path (UC3 74LS245)
+// is disabled and the latch is not updated.
+func (h *Head) LatchByte() {
+	if !h.writing {
+		h.latch = h.incoming
+	}
+}
+
+// LoadWriteRegister loads Port A into the write shift register UD3: called by
+// UF3B (UE3 count 7 and UF4 QA·QB), half a bit cell before BYTE SYNC. The byte
+// is written to disk in the following byte time: the first BYTE READY after a
+// store means "loaded into UD3", the second means "written".
+func (h *Head) LoadWriteRegister() {
+	h.ud3 = h.pra
+}
+
+// ReadWrite performs the disk I/O of one byte time (8 bit cells).
 //
 // HARDWARE BEHAVIOR:
-//   - Write mode: the shift register reloads Port A and writes it, every byte
-//     time, repeating the previous byte if the CPU did not store a new one.
-//     A BYTE READY pulse is generated at every reload.
-//   - Read mode: while SYNC is active (>= 10 consecutive 1-bits) the bit counter
-//     is held in reset, so no byte is latched and no BYTE READY is generated.
-//     Otherwise the assembled byte always overwrites the latch (even if the CPU
-//     did not read the previous one) and a BYTE READY pulse is generated.
+//   - Write mode: UD3 shifts its content out to the disk every byte time; if the
+//     CPU did not store a new byte, UF3B reloads the previous Port A value, so
+//     the previous byte is written again.
+//   - Read mode: the byte under the head is shifted into UD2 and seen by the SYNC
+//     detector (UC2): 10 or more consecutive 1-bits assert SYNC, which holds the
+//     bit counter UE3 at 0 (byte phase lock). Byte framing and BYTE READY come
+//     from UE3, not from here.
 func (h *Head) ReadWrite(disk disk.IDisk) {
 	if h.writing {
-		h.dumpWrite(h.pra)
-		disk.Write(h.pra)
-		h.byteReady = true
+		h.dumpWrite(h.ud3)
+		disk.Write(h.ud3)
 		return
 	}
 	current := disk.Read()
@@ -213,23 +253,11 @@ func (h *Head) ReadWrite(disk disk.IDisk) {
 		// Each 0xFF byte represents 8 consecutive 1-bits on the disk.
 		// We count bits to match the hardware's 10-bit sync threshold.
 		h.syncBits += 8
-		if h.HasSync() {
-			return
-		}
 	} else {
 		h.syncBits = 0
 	}
-	h.latch = current
-	h.byteReady = true
-}
-
-// ConsumeByteReady reports whether a BYTE READY pulse occurred since the last
-// call, and clears it. The board forwards the pulse to the CPU SO pin when
-// VIA2 enables it (CA2 = SOE).
-func (h *Head) ConsumeByteReady() bool {
-	v := h.byteReady
-	h.byteReady = false
-	return v
+	h.incoming = current
+	h.updateSync()
 }
 
 // HasSync reports whether the SYNC line is active: the sync bit counter has
@@ -308,6 +336,7 @@ func (h *Head) Move(disk disk.IDisk, headPosRequired uint8) bool {
 		h.seekTime = int(seekTime)
 		h.direction = direction
 		h.syncBits = 0
+		h.updateSync()
 	}
 	return true
 }

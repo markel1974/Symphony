@@ -2,23 +2,7 @@ package gcr
 
 import "math/rand"
 
-// headTrack is what the head sees at a given half-track position: either a
-// physical track (even half-track) or the space between two tracks (odd
-// half-track). Disk drives the head through this interface.
-type headTrack interface {
-	Cursor() uint32
-	Len() int
-	Enter(oldCursor, oldLen uint32)
-	Leave()
-	Advance()
-	Read() uint8
-	Next() uint8
-	Write(data uint8)
-	Sectors() uint8
-	Index() uint8
-}
-
-// betweenTrack models the head positioned exactly between two physical tracks
+// TrackBetween models the head positioned exactly between two physical tracks
 // (odd half-track N-1/2, between track N-1 = lower and track N = upper).
 //
 // HARDWARE BEHAVIOR:
@@ -39,21 +23,21 @@ type headTrack interface {
 // Writing with the head between tracks (used only by copy protections) is
 // approximated by writing on the lower track (the upper one if the lower track
 // does not exist). A full model belongs to the bit-level disk (Action 0).
-type betweenTrack struct {
+type TrackBetween struct {
 	lower  *Track // track N-1 (may be invalid/empty, e.g. track 0)
 	upper  *Track // track N (nil beyond the last track)
 	cursor uint32
 	rng    *rand.Rand
 }
 
-// newBetweenTrack creates the view of the space between lower and upper.
-func newBetweenTrack(lower, upper *Track, rng *rand.Rand) *betweenTrack {
-	return &betweenTrack{lower: lower, upper: upper, rng: rng}
+// NewBetweenTrack creates the view of the space between lower and upper.
+func NewBetweenTrack(lower, upper *Track, rng *rand.Rand) *TrackBetween {
+	return &TrackBetween{lower: lower, upper: upper, rng: rng}
 }
 
 // ref returns the track that defines the length, timing and sector count of this
 // position: the lower track if it carries data, otherwise the upper one.
-func (b *betweenTrack) ref() *Track {
+func (b *TrackBetween) ref() *Track {
 	if b.lower != nil && b.lower.Valid() && b.lower.Len() > 0 {
 		return b.lower
 	}
@@ -70,7 +54,7 @@ func (b *betweenTrack) ref() *Track {
 }
 
 // writeTarget returns the track written when the head is between tracks.
-func (b *betweenTrack) writeTarget() *Track {
+func (b *TrackBetween) writeTarget() *Track {
 	if b.lower != nil && b.lower.Valid() {
 		return b.lower
 	}
@@ -78,7 +62,7 @@ func (b *betweenTrack) writeTarget() *Track {
 }
 
 // Len returns the number of byte positions per revolution at this position.
-func (b *betweenTrack) Len() int {
+func (b *TrackBetween) Len() int {
 	if r := b.ref(); r != nil {
 		return r.Len()
 	}
@@ -86,12 +70,12 @@ func (b *betweenTrack) Len() int {
 }
 
 // Cursor returns the angular position in bytes of the reference track.
-func (b *betweenTrack) Cursor() uint32 {
+func (b *TrackBetween) Cursor() uint32 {
 	return b.cursor
 }
 
 // Index returns the track index used for timing (bytes per revolution).
-func (b *betweenTrack) Index() uint8 {
+func (b *TrackBetween) Index() uint8 {
 	if r := b.ref(); r != nil {
 		return r.Index()
 	}
@@ -99,7 +83,7 @@ func (b *betweenTrack) Index() uint8 {
 }
 
 // Sectors returns the sector count of the reference track.
-func (b *betweenTrack) Sectors() uint8 {
+func (b *TrackBetween) Sectors() uint8 {
 	if r := b.ref(); r != nil {
 		return r.Sectors()
 	}
@@ -107,15 +91,15 @@ func (b *betweenTrack) Sectors() uint8 {
 }
 
 // Enter preserves the angular phase when the head arrives here (see Track.Enter).
-func (b *betweenTrack) Enter(oldCursor, oldLen uint32) {
+func (b *TrackBetween) Enter(oldCursor, oldLen uint32) {
 	b.cursor = scalePos(oldCursor, oldLen, uint32(b.Len()))
 }
 
 // Leave is a no-op (interface compatibility with Track).
-func (b *betweenTrack) Leave() {}
+func (b *TrackBetween) Leave() {}
 
 // Advance moves the angular position by one byte, wrapping at the end.
-func (b *betweenTrack) Advance() {
+func (b *TrackBetween) Advance() {
 	n := uint32(b.Len())
 	if n == 0 {
 		b.cursor = 0
@@ -138,7 +122,7 @@ func byteAt(t *Track, pos, n uint32) uint8 {
 }
 
 // mix combines the two adjacent tracks at angular position pos.
-func (b *betweenTrack) mix(pos uint32) uint8 {
+func (b *TrackBetween) mix(pos uint32) uint8 {
 	n := uint32(b.Len())
 	if n == 0 {
 		return 0
@@ -153,12 +137,12 @@ func (b *betweenTrack) mix(pos uint32) uint8 {
 }
 
 // Read returns the byte seen by the head at the current position.
-func (b *betweenTrack) Read() uint8 {
+func (b *TrackBetween) Read() uint8 {
 	return b.mix(b.cursor)
 }
 
 // Next returns the byte seen at the next position, without advancing.
-func (b *betweenTrack) Next() uint8 {
+func (b *TrackBetween) Next() uint8 {
 	n := uint32(b.Len())
 	if n == 0 {
 		return 0
@@ -168,7 +152,7 @@ func (b *betweenTrack) Next() uint8 {
 
 // Write writes on the lower track (approximation, see type comment) at the
 // same angular position.
-func (b *betweenTrack) Write(data uint8) {
+func (b *TrackBetween) Write(data uint8) {
 	t := b.writeTarget()
 	if t == nil {
 		return

@@ -90,8 +90,8 @@ func TestNewHead(t *testing.T) {
 	if head.syncBits != 0 {
 		t.Errorf("syncBits = %d, want 0", head.syncBits)
 	}
-	if head.byteReady {
-		t.Error("byteReady = true, want false")
+	if head.ud3 != 0 || head.incoming != 0 {
+		t.Errorf("ud3 = %#x incoming = %#x, want 0", head.ud3, head.incoming)
 	}
 	if head.latch != 0 || head.pra != 0 {
 		t.Errorf("latch = %#x pra = %#x, want 0", head.latch, head.pra)
@@ -109,7 +109,8 @@ func TestHeadReset(t *testing.T) {
 	head.syncBits = 15
 	head.pra = 0x42
 	head.latch = 0x99
-	head.byteReady = true
+	head.ud3 = 0x11
+	head.incoming = 0x22
 	head.vibrationFactor = 1.2
 	head.direction = directionInward
 	head.seekTime = 100
@@ -122,8 +123,8 @@ func TestHeadReset(t *testing.T) {
 	if head.syncBits != 0 {
 		t.Errorf("after Reset syncBits = %d, want 0", head.syncBits)
 	}
-	if head.pra != 0 || head.latch != 0 || head.byteReady {
-		t.Errorf("after Reset pra = %#x latch = %#x byteReady = %v, want 0/0/false", head.pra, head.latch, head.byteReady)
+	if head.pra != 0 || head.latch != 0 || head.ud3 != 0 || head.incoming != 0 {
+		t.Errorf("after Reset pra=%#x latch=%#x ud3=%#x incoming=%#x, want 0", head.pra, head.latch, head.ud3, head.incoming)
 	}
 	if head.vibrationFactor != 1.0 {
 		t.Errorf("after Reset vibrationFactor = %f, want 1.0", head.vibrationFactor)
@@ -185,49 +186,57 @@ func TestHeadSetWritingModeResetsSync(t *testing.T) {
 
 func TestHeadReadWriteSync(t *testing.T) {
 	head := NewHead(nil, nil, "TEST", 0)
+	var syncLine []bool
+	head.SetSyncOutput(func(s bool) { syncLine = append(syncLine, s) })
 	d := newStubDisk()
 	d.data = []byte{syncByte, syncByte, 0x00}
 
-	// First sync byte: 8 one-bits, below the 10-bit threshold: it is latched
-	// like any byte and generates BYTE READY.
+	// First sync byte: 8 one-bits, below the 10-bit threshold.
 	head.ReadWrite(d)
-	if head.syncBits != 8 {
-		t.Errorf("after one sync byte: syncBits = %d, want 8", head.syncBits)
+	if head.syncBits != 8 || head.HasSync() {
+		t.Errorf("after one sync byte: syncBits = %d HasSync = %v, want 8/false", head.syncBits, head.HasSync())
 	}
-	if head.HasSync() {
-		t.Error("HasSync() should be false after one sync byte")
-	}
-	if head.latch != syncByte || !head.ConsumeByteReady() {
-		t.Errorf("latch = %#x, want 0xff with BYTE READY", head.latch)
+	if head.incoming != syncByte {
+		t.Errorf("incoming = %#x, want 0xff (UD2 always shifts)", head.incoming)
 	}
 
-	// Second sync byte: 16 >= 10, SYNC active: no latch update, no BYTE READY.
-	head.latch = 0x12
+	// Second sync byte: 16 >= 10, SYNC line asserted.
+	d.pos = 1
 	head.ReadWrite(d)
-	if head.syncBits != 16 {
-		t.Errorf("after two sync bytes: syncBits = %d, want 16", head.syncBits)
-	}
-	if !head.HasSync() {
-		t.Error("HasSync() should be true after two sync bytes")
-	}
-	if head.latch != 0x12 {
-		t.Errorf("latch = %#x, want unchanged 0x12 during SYNC", head.latch)
-	}
-	if head.ConsumeByteReady() {
-		t.Error("BYTE READY must not be generated during SYNC")
+	if !head.HasSync() || len(syncLine) != 1 || !syncLine[0] {
+		t.Fatalf("SYNC not asserted after two sync bytes (line %v)", syncLine)
 	}
 
-	// Non-sync byte: SYNC ends, byte latched (always overwrites), BYTE READY.
+	// Non-sync byte: SYNC released.
 	d.pos = 2
 	head.ReadWrite(d)
-	if head.syncBits != 0 {
-		t.Errorf("after non-sync byte: syncBits = %d, want 0", head.syncBits)
+	if head.syncBits != 0 || head.HasSync() || len(syncLine) != 2 || syncLine[1] {
+		t.Fatalf("SYNC not released after non-sync byte (line %v)", syncLine)
 	}
-	if head.latch != 0 {
-		t.Errorf("after non-sync byte: latch = %#x, want 0 (latch always overwritten)", head.latch)
+	if head.incoming != 0 {
+		t.Errorf("incoming = %#x, want 0", head.incoming)
 	}
-	if !head.ConsumeByteReady() {
-		t.Error("BYTE READY expected after the first byte following SYNC")
+}
+
+// TestHeadLatchByte: the Port A input latch is updated only by BYTE SYNC (LatchByte),
+// never in write mode, and reading it is non-destructive.
+func TestHeadLatchByte(t *testing.T) {
+	head := NewHead(nil, nil, "TEST", 0)
+	d := newStubDisk()
+	d.data = []byte{0x52}
+	head.ReadWrite(d)
+	if head.ReadByte() != 0 {
+		t.Fatal("latch must not change before BYTE SYNC")
+	}
+	head.LatchByte()
+	if head.ReadByte() != 0x52 || head.ReadByte() != 0x52 {
+		t.Fatal("latch must hold UD2 after BYTE SYNC (non-destructive read)")
+	}
+	head.SetWritingMode(true)
+	head.incoming = 0x99
+	head.LatchByte()
+	if head.ReadByte() != 0x52 {
+		t.Error("latch must not be updated in write mode (UC3 disabled)")
 	}
 }
 
@@ -238,45 +247,14 @@ func TestHeadReadWriteWriteMode(t *testing.T) {
 
 	head.SetWritingMode(true)
 	head.WriteByte(0xAB)
+	head.ReadWrite(d) // UD3 not loaded yet: writes its previous content
+	if d.data[0] != 0x00 {
+		t.Errorf("disk data[0] = %#x, want 0 (Port A reaches the disk only through UD3)", d.data[0])
+	}
+	head.LoadWriteRegister()
 	head.ReadWrite(d)
 	if d.data[0] != 0xAB {
-		t.Errorf("disk data[0] = %d, want 0xAB", d.data[0])
-	}
-	if !head.ConsumeByteReady() {
-		t.Error("BYTE READY expected at every byte time in write mode")
-	}
-}
-
-// TestHeadByteReadyPulse verifies the BYTE READY pulse semantics: one pulse per
-// byte time, consumed once, independent of CPU reads of the latch.
-func TestHeadByteReadyPulse(t *testing.T) {
-	head := NewHead(nil, nil, "TEST", 0)
-	d := newStubDisk()
-	d.data = []byte{0x52, 0x54, 0xD5}
-
-	if head.ConsumeByteReady() {
-		t.Error("no BYTE READY expected before any byte time")
-	}
-	head.ReadWrite(d)
-	if !head.ConsumeByteReady() {
-		t.Error("BYTE READY expected after a byte time")
-	}
-	if head.ConsumeByteReady() {
-		t.Error("BYTE READY must be consumed once (pulse, not level)")
-	}
-	// Reading the latch does not generate nor clear BYTE READY.
-	_ = head.ReadByte()
-	if head.ConsumeByteReady() {
-		t.Error("ReadByte must not generate BYTE READY")
-	}
-
-	// Write mode: a pulse at every byte time even without new CPU stores.
-	head.SetWritingMode(true)
-	for i := 0; i < 3; i++ {
-		head.ReadWrite(d)
-		if !head.ConsumeByteReady() {
-			t.Errorf("write byte time %d: BYTE READY expected", i)
-		}
+		t.Errorf("disk data[0] = %#x, want 0xab after UD3 load", d.data[0])
 	}
 }
 
@@ -305,17 +283,19 @@ func TestHeadContinuousWrite(t *testing.T) {
 	d := newStubDisk()
 	d.data = make([]byte, 8)
 
-	head.SetWritingMode(true)
-	head.WriteByte(0xFF)
-	for i := 0; i < 5; i++ { // 5 byte times, CPU stores only once
+	byteTime := func() { // UF3B reloads UD3 from Port A, then the byte is written
+		head.LoadWriteRegister()
 		head.ReadWrite(d)
 		d.Rotate()
 	}
+	head.SetWritingMode(true)
+	head.WriteByte(0xFF)
+	for i := 0; i < 5; i++ { // 5 byte times, CPU stores only once
+		byteTime()
+	}
 	head.WriteByte(0x55)
-	head.ReadWrite(d)
-	d.Rotate()
-	head.ReadWrite(d) // no new store: 0x55 repeated
-	d.Rotate()
+	byteTime()
+	byteTime() // no new store: 0x55 repeated
 
 	want := []byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x55, 0x55, 0x00}
 	for i, b := range want {
@@ -337,6 +317,7 @@ func TestHeadWriteUsesLatchLoadedInReadMode(t *testing.T) {
 
 	head.WriteByte(0xFF) // read mode
 	head.SetWritingMode(true)
+	head.LoadWriteRegister()
 	head.ReadWrite(d)
 	if d.data[0] != 0xFF {
 		t.Errorf("disk data[0] = %#x, want 0xff (latch loaded before write mode)", d.data[0])

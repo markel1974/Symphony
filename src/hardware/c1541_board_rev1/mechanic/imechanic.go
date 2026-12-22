@@ -29,6 +29,12 @@ const (
 	// we count 8 bits per 0xFF byte and require 10 bits total.
 	syncBits = 10
 
+	// bitCellsPerByte is the number of bit cells per byte of the track (the bits
+	// shifted by UD2/UD3 for one byte). The bit cell clock is QB of UF4 (74LS193), i.e.
+	// 4 pulses of the encoder/decoder clock 16 MHz / (16-d) from UE7: one bit cell
+	// = 3.25/3.50/3.75/4.00 µs and one byte = 26/28/30/32 µs for d = 3/2/1/0.
+	bitCellsPerByte = 8
+
 	// motorSpinUpDelay specifies the time in microseconds required for the
 	// drive motor to reach operational speed after being activated.
 	// The 1541 motor takes approximately 300ms to stabilize.
@@ -94,15 +100,27 @@ type IMechanic interface {
 
 	Emulate()
 
+	// BitCellClock receives one bit cell clock (rising edge of UF4 QB). Byte
+	// timing of the read/write electronics derives from it.
+	BitCellClock()
+
 	ReadByte() uint8
 
 	WriteByte(data uint8)
 
 	SyncFound() bool
 
-	// ConsumeByteReady reports whether a BYTE READY pulse occurred since the last
-	// call (and clears it). The board forwards it to the CPU SO pin.
-	ConsumeByteReady() bool
+	// SetSyncOutput connects the SYNC line output (true = SYNC active, read mode
+	// only): on the board it drives P̅L̅ of UE3 (74LS191) through !BLOCK SYNC.
+	SetSyncOutput(out func(sync bool))
+
+	// LatchByte latches the read shift register into the VIA2 Port A input latch
+	// (on BYTE SYNC, CA1).
+	LatchByte()
+
+	// LoadWriteRegister loads VIA2 Port A into the write shift register UD3
+	// (UF3B: UE3 count 7 and UF4 QA·QB).
+	LoadWriteRegister()
 
 	SetMotor(m bool)
 

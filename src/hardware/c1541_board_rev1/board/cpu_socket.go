@@ -56,7 +56,7 @@ func (w *CPUSocket) Wire() error {
 	if err = w.IMos6510.Bind(w, w.quartz, w.pla); err != nil {
 		return err
 	}
-	// The SO pin is driven by edge (BYTE READY pulse) from Board.byteReady,
+	// The SO pin is driven by edge (BYTE READY pulse) from Board.SetByteSync (!BYTE SYNC, UF3C),
 	// not sampled as a level inside BVC/BVS: no SetOverflowBranch.
 	return nil
 }

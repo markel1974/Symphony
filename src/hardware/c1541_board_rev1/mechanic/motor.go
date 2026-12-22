@@ -1,27 +1,25 @@
 package mechanic
 
 import (
-	"github.com/markel1974/symphony/src/hardware/c1541_board_rev1/disk"
 	"github.com/markel1974/symphony/src/kernel/component"
 	"github.com/markel1974/symphony/src/references"
 )
 
 // Motor represents a structure for managing the state and operation of a motor in a disk drive system.
-// It tracks whether the motor is active, the time required for it to spin up, and the rotation cycles during operation.
+// It tracks whether the motor is active and the time required for it to spin up. The disk
+// byte timing is not generated here: it comes from the encoder/decoder clock (Async.BitCellClock).
 type Motor struct {
 	*component.BaseComponent
-	active         bool
-	spinUpTime     int
-	rotationCycles int
+	active     bool
+	spinUpTime int
 }
 
 // NewMotor creates a new instance of the Motor component and initializes its state within a parent component hierarchy.
 func NewMotor(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *Motor {
 	v := &Motor{
-		BaseComponent:  component.NewBaseComponent(),
-		active:         false,
-		spinUpTime:     0,
-		rotationCycles: 0,
+		BaseComponent: component.NewBaseComponent(),
+		active:        false,
+		spinUpTime:    0,
 	}
 	v.BaseComponent.Register(factory, parent, "motor", instance, v, references.IdInternalComponent(label, instance, "Motor"))
 
@@ -53,11 +51,10 @@ func (m *Motor) Internal() bool {
 	return true
 }
 
-// Reset reinitializes the motor's state, setting it to inactive and clearing spin-up time and rotation cycles.
+// Reset reinitializes the motor's state, setting it to inactive and clearing the spin-up time.
 func (m *Motor) Reset() {
 	m.active = false
 	m.spinUpTime = 0
-	m.rotationCycles = 0
 }
 
 // IsActive returns true if the motor is currently active, otherwise false.
@@ -82,22 +79,8 @@ func (m *Motor) SpinUp() bool {
 	return false
 }
 
-// TryRotate decrements the motor's rotation cycles and returns true if rotation is complete, otherwise returns false.
-// Note: This method decrements rotationCycles even when it's already 0, which could cause underflow.
-// The caller should check if rotation is needed before calling this method.
-func (m *Motor) TryRotate() bool {
-	if m.rotationCycles > 0 {
-		m.rotationCycles--
-		if m.rotationCycles > 0 {
-			return false
-		}
-	}
-	return true
-}
-
-// Rotate advances the motor's rotation cycles based on disk timing and triggers the disk to perform its rotate operation.
-func (m *Motor) Rotate(disk disk.IDisk) {
-	m.rotationCycles += disk.MicroSecPerByte()
-	disk.Rotate()
-	return
+// SpinningUp reports whether the motor is still reaching operational speed
+// (without consuming spin-up time).
+func (m *Motor) SpinningUp() bool {
+	return m.spinUpTime > 0
 }

@@ -250,18 +250,24 @@ func TestAsyncReadWriteByte(t *testing.T) {
 	}
 }
 
-func TestAsyncConsumeByteReady(t *testing.T) {
+func TestAsyncByteSyncPath(t *testing.T) {
 	a := NewAsync(nil, nil, "TEST", 0)
-
-	if a.ConsumeByteReady() {
-		t.Error("ConsumeByteReady() = true with no byte time elapsed, want false")
+	a.head.incoming = 0x42
+	a.LatchByte()
+	if a.ReadByte() != 0x42 {
+		t.Errorf("ReadByte() = %#x after LatchByte, want 0x42", a.ReadByte())
 	}
-	a.head.byteReady = true
-	if !a.ConsumeByteReady() {
-		t.Error("ConsumeByteReady() = false with pulse pending, want true")
+	a.WriteByte(0x77)
+	a.LoadWriteRegister()
+	if a.head.ud3 != 0x77 {
+		t.Errorf("ud3 = %#x after LoadWriteRegister, want 0x77", a.head.ud3)
 	}
-	if a.ConsumeByteReady() {
-		t.Error("ConsumeByteReady() must clear the pulse")
+	var got []bool
+	a.SetSyncOutput(func(s bool) { got = append(got, s) })
+	a.head.syncBits = 16
+	a.head.updateSync()
+	if len(got) != 1 || !got[0] {
+		t.Errorf("sync output %v, want [true]", got)
 	}
 }
 

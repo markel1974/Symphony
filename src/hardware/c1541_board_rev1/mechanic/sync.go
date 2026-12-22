@@ -95,6 +95,10 @@ func (j *Sync) EmulationRequired() bool {
 func (j *Sync) Emulate() {
 }
 
+// BitCellClock is ignored: Sync mode has no timing.
+func (j *Sync) BitCellClock() {
+}
+
 // ReadByte reads a byte from the current disk, rotates the disk, and returns the read value.
 func (j *Sync) ReadByte() uint8 {
 	data := j.disk.Read()
@@ -123,10 +127,16 @@ func (j *Sync) SyncFound() bool {
 	return false
 }
 
-// ConsumeByteReady always reports a BYTE READY pulse: Sync mode has no timing,
-// each ReadByte/WriteByte transfers a byte immediately, so the CPU must never wait.
-func (j *Sync) ConsumeByteReady() bool {
-	return true
+// SetSyncOutput is ignored: Sync mode has no read electronics timing.
+func (j *Sync) SetSyncOutput(_ func(sync bool)) {
+}
+
+// LatchByte is ignored: in Sync mode ReadByte reads the disk directly.
+func (j *Sync) LatchByte() {
+}
+
+// LoadWriteRegister is ignored: in Sync mode WriteByte writes the disk directly.
+func (j *Sync) LoadWriteRegister() {
 }
 
 // SetMotor toggles the motor state, resets the data to 0, and clears the sync status.

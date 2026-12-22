@@ -28,6 +28,9 @@ var _c1541hardware = []struct {
 	{"mos6510", 0},
 	{"mos6522", 0},
 	{"mos6522", 1},
+	{"74ls193", ue7Instance},
+	{"74ls193", uf4Instance},
+	{"74ls191", ue3Instance},
 }
 
 // intrIrqVIA1Bit represents the interrupt request bit for VIA1.
@@ -44,6 +47,9 @@ type Board struct {
 	cpuSocket  *CPUSocket
 	via1Socket *VIA1Socket
 	via2Socket *VIA2Socket
+	ue7Socket  *UE7Socket
+	uf4Socket  *UF4Socket
+	ue3Socket  *UE3Socket
 	//picSocket    *PICSocket
 	plaSocket    *PLASocket
 	ram          *RamSocket
@@ -101,7 +107,12 @@ func (m *Board) Bind(_ references.IIecDeviceSocket, deviceId uint8, deviceNumber
 	m.ram = NewRamSocket(m, m.label)
 	m.quartzSocket = NewQuartzSocket(m, m.label)
 	m.via1Socket = NewVIA1Socket(m, m.label, m, iec)
-	m.via2Socket = NewVIA2Socket(m, m.label, m, m.mec)
+	m.ue3Socket = NewUE3Socket(m, m.label, m, m.mec, m)
+	m.uf4Socket = NewUF4Socket(m, m.label, m.ue3Socket, m.mec)
+	// SYNC line (UC2 !BLOCK SYNC) -> UE3 P̅L̅.
+	m.mec.SetSyncOutput(m.ue3Socket.SetBlockSync)
+	m.ue7Socket = NewUE7Socket(m, m.label, m.uf4Socket)
+	m.via2Socket = NewVIA2Socket(m, m.label, m, m.mec, m.ue7Socket)
 	m.cpuSocket = NewCPUSocket(m, m.label)
 	//m.picSocket = NewPICSocket(m, m.label)
 	m.plaSocket = NewPLASocket(m, m.label)
@@ -112,6 +123,9 @@ func (m *Board) Bind(_ references.IIecDeviceSocket, deviceId uint8, deviceNumber
 	m.sockets = append(m.sockets, m.cpuSocket)
 	m.sockets = append(m.sockets, m.via1Socket)
 	m.sockets = append(m.sockets, m.via2Socket)
+	m.sockets = append(m.sockets, m.ue7Socket)
+	m.sockets = append(m.sockets, m.uf4Socket)
+	m.sockets = append(m.sockets, m.ue3Socket)
 	//m.sockets = append(m.sockets, m.picSocket)
 	m.sockets = append(m.sockets, m.plaSocket)
 
@@ -172,6 +186,9 @@ func (m *Board) Reset() {
 	m.cpuSocket.Reset()
 	m.via1Socket.Reset()
 	m.via2Socket.Reset()
+	m.ue7Socket.Reset()
+	m.uf4Socket.Reset()
+	m.ue3Socket.Reset()
 }
 
 func (m *Board) EmulationRequired() bool {
@@ -291,23 +308,31 @@ func (m *Board) rebuildEmulation() ([]func(), error) {
 		return nil, fmt.Errorf("emulation sequence is not complete")
 	}
 
+	// 16 MHz crystal -> UE7 programmable divider -> UF4 bit cell counter -> bit cell clock (byte timing).
+	emulation = append(emulation, m.ue7Socket.OscillatorTick)
 	if m.mec.EmulationRequired() {
 		emulation = append(emulation, m.mec.Emulate)
 	}
-	emulation = append(emulation, m.byteReady)
 
 	return emulation, nil
 }
 
-// byteReady wires the disk controller BYTE READY line to the CPU SO pin.
+// SetByteSync receives the !BYTE SYNC line (UF3C output, active low): BYTE READY.
 //
 // HARDWARE BEHAVIOR:
-// At every byte time (read: byte latched outside SYNC; write: shift register
-// reloaded) the controller emits a BYTE READY pulse. If VIA2 enables SOE (CA2),
-// the pulse sets the 6502 overflow flag V; the ROM waits with BVC * and clears
-// it with CLV. A pulse occurring while SOE is disabled is lost.
-func (m *Board) byteReady() {
-	if m.mec.ConsumeByteReady() && m.via2Socket.SOEnabled() {
-		m.cpuSocket.SetOverflow()
+// The falling edge sets the 6502 overflow flag through the SO pin (the ROM
+// waits with BVC * and clears it with CLV) and, through VIA2 CA1 with Port A
+// latching enabled (ACR = $41), latches the read shift register UD2 into Port A.
+// SOE gating is part of UF3C (see UE3Socket).
+func (m *Board) SetByteSync(level bool) {
+	if level {
+		return
 	}
+	m.mec.LatchByte()
+	m.cpuSocket.SetOverflow()
+}
+
+// SOEnabled reads the SOE line (VIA2 CA2) for the UF3C gate.
+func (m *Board) SOEnabled() bool {
+	return m.via2Socket.SOEnabled()
 }

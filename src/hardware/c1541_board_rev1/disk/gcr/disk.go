@@ -6,7 +6,21 @@ import (
 	"math/rand"
 )
 
-//https://www.pagetable.com/?p=1070
+// ITrack is what the head sees at a given half-track position: either a
+// physical track (even half-track) or the space between two tracks (odd
+// half-track). Disk drives the head through this interface.
+type ITrack interface {
+	Cursor() uint32
+	Len() int
+	Enter(oldCursor, oldLen uint32)
+	Leave()
+	Advance()
+	Read() uint8
+	Next() uint8
+	Write(data uint8)
+	Sectors() uint8
+	Index() uint8
+}
 
 // Disk represents a storage medium comprising multiple tracks that can store and manage data.
 // It maintains the current track and indicates whether the disk is usable.
@@ -15,10 +29,13 @@ import (
 // positions are half-tracks: even half-tracks are physical tracks, odd half-tracks
 // are the space between two tracks (betweenTrack), computed live from the two
 // neighbours instead of being stored.
+
+//https://www.pagetable.com/?p=1070
+
 type Disk struct {
 	tracks       []*Track
-	halfTracks   []headTrack
-	currentTrack headTrack
+	halfTracks   []ITrack
+	currentTrack ITrack
 	usable       bool
 	wp           bool
 }
@@ -30,7 +47,7 @@ func NewDisk(wp bool) *Disk {
 	g := &Disk{
 		wp:         wp,
 		tracks:     make([]*Track, halfTrackCount/2),
-		halfTracks: make([]headTrack, halfTrackCount),
+		halfTracks: make([]ITrack, halfTrackCount),
 		usable:     true,
 	}
 	for idx := range g.tracks {
@@ -50,7 +67,7 @@ func NewDisk(wp bool) *Disk {
 		if trackIdx+1 < len(g.tracks) {
 			upper = g.tracks[trackIdx+1]
 		}
-		g.halfTracks[idx] = newBetweenTrack(g.tracks[trackIdx], upper, rng)
+		g.halfTracks[idx] = NewBetweenTrack(g.tracks[trackIdx], upper, rng)
 	}
 	g.currentTrack = g.halfTracks[halfTrackStart]
 	return g

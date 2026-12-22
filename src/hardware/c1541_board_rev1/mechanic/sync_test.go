@@ -91,9 +91,9 @@ func TestSyncSyncFound(t *testing.T) {
 
 func TestSyncByteReady(t *testing.T) {
 	s := NewSync(nil, nil, "TEST", 0)
-	if !s.ConsumeByteReady() {
-		t.Error("ConsumeByteReady() = false, want true")
-	}
+	s.LatchByte() // no-ops in Sync mode
+	s.LoadWriteRegister()
+	s.SetSyncOutput(nil)
 }
 
 func TestSyncHasDisk(t *testing.T) {

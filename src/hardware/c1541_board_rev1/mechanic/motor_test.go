@@ -13,16 +13,12 @@ func TestNewMotor(t *testing.T) {
 	if m.spinUpTime != 0 {
 		t.Errorf("spinUpTime = %d, want 0", m.spinUpTime)
 	}
-	if m.rotationCycles != 0 {
-		t.Errorf("rotationCycles = %d, want 0", m.rotationCycles)
-	}
 }
 
 func TestMotorReset(t *testing.T) {
 	m := NewMotor(nil, nil, "TEST", 0)
 	m.active = true
 	m.spinUpTime = 100
-	m.rotationCycles = 50
 
 	m.Reset()
 
@@ -31,9 +27,6 @@ func TestMotorReset(t *testing.T) {
 	}
 	if m.spinUpTime != 0 {
 		t.Errorf("after Reset spinUpTime = %d, want 0", m.spinUpTime)
-	}
-	if m.rotationCycles != 0 {
-		t.Errorf("after Reset rotationCycles = %d, want 0", m.rotationCycles)
 	}
 }
 
@@ -84,49 +77,19 @@ func TestMotorSpinUp(t *testing.T) {
 	}
 }
 
-func TestMotorTryRotate(t *testing.T) {
+func TestMotorSpinningUp(t *testing.T) {
 	m := NewMotor(nil, nil, "TEST", 0)
-
-	// With 0 rotation cycles, TryRotate should return true immediately
-	if !m.TryRotate() {
-		t.Error("TryRotate() = false with 0 cycles, want true")
+	if m.SpinningUp() {
+		t.Error("SpinningUp() = true when stopped with no spin-up pending")
 	}
-
-	// TryRotate decrements rotationCycles: from 3 -> 2, returns false
-	m.rotationCycles = 3
-	if m.TryRotate() {
-		t.Error("TryRotate() = true with cycles 3, want false")
+	m.SetActive(true)
+	if !m.SpinningUp() {
+		t.Error("SpinningUp() = false right after activation")
 	}
-	if m.rotationCycles != 2 {
-		t.Errorf("rotationCycles = %d, want 2", m.rotationCycles)
-	}
-	if m.TryRotate() {
-		t.Error("TryRotate() = true with cycles 1, want false")
-	}
-	if m.rotationCycles != 1 {
-		t.Errorf("rotationCycles = %d, want 1", m.rotationCycles)
-	}
-	if !m.TryRotate() {
-		t.Error("TryRotate() = false when cycles reach 0, want true")
-	}
-	if m.rotationCycles != 0 {
-		t.Errorf("rotationCycles = %d, want 0", m.rotationCycles)
-	}
-}
-
-func TestMotorRotate(t *testing.T) {
-	m := NewMotor(nil, nil, "TEST", 0)
-	d := newStubDisk()
-	d.data = make([]byte, 100) // non-empty so Rotate() doesn't divide by zero
-	d.microSecPB = 32
-
-	m.Rotate(d)
-
-	if m.rotationCycles != 32 {
-		t.Errorf("rotationCycles = %d, want 32", m.rotationCycles)
-	}
-	if d.rotateCalls != 1 {
-		t.Errorf("disk.Rotate() calls = %d, want 1", d.rotateCalls)
+	before := m.spinUpTime
+	_ = m.SpinningUp()
+	if m.spinUpTime != before {
+		t.Error("SpinningUp() must not consume spin-up time")
 	}
 }
 

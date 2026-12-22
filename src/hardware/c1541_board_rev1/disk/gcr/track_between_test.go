@@ -40,7 +40,7 @@ func TestBetweenTrackEqualNeighbours(t *testing.T) {
 		}
 	}
 	d.SetHeadHalfTrack(3) // between track 1 and 2
-	bt := d.currentTrack.(*betweenTrack)
+	bt := d.currentTrack.(*TrackBetween)
 	bt.cursor = 0
 	for i := 0; i < 16; i++ {
 		if got := d.Read(); got != uint8(0xA0+i) {
@@ -59,7 +59,7 @@ func TestBetweenTrackConflictingBits(t *testing.T) {
 	d.currentTrack.(*Track).cursor = 0
 	d.Write(0x3C) // track 2: agree on bits 0x30 (1) and 0x03 (0); conflict on 0xCC
 	d.SetHeadHalfTrack(3)
-	bt := d.currentTrack.(*betweenTrack)
+	bt := d.currentTrack.(*TrackBetween)
 	seen := map[uint8]bool{}
 	for i := 0; i < 400; i++ {
 		bt.cursor = 0
@@ -84,7 +84,7 @@ func TestBetweenTrackSeesWrites(t *testing.T) {
 	d.currentTrack.(*Track).cursor = 0
 	d.Write(0x5A)
 	d.SetHeadHalfTrack(3)
-	d.currentTrack.(*betweenTrack).cursor = 0
+	d.currentTrack.(*TrackBetween).cursor = 0
 	if got := d.Read(); got != 0x5A {
 		t.Fatalf("between read = %#x, want 0x5a after writing both neighbours", got)
 	}
@@ -94,7 +94,7 @@ func TestBetweenTrackSeesWrites(t *testing.T) {
 func TestBetweenTrackWriteGoesToLowerTrack(t *testing.T) {
 	d := NewDisk(false)
 	d.SetHeadHalfTrack(5) // between track 2 and 3
-	d.currentTrack.(*betweenTrack).cursor = 0
+	d.currentTrack.(*TrackBetween).cursor = 0
 	d.Write(0x77)
 	if d.tracks[2].Len() == 0 || d.tracks[2].data[0] != 0x77 {
 		t.Fatal("write between tracks 2 and 3 did not land on track 2")
