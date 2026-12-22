@@ -4,6 +4,10 @@ package mos6569
 // moves (8 pixels per cycle, like the graphics), using the register values of
 // that moment. PAL: the pixels of beam column c (x = 8c..8c+7) are generated in
 // cycle 13+c; a sprite at X starts at beam x = X+8.
+//
+// A register written by the harness after runTo(line, n) is a CPU write in
+// cycle n-1. Color registers: on the 6569 the new color is output from the
+// second pixel (colorWriteDelay) of the column of that cycle.
 
 import "testing"
 
@@ -48,11 +52,11 @@ func TestSpriteColorChangeMidLine(t *testing.T) {
 	h.setupScreen(3)
 	h.sprite(0, 100, testSpriteY, 2, 0xff) // beam x 108..131, cycles 26..29
 	h.runFrames(1)
-	h.runTo(testLine, 28) // cycles 26, 27 done: x 108..119 generated
+	h.runTo(testLine, 28) // write in cycle 27: column x 112..119
 	h.w(0x27, 5)
 	h.runTo(testLine+1, 3)
-	h.expectPixels(testLine, 108, 120, 2, "before the write")
-	h.expectPixels(testLine, 120, 132, 5, "after the write")
+	h.expectPixels(testLine, 108, 113, 2, "before the write")
+	h.expectPixels(testLine, 113, 132, 5, "after the write")
 }
 
 // TestSpritePriorityChangeMidLine: $D01B written mid-sprite: from that point
@@ -81,8 +85,8 @@ func TestSpriteMulticolorRegisterMidLine(t *testing.T) {
 	h.runTo(testLine, 28)
 	h.w(0x25, 13)
 	h.runTo(testLine+1, 3)
-	h.expectPixels(testLine, 108, 120, 9, "before the write")
-	h.expectPixels(testLine, 120, 132, 13, "after the write")
+	h.expectPixels(testLine, 108, 113, 9, "before the write")
+	h.expectPixels(testLine, 113, 132, 13, "after the write")
 }
 
 // TestSpriteXChangeBeforeStart: X written before the beam reaches the sprite:
@@ -117,8 +121,9 @@ func TestSpriteXChangeAfterStart(t *testing.T) {
 }
 
 // TestSpriteCollisionAtPixel: the sprite-sprite collision register and IRQ
-// flag are set in the cycle in which the overlapping pixels are generated,
-// not at the end of the line.
+// flag are set by the overlapping pixels, not at the end of the line: the
+// pixels generated in cycle 39 are visible to the CPU from cycle 40 (a read in
+// cycle 39 does not see them yet).
 func TestSpriteCollisionAtPixel(t *testing.T) {
 	h := newVICHarness(t)
 	h.setupScreen(3)
@@ -134,6 +139,10 @@ func TestSpriteCollisionAtPixel(t *testing.T) {
 		t.Fatalf("collision register $%02X before the overlap", got)
 	}
 	h.runTo(testLine, 40) // cycle 39 generated x 208..215
+	if got := h.vic.collisions.spr2SprClx; got != 0 {
+		t.Errorf("collision register $%02X in the cycle of the overlapping pixels, want $00", got)
+	}
+	h.runTo(testLine, 41) // committed at the start of cycle 40
 	if got := h.vic.collisions.spr2SprClx; got != 0x03 {
 		t.Errorf("collision register $%02X right after the overlapping pixels, want $03", got)
 	}
@@ -173,4 +182,31 @@ func TestSpriteStaticUnchanged(t *testing.T) {
 	h.expectPixels(testLine, 108, 132, 2, "static sprite")
 	h.expectPixels(testLine, 100, 108, 6, "background before")
 	h.expectPixels(testLine, 132, 140, 6, "background after")
+}
+
+// TestBackgroundColorWriteInCycle: $D021 written in cycle 27 (column x
+// 112..119): the new color from x 113, as in the VICE spritesplit reference.
+func TestBackgroundColorWriteInCycle(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.emptyForeground()
+	h.runFrames(1)
+	h.runTo(testLine, 28)
+	h.w(0x21, 1)
+	h.runTo(testLine+1, 3)
+	h.expectPixels(testLine, 100, 113, 6, "before the write")
+	h.expectPixels(testLine, 113, 140, 1, "after the write")
+}
+
+// TestBorderColorWriteInCycle: $D020 written in cycle 13 (left border
+// column x 0..7): the new color from x 1.
+func TestBorderColorWriteInCycle(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.runFrames(1)
+	h.runTo(testLine, 14)
+	h.w(0x20, 1)
+	h.runTo(testLine+1, 3)
+	h.expectPixels(testLine, 0, 1, 14, "before the write")
+	h.expectPixels(testLine, 1, 32, 1, "after the write")
 }

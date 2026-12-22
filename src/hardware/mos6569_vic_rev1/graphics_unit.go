@@ -38,6 +38,7 @@ type GraphicsUnit struct {
 	ecmBackgroundColor    uint8
 	ecmForegroundColor    uint8
 	baseOffset            int     // Offset from bitmap sprPresence
+	drawnEnd              int     // end (beam x) of the graphics pixels drawn on this line
 	lineIndex             int     // index in video matrix / color line
 	videoMatrix           []uint8 // Video matrix sprPresence
 	colorLine             []uint8 // Color line sprPresence
@@ -61,6 +62,7 @@ type GraphicsUnit struct {
 	sequencerLastDmaLine  uint16
 	foregroundSequencer   []func(int)
 	backgroundSequencer   []func(int)
+	backgroundColor       []func() uint8 // color of the "0" pixels of each display mode (same index as backgroundSequencer)
 	memoryRead            [memoryUnitSize]func(uint16)
 }
 
@@ -84,10 +86,10 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 		xScroll:               0,
 		yScroll:               0,
 		displayMode:           0,
-		b0c:                   0,
-		b1c:                   0,
-		b2c:                   0,
-		b3c:                   0,
+		b0c:                   sourced(srcB0C, 0),
+		b1c:                   sourced(srcB1C, 0),
+		b2c:                   sourced(srcB2C, 0),
+		b3c:                   sourced(srcB3C, 0),
 		videoMatrix:           make([]uint8, columnsMax),
 		colorLine:             make([]uint8, columnsMax),
 		textBuffer:            make([]uint8, (rasterYMax/8)*columnsMax),
@@ -118,6 +120,16 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 	}
 
 	// backgroundSequencer is a sequence of functions for rendering backgrounds based on the current display mode of GraphicsUnit.
+	gr.backgroundColor = []func() uint8{
+		gr.backgroundColorB0C,            // text standard
+		gr.backgroundColorB0C,            // text multicolor
+		gr.backgroundColorBitmapStandard, // bitmap standard
+		gr.backgroundColorB0C,            // bitmap multicolor
+		gr.backgroundColorECM,            // text ECM
+		gr.backgroundColorInvalid,
+		gr.backgroundColorInvalid,
+		gr.backgroundColorInvalid,
+	}
 	gr.backgroundSequencer = []func(int){
 		gr.drawBackgroundTextStandard,
 		gr.drawBackgroundTextMulticolor,
@@ -196,7 +208,7 @@ func (gr *GraphicsUnit) BadLineVerify(rasterY uint16, denBit bool) {
 
 // ReadB0c returns the value of b0c with the high nibble set to 1 (binary 1111), effectively OR-ing the value with 0xf0.
 func (gr *GraphicsUnit) ReadB0c() uint8 {
-	return gr.b0c | 0xf0
+	return gr.b0c | 0xf0 // the high nibble (source) is replaced by the unconnected bits
 }
 
 // ReadB1c retrieves the `b1c` value from the GraphicsUnit struct, applies a bitwise OR with 0xf0, and returns the result.
@@ -216,22 +228,26 @@ func (gr *GraphicsUnit) ReadB3c() uint8 {
 
 // WriteB0c sets the value of the b0c field in the GraphicsUnit instance to the specified data value.
 func (gr *GraphicsUnit) WriteB0c(data uint8) {
-	gr.b0c = data
+	gr.b0c = sourced(srcB0C, data)
+	gr.beam.Patch(srcB0C, gr.b0c)
 }
 
 // WriteB1c sets the value of the b1c field in the GraphicsUnit struct to the provided uint8 data.
 func (gr *GraphicsUnit) WriteB1c(data uint8) {
-	gr.b1c = data
+	gr.b1c = sourced(srcB1C, data)
+	gr.beam.Patch(srcB1C, gr.b1c)
 }
 
 // WriteB2c sets the value of the b2c field with the provided data parameter.
 func (gr *GraphicsUnit) WriteB2c(data uint8) {
-	gr.b2c = data
+	gr.b2c = sourced(srcB2C, data)
+	gr.beam.Patch(srcB2C, gr.b2c)
 }
 
 // WriteB3c sets the b3c property of the GraphicsUnit object to the given data value.
 func (gr *GraphicsUnit) WriteB3c(data uint8) {
-	gr.b3c = data
+	gr.b3c = sourced(srcB3C, data)
+	gr.beam.Patch(srcB3C, gr.b3c)
 }
 
 // SetXScroll sets the horizontal scroll offset for the bgrState rendering system to the specified value.
@@ -313,6 +329,7 @@ func (gr *GraphicsUnit) offset() int {
 // ResetOffset resets the base offset of the GraphicsUnit to its default value of 0.
 func (gr *GraphicsUnit) ResetOffset() {
 	gr.baseOffset = 0
+	gr.drawnEnd = 0
 }
 
 // CommitCharData processes the character data latch and updates the ECM background color based on bits 7 and 6 of the latch.
@@ -391,13 +408,29 @@ func (gr *GraphicsUnit) FetchColorFake() {
 func (gr *GraphicsUnit) DrawBackground() {
 	gr.backgroundSequencer[gr.displayMode](gr.baseOffset)
 	gr.baseOffset += characterPixelWidth
+	if gr.baseOffset > gr.drawnEnd {
+		gr.drawnEnd = gr.baseOffset
+	}
 	gr.collisions.IncrementBackgroundOffset()
 }
 
 // DrawForeground renders the foreground bgrState based on the current display mode and x-scroll offset.
 // It also increments the offset and updates the collisions.
 func (gr *GraphicsUnit) DrawForeground() {
-	gr.foregroundSequencer[gr.displayMode](gr.baseOffset + int(gr.xScroll))
+	start := gr.baseOffset + int(gr.xScroll)
+	// The 8 pixels are delayed by XSCROLL. The pixels between the end of what
+	// was drawn on this line and the start of this column (first column with
+	// XSCROLL > 0, or XSCROLL increased in the middle of the line) come out of
+	// the empty shift register: "0" pixels, background color of the mode
+	// ($D021; in hires bitmap the c-data color, black in idle state).
+	if gr.drawnEnd < start {
+		c := gr.backgroundColor[gr.displayMode]()
+		for x := max(gr.drawnEnd, gr.baseOffset); x < start; x++ {
+			gr.beam.Draw(x, c)
+		}
+	}
+	gr.foregroundSequencer[gr.displayMode](start)
+	gr.drawnEnd = start + characterPixelWidth
 	gr.baseOffset += characterPixelWidth
 	gr.collisions.IncrementBackgroundOffset()
 }
@@ -464,47 +497,62 @@ func (gr *GraphicsUnit) readGraphicsFake( /*rasterY*/ _ uint16) {
 	gr.setCharData(0)  // Fake values.
 }
 
-// drawBackgroundTextStandard renders the background text using the standard text mode based on the current GraphicsUnit settings.
-// It uses the offset and core attributes of the GraphicsUnit instance to determine the drawing configuration.
+// backgroundColorB0C: "0" pixels in text standard/multicolor and bitmap multicolor: $D021.
+func (gr *GraphicsUnit) backgroundColorB0C() uint8 {
+	return gr.b0c
+}
+
+// backgroundColorBitmapStandard: "0" pixels in hires bitmap: low nibble of the
+// c-data of the previous character (black in idle state).
+func (gr *GraphicsUnit) backgroundColorBitmapStandard() uint8 {
+	return gr.charDataLatch & colorMax
+}
+
+// backgroundColorECM: "0" pixels in ECM: the background register selected by
+// bits 6-7 of the character code.
+func (gr *GraphicsUnit) backgroundColorECM() uint8 {
+	return gr.ecmBackgroundColor
+}
+
+// backgroundColorInvalid: invalid modes output black.
+func (gr *GraphicsUnit) backgroundColorInvalid() uint8 {
+	return 0
+}
+
+// drawBackgroundTextStandard draws 8 background pixels in text standard mode.
 func (gr *GraphicsUnit) drawBackgroundTextStandard(offset int) {
-	gr.drawDefault(offset, gr.b0c)
+	gr.drawDefault(offset, gr.backgroundColorB0C())
 }
 
-// drawBackgroundTextMulticolor renders a multicolor text background for the given GraphicsUnit object.
-// Internally, it uses the _drawDefault function to set multicolor data based on the specified parameters.
-// The GraphicsUnit parameter contains all the necessary data like offset, core state, and color information.
+// drawBackgroundTextMulticolor draws 8 background pixels in text multicolor mode.
 func (gr *GraphicsUnit) drawBackgroundTextMulticolor(offset int) {
-	gr.drawDefault(offset, gr.b0c)
+	gr.drawDefault(offset, gr.backgroundColorB0C())
 }
 
-// drawBackgroundBitmapMulticolor draws a multicolor bitmap background using the provided GraphicsUnit object.
-// Updates the display buffer with colors based on the provided GraphicsUnit state and configuration.
+// drawBackgroundBitmapMulticolor draws 8 background pixels in bitmap multicolor mode.
 func (gr *GraphicsUnit) drawBackgroundBitmapMulticolor(offset int) {
-	gr.drawDefault(offset, gr.b0c)
+	gr.drawDefault(offset, gr.backgroundColorB0C())
 }
 
-// drawBackgroundBitmapStandard renders a standard bitmap background using the provided GraphicsUnit instance.
-// It uses the _drawDefault function to handle the drawing process based on the current GraphicsUnit state.
-// In standard bitmap mode, the background color for each 8x8 block is taken from the *previous* character's data.
+// drawBackgroundBitmapStandard draws 8 background pixels in hires bitmap mode:
+// the color of the 8x8 block comes from the *previous* character's data.
 func (gr *GraphicsUnit) drawBackgroundBitmapStandard(offset int) {
-	gr.drawDefault(offset, gr.charDataLatch)
+	gr.drawDefault(offset, gr.backgroundColorBitmapStandard())
 }
 
-// drawBackgroundTextECM renders the background text in ECM (Extended Color Mode) based on character data and bitmask checks.
-// It selects the appropriate color source from the GraphicsUnit core and applies it using the _drawDefault helper function.
+// drawBackgroundTextECM draws 8 background pixels in ECM.
 func (gr *GraphicsUnit) drawBackgroundTextECM(offset int) {
-	gr.drawDefault(offset, gr.ecmBackgroundColor)
+	gr.drawDefault(offset, gr.backgroundColorECM())
 }
 
-// drawBackgroundDefault draws the default background by delegating to the _drawDefault function with the current offset.
-// Draw 8 pixels with color 0 (usually black).
+// drawBackgroundInvalid draws 8 black pixels (invalid modes).
 func (gr *GraphicsUnit) drawBackgroundInvalid(offset int) {
-	gr.drawDefault(offset, 0)
+	gr.drawDefault(offset, gr.backgroundColorInvalid())
 }
 
 // drawForegroundTextStandard renders foreground text using the standard bgrState mode at the specified offset.
 func (gr *GraphicsUnit) drawForegroundTextStandard(offset int) {
-	gr.drawStandard(offset, gr.b0c, gr.colorData)
+	gr.drawStandard(offset, gr.b0c, gr.colorData&colorMax)
 }
 
 // drawForegroundTextMulticolor renders multicolor text for the foreground depending on the color mode and provided offset.
@@ -513,7 +561,7 @@ func (gr *GraphicsUnit) drawForegroundTextMulticolor(offset int) {
 	if (gr.colorData & 8) != 0 {
 		gr.drawMulticolor(offset, gr.b0c, gr.b1c, gr.b2c, gr.colorData&7)
 	} else {
-		gr.drawStandard(offset, gr.b0c, gr.colorData)
+		gr.drawStandard(offset, gr.b0c, gr.colorData&colorMax)
 	}
 }
 
@@ -528,17 +576,17 @@ func (gr *GraphicsUnit) drawForegroundTextMulticolorInvalid(offset int) {
 
 // drawForegroundBitmapStandard renders a standard foreground bitmap using character and offset data for pixel mapping.
 func (gr *GraphicsUnit) drawForegroundBitmapStandard(offset int) {
-	gr.drawStandard(offset, gr.charData, gr.charData>>4)
+	gr.drawStandard(offset, gr.charData&colorMax, gr.charData>>4)
 }
 
 // drawForegroundBitmapMulticolor renders a foreground bitmap in multicolor mode using the specified bgrState and offset.
 func (gr *GraphicsUnit) drawForegroundBitmapMulticolor(offset int) {
-	gr.drawMulticolor(offset, gr.b0c, gr.charData>>4, gr.charData, gr.colorData)
+	gr.drawMulticolor(offset, gr.b0c, gr.charData>>4, gr.charData&colorMax, gr.colorData&colorMax)
 }
 
 // drawForegroundTextECM handles rendering foreground text in Extended Color Mode (ECM) by selecting the correct color mapping.
 func (gr *GraphicsUnit) drawForegroundTextECM(offset int) {
-	gr.drawStandard(offset, gr.ecmForegroundColor, gr.colorData)
+	gr.drawStandard(offset, gr.ecmForegroundColor, gr.colorData&colorMax)
 }
 
 // drawForegroundBitmapStandardInvalid renders an invalid-standard-mode bitmap to the specified offset in the bgrState buffer.

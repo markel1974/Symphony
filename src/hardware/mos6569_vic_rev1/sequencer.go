@@ -171,6 +171,13 @@ func (seq *Sequencer) GetRasterYMax() uint16 {
 }
 
 // GetLineWidth returns the width of the Sequencer instance.
+// GetSpriteXLimit returns the number of beam positions of a line (8 per
+// cycle, at most 512): a sprite X at or beyond it is never matched by the X
+// comparator (PAL: X 504..511 is never displayed).
+func (seq *Sequencer) GetSpriteXLimit() int {
+	return min(len(seq.data)*8, 512)
+}
+
 func (seq *Sequencer) GetLineWidth() int {
 	return seq.lineWidth
 }
@@ -854,6 +861,7 @@ func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
 //go:nosplit
 func (vic *VIC) drawColumnBackground() {
 	x0 := vic.graphics.offset()
+	vic.beam.BeginColumn(x0)
 	vic.graphics.DrawBackground()
 	vic.sprites.DrawColumn(x0)
 }
@@ -864,6 +872,7 @@ func (vic *VIC) drawColumnBackground() {
 //go:nosplit
 func (vic *VIC) drawColumnDisplay() {
 	x0 := vic.graphics.offset()
+	vic.beam.BeginColumn(x0)
 	if vic.borders.VerticalFlipFlop() {
 		vic.graphics.DrawBackground()
 	} else {

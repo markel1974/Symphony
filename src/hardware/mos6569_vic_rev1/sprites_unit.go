@@ -36,22 +36,24 @@ type SpritesUnit struct {
 	reflect            *SpritesUnitReflect
 	memory             *MemoryUnit
 	collisions         *CollisionsUnit // collisions manages sprite collision detection within the SpritesUnit.
-	sprites            []*Sprite       // sprites stores pointers to all Sprite instances managed by the SpritesUnit.
-	dmaFlags           uint8           // dmaFlags represents the active Direct MemoryUnit Access (DMA) flags for sprite operations in the current cycle.
-	spriteFlags        uint8           // spriteFlags represents the combined state of sprite display activity for the current line in the VIC-II system.
-	lineFlags          uint8           // lineFlags: sprites displayed on the current raster line (latched at cycle 1, equal to spriteFlags after cycle 57)
-	lineWidth          int             // lineWidth: drawn pixels per line
-	currentSpriteFlags uint8           // currentSpriteFlags represents the active display flags for sprites, updated based on their DMA state and counters.
-	yExpansion         uint8           // 8 sprite y expansion FlipFlops
-	mXx                []uint16        // VIC registers [m0x - m1x - m2x - m3x - m4x - m5x - m6x - m7x]
-	mXy                []uint8         // VIC registers [m0y - m1y - m2y - m3y - m4y - m5y - m6y - m7y]
-	mXc                []uint8         // VIC registers [m0c - m1c - m2c - m3c - m4c - m5c - m6c - m7c]
-	mx8                uint8           // VIC register
-	mmc                uint8           // VIC register
-	mxe                uint8           // VIC register
-	me                 uint8           // Sprite Enabled
-	mye                uint8           // VIC register
-	mdp                uint8           // Sprite data priority
+	beam               *RasterBeam
+	sprites            []*Sprite // sprites stores pointers to all Sprite instances managed by the SpritesUnit.
+	dmaFlags           uint8     // dmaFlags represents the active Direct MemoryUnit Access (DMA) flags for sprite operations in the current cycle.
+	spriteFlags        uint8     // spriteFlags represents the combined state of sprite display activity for the current line in the VIC-II system.
+	lineFlags          uint8     // lineFlags: sprites displayed on the current raster line (latched at cycle 1, equal to spriteFlags after cycle 57)
+	lineWidth          int       // lineWidth: drawn pixels per line
+	xLimit             int       // xLimit: sprites with X >= xLimit are never displayed (X comparator range)
+	currentSpriteFlags uint8     // currentSpriteFlags represents the active display flags for sprites, updated based on their DMA state and counters.
+	yExpansion         uint8     // 8 sprite y expansion FlipFlops
+	mXx                []uint16  // VIC registers [m0x - m1x - m2x - m3x - m4x - m5x - m6x - m7x]
+	mXy                []uint8   // VIC registers [m0y - m1y - m2y - m3y - m4y - m5y - m6y - m7y]
+	mXc                []uint8   // VIC registers [m0c - m1c - m2c - m3c - m4c - m5c - m6c - m7c]
+	mx8                uint8     // VIC register
+	mmc                uint8     // VIC register
+	mxe                uint8     // VIC register
+	me                 uint8     // Sprite Enabled
+	mye                uint8     // VIC register
+	mdp                uint8     // Sprite data priority
 	mm0                uint8
 	mm1                uint8
 	bufferIndex        int
@@ -61,10 +63,12 @@ type SpritesUnit struct {
 
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
 // It sets up sprite data, counters, and dependencies using the provided VIC core, collisions, and display buffer.
-func NewSprites(parent references.IComponent, factory references.IComponentFactory, label string, instance int, memory *MemoryUnit, collisions *CollisionsUnit, surface *RasterBeam, lineWidth int) *SpritesUnit {
+func NewSprites(parent references.IComponent, factory references.IComponentFactory, label string, instance int, memory *MemoryUnit, collisions *CollisionsUnit, surface *RasterBeam, lineWidth int, xLimit int) *SpritesUnit {
 	s := &SpritesUnit{
 		BaseComponent:      component.NewBaseComponent(),
 		lineWidth:          lineWidth,
+		xLimit:             xLimit,
+		beam:               surface,
 		memory:             memory,
 		collisions:         collisions,
 		currentSpriteFlags: 0,
@@ -79,12 +83,15 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		me:                 0,
 		mye:                0,
 		mdp:                0,
-		mm0:                0,
-		mm1:                0,
+		mm0:                sourced(srcMM0, 0),
+		mm1:                sourced(srcMM1, 0),
 		bufferIndex:        0,
 		active:             nil,
 	}
 	s.reflect = NewSpritesUnitReflect(s, factory, parent, "spritesUnit", instance, references.IdInternalComponent(label, instance, "SpritesUnit"))
+	for i := range s.mXc {
+		s.mXc[i] = sourced(srcSprite0+uint8(i), 0)
+	}
 	for i := range s.sprites {
 		s.sprites[i] = NewSprite(s, factory, "Sprite", i, surface, collisions, uint8(i), len(s.sprites))
 	}
@@ -334,12 +341,14 @@ func (sp *SpritesUnit) ReadMX8() uint8 {
 
 // WriteMM0 assigns the provided 8-bit unsigned integer value to the mm0 field of the SpritesUnit instance.
 func (sp *SpritesUnit) WriteMM0(data uint8) {
-	sp.mm0 = data
+	sp.mm0 = sourced(srcMM0, data)
+	sp.beam.Patch(srcMM0, sp.mm0)
 }
 
 // WriteMM1 sets the value of the mm1 property in the SpritesUnit instance using the provided 8-bit unsigned integer.
 func (sp *SpritesUnit) WriteMM1(data uint8) {
-	sp.mm1 = data
+	sp.mm1 = sourced(srcMM1, data)
+	sp.beam.Patch(srcMM1, sp.mm1)
 }
 
 // WriteMe sets the sprite enable register to the provided data value.
@@ -463,42 +472,50 @@ func (sp *SpritesUnit) WriteMX8(data uint8) { //MSBs of X coordinates
 
 // WriteMXc0 assigns the provided uint8 data value to the first element of the mXc array in the SpritesUnit.
 func (sp *SpritesUnit) WriteMXc0(data uint8) {
-	sp.mXc[0] = data
+	sp.mXc[0] = sourced(srcSprite0+0, data)
+	sp.beam.Patch(srcSprite0+0, sp.mXc[0])
 }
 
 // WriteMXc1 sets the second element of the mXc slice to the provided data value.
 func (sp *SpritesUnit) WriteMXc1(data uint8) {
-	sp.mXc[1] = data
+	sp.mXc[1] = sourced(srcSprite0+1, data)
+	sp.beam.Patch(srcSprite0+1, sp.mXc[1])
 }
 
 // WriteMXc2 sets the third element (index 2) of the mXc array in the SpritesUnit to the specified data value.
 func (sp *SpritesUnit) WriteMXc2(data uint8) {
-	sp.mXc[2] = data
+	sp.mXc[2] = sourced(srcSprite0+2, data)
+	sp.beam.Patch(srcSprite0+2, sp.mXc[2])
 }
 
 // WriteMXc3 assigns the given data to the fourth index of the mXc array in the SpritesUnit.
 func (sp *SpritesUnit) WriteMXc3(data uint8) {
-	sp.mXc[3] = data
+	sp.mXc[3] = sourced(srcSprite0+3, data)
+	sp.beam.Patch(srcSprite0+3, sp.mXc[3])
 }
 
 // WriteMXc4 writes a uint8 value to the fifth element of the mXc array within the SpritesUnit struct.
 func (sp *SpritesUnit) WriteMXc4(data uint8) {
-	sp.mXc[4] = data
+	sp.mXc[4] = sourced(srcSprite0+4, data)
+	sp.beam.Patch(srcSprite0+4, sp.mXc[4])
 }
 
 // WriteMXc5 updates the fifth element of the mXc slice with the provided 8-bit unsigned integer data.
 func (sp *SpritesUnit) WriteMXc5(data uint8) {
-	sp.mXc[5] = data
+	sp.mXc[5] = sourced(srcSprite0+5, data)
+	sp.beam.Patch(srcSprite0+5, sp.mXc[5])
 }
 
 // WriteMXc6 writes the provided data to the 6th index of the mXc slice in the SpritesUnit.
 func (sp *SpritesUnit) WriteMXc6(data uint8) {
-	sp.mXc[6] = data
+	sp.mXc[6] = sourced(srcSprite0+6, data)
+	sp.beam.Patch(srcSprite0+6, sp.mXc[6])
 }
 
 // WriteMXc7 sets the 7th index of the mXc array to the provided uint8 data value.
 func (sp *SpritesUnit) WriteMXc7(data uint8) {
-	sp.mXc[7] = data
+	sp.mXc[7] = sourced(srcSprite0+7, data)
+	sp.beam.Patch(srcSprite0+7, sp.mXc[7])
 }
 
 // UpdateYExpansion adjusts the sprite's vertical expansion state based on the MYE register using an inversion technique.
@@ -608,9 +625,11 @@ func (sp *SpritesUnit) CommitSpriteFlags() {
 // DrawColumn generates the pixels of the displayed sprites for the beam column
 // starting at x0 (8 pixels, called in every drawn cycle right after the
 // graphics), with the register values of this cycle: X (start of the sprite),
-// color, multicolor registers, multicolor/expansion/priority bits. Collisions
-// found in this column are committed immediately (registers and IRQ in this
-// cycle). The data come from the sprite DMA of the line (latch).
+// color, multicolor registers, multicolor/expansion/priority bits. The
+// collisions found in this column are committed at the start of the next cycle
+// (VIC.Emulate): a CPU read in this cycle does not see them yet, as on the
+// chip (VICE spritecollisions/*-collision-cycle). The data come from the
+// sprite DMA of the line (latch).
 //
 //go:nosplit
 func (sp *SpritesUnit) DrawColumn(x0 int) {
@@ -623,12 +642,13 @@ func (sp *SpritesUnit) DrawColumn(x0 int) {
 	}
 	latchIndex := _latchStates[sp.bufferIndex]
 	for _, sNum := range sp.spritesData[sp.lineFlags] {
+		if int(sp.mXx[sNum]) >= sp.xLimit {
+			continue // never matched by the X comparator
+		}
 		mask := uint8(1) << sNum
 		sp.sprites[sNum].drawRange(latchIndex, x0, x1, int(sp.mXx[sNum])+spriteNumber,
 			sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0)
 	}
-	sp.collisions.CommitSprite()
-	sp.collisions.CommitBackground()
 }
 
 //func (sp *SpritesUnit) TryIncrementCounterBaseOld() {

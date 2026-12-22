@@ -49,4 +49,30 @@ if [ ! -f testdata/zex/zexdoc.com ]; then
   curl -sfL --retry 3 "$base/zexdoc.com" -o testdata/zex/zexdoc.com
   curl -sfL --retry 3 "$base/zexall.com" -o testdata/zex/zexall.com
 fi
+# VICE testprogs (VICII) + testbench list and cmpscreens.c (palettes), from the
+# VICE SVN over HTTP (~175 MB). Used by src/testbench (TestViceVICII).
+if [ ! -f testdata/vice-testprogs/testbench/x64sc-testlist.txt ]; then
+  echo "downloading VICE testprogs (VICII)..."
+  python3 -I - <<'PY'
+import os, re, urllib.request, concurrent.futures as cf
+root = "https://svn.code.sf.net/p/vice-emu/code/testprogs/"
+out = "testdata/vice-testprogs"
+files = ["testbench/x64sc-testlist.txt", "testbench/cmpscreens.c"]
+def walk(rel):
+    html = urllib.request.urlopen(root + rel).read().decode("utf-8", "replace")
+    for h in re.findall(r'href="([^"]+)"', html):
+        if h.startswith(("..", "http", "/")): continue
+        if h.endswith("/"): walk(rel + h)
+        else: files.append(rel + h)
+walk("VICII/")
+def get(rel):
+    p = os.path.join(out, urllib.request.unquote(rel))
+    if os.path.exists(p): return
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    data = urllib.request.urlopen(root + rel).read()
+    open(p, "wb").write(data)
+with cf.ThreadPoolExecutor(8) as ex: list(ex.map(get, files))
+print("VICE testprogs:", len(files), "files")
+PY
+fi
 echo "test fixtures ready"

@@ -38,5 +38,7 @@ The set of sprites displayed on a line (`lineFlags`) is taken at cycle 1. Their 
 ### Known simplifications
 
 * The border is still painted once at the end of the line (`BordersUnit.Draw`), over the graphics and sprites. Its color is sampled in every cycle and its flip-flops at the start of each segment, so the result is the same as painting it cycle by cycle.
-* Sprites are generated at the granularity of one cycle (8 pixels). A register write by the CPU affects the whole 8-pixel column of the cycle that follows it; the exact pixel delay within a cycle of the real chip (a few pixels, different per register) is not modeled.
+* Color registers ($D020–$D02E) written by the CPU take effect inside the cycle of the write, from its second pixel (`colorWriteDelay`, 6569), as on the chip: the VIC draws the 8 pixels of the cycle before the CPU writes, and the write corrects the pixels that come from that register (`RasterBeam.Patch`, which knows the source of every pixel; the border keeps a color per pixel). Verified with the VICE testprogs (`spritesplit`, `greydot`, `vicii_reg_timing`; see `src/testbench`).
+* The other registers (X position, enable, expansion, priority, multicolor bits, $D011/$D016) are still applied at the granularity of one cycle: a write affects the column of the following cycle.
+* When XSCROLL increases in the middle of a line, the pixels between the end of the previous column and the start of the shifted one are not drawn (they keep the previous line's content; on the chip they show the background color).
 * Sprite pixels hidden by the foreground (priority bit set) take no part in sprite-sprite collisions.

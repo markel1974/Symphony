@@ -36,7 +36,8 @@ type BordersUnit struct {
 	beam               *RasterBeam
 	horizontalFlipFlop uint8
 	verticalFlipFlop   uint8
-	colors             [borderColorCount]uint8
+	colors             [borderColorCount * borderWidth]uint8 // border color of every pixel of the line
+	acquired           int                                   // column whose color was sampled in the current cycle (-1: none)
 	left               []int
 	midLeft            int
 	center             []int
@@ -66,6 +67,7 @@ func NewBorder(parent references.IComponent, factory references.IComponentFactor
 		dyBottom:           0,
 		columnSel:          false,
 		den:                false,
+		acquired:           -1,
 	}
 	for x := 0; x < borderCount; x++ {
 		gr.left = append(gr.left, x)
@@ -120,6 +122,21 @@ func (b *BordersUnit) ReadEc() uint8 {
 // WriteEc sets the value of the ec field in the BordersUnit object using the provided uint8 data.
 func (b *BordersUnit) WriteEc(data uint8) {
 	b.ec = data
+	// the column of this cycle was sampled before the CPU write: on the chip
+	// the new color is output from pixel colorWriteDelay of the cycle
+	if b.acquired >= 0 {
+		base := b.acquired * borderWidth
+		for x := base + colorWriteDelay; x < base+borderWidth; x++ {
+			b.colors[x] = data & colorMax
+		}
+	}
+}
+
+// NewCycle starts a cycle: no column sampled yet.
+//
+//go:nosplit
+func (b *BordersUnit) NewCycle() {
+	b.acquired = -1
 }
 
 // SetColumnSel sets the column selection mode to the specified state, enabling or disabling related behaviors.
@@ -203,7 +220,22 @@ func (b *BordersUnit) GetDen() bool {
 
 // AcquireColor assigns a color to the specified index in the borders color array using the current execution context.
 func (b *BordersUnit) AcquireColor(idx uint8) {
-	b.colors[idx] = b.ec
+	base := int(idx) * borderWidth
+	c := b.ec & colorMax
+	for x := base; x < base+borderWidth; x++ {
+		b.colors[x] = c
+	}
+	b.acquired = int(idx)
+}
+
+// drawColumn paints border column v with the colors of its pixels.
+//
+//go:nosplit
+func (b *BordersUnit) drawColumn(v int) {
+	base := v * borderWidth
+	for x := base; x < base+borderWidth; x++ {
+		b.beam.Draw(x, b.colors[x])
+	}
 }
 
 // UpdateVerticalFlipFlop updates the vertical border flip-flop state based on the current raster Y coordinate and control flags.
@@ -233,36 +265,31 @@ func (b *BordersUnit) Draw() {
 // drawLeft iterates over the left border indices, calculates offsets, and applies corresponding colors using setMulti8.
 func (b *BordersUnit) drawLeft() {
 	for _, v := range b.left {
-		offset := v * borderWidth
-		b.beam.Draw8(offset, b.colors[v])
+		b.drawColumn(v)
 	}
 }
 
 // drawMidLeft updates the border area corresponding to midLeft by setting the appropriate color and offset values.
 func (b *BordersUnit) drawMidLeft() {
-	offset := b.midLeft * borderWidth
-	b.beam.Draw8(offset, b.colors[b.midLeft])
+	b.drawColumn(b.midLeft)
 }
 
 // drawCenter processes the center border segments by calculating their offsets and applying corresponding colors.
 func (b *BordersUnit) drawCenter() {
 	for _, v := range b.center {
-		offset := v * borderWidth
-		b.beam.Draw8(offset, b.colors[v])
+		b.drawColumn(v)
 	}
 }
 
 // drawMidRight calculates the offset for the mid-right border and updates its color using the setMulti8 function.
 func (b *BordersUnit) drawMidRight() {
-	offset := b.midRight * borderWidth
-	b.beam.Draw8(offset, b.colors[b.midRight])
+	b.drawColumn(b.midRight)
 }
 
 // drawRight renders the right-hand border by iterating over the `right` field and setting appropriate color values.
 func (b *BordersUnit) drawRight() {
 	for _, v := range b.right {
-		offset := v * borderWidth
-		b.beam.Draw8(offset, b.colors[v])
+		b.drawColumn(v)
 	}
 }
 

@@ -58,6 +58,9 @@ type Sprite struct {
 	latchIndex       int
 	started          bool // the X comparator matched on this line: the sprite shift register is running
 	start            int  // beam x at which the sprite started on this line
+	exhausted        bool // the sprite has output all its pixels on this line (shift register empty)
+	reloaded         bool // after being exhausted, the sprite DMA has refilled the shift register
+	fromFetch        bool // the current display uses the data just fetched (restart after a reload)
 }
 
 // NewSprite initializes and returns a new Sprite instance with the provided VIC core, display buffer, and sprite number.
@@ -140,6 +143,9 @@ func (sp *Sprite) SetData(bNum int, data uint8) {
 	//latch
 	sp.latch[sp.latchIndex+bNum] = int(data)
 	sp.counter++
+	if bNum == latchData2 && sp.exhausted {
+		sp.reloaded = true
+	}
 }
 
 // IncrementCounterBase updates the counterIncrement field of the sprite to align with the current data alignment value.
@@ -169,13 +175,20 @@ func (sp *Sprite) CommitCounterBase() {
 //go:nosplit
 func (sp *Sprite) startLine() {
 	sp.started = false
+	sp.exhausted = false
+	sp.reloaded = false
+	sp.fromFetch = false
 }
 
 // drawRange generates the sprite pixels whose beam x is in [x0, x1), with the
 // register values of this moment (one call per cycle: 8 pixels, like the
 // graphics). The sprite starts when the beam reaches xPos (X + 8); once
-// started it runs to the end (24 pixels, 48 expanded) even if X changes, and an
-// X already passed does not start it again on this line.
+// started it runs to the end (24 pixels, 48 expanded) even if X changes, and
+// then its shift register is empty: an X moved ahead of the beam does not
+// start it again. Only if its DMA refills the shift register later on the line
+// (sprite fetch at the end of the line) can the X comparator start it again,
+// with the data just fetched (the "9 sprites" trick of Krestage 3, VICE
+// spritex/testsuite cases 14-17).
 //
 // Per pixel: sprite-background collision where a foreground pixel is under a
 // non-transparent sprite pixel; with priority behind the foreground the pixel
@@ -184,16 +197,31 @@ func (sp *Sprite) startLine() {
 //
 //go:nosplit
 func (sp *Sprite) drawRange(latchIndex int, x0 int, x1 int, xPos int, multiColor bool, expandedH bool, color uint8, mm0 uint8, mm1 uint8, behind bool) {
+	width := spriteUnexpandedPixels
+	if expandedH {
+		width = spriteExpandedPixels
+	}
+	if sp.started && x0 >= sp.start+width {
+		sp.started = false // all pixels output: shift register empty
+		sp.exhausted = true
+		sp.fromFetch = false
+	}
 	if !sp.started {
+		if sp.exhausted && !sp.reloaded {
+			return
+		}
 		if xPos < x0 || xPos >= x1 {
 			return
 		}
 		sp.started = true
 		sp.start = xPos
+		if sp.exhausted {
+			sp.fromFetch = true
+			sp.reloaded = false
+		}
 	}
-	width := spriteUnexpandedPixels
-	if expandedH {
-		width = spriteExpandedPixels
+	if sp.fromFetch {
+		latchIndex = sp.latchIndex // the data written by the last fetch
 	}
 	from, to := x0, x1
 	if sp.start > from {

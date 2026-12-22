@@ -4,6 +4,7 @@
 test_data/
 testdata/sst/
 testdata/zex/
+testdata/vice-testprogs/
 
 .DS_Store
 
