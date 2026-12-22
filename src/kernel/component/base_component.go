@@ -299,6 +299,11 @@ func (bc *BaseComponent) Print(w io.Writer, indent string, showComponents bool) 
 	}
 }
 
+// KeyboardSetCommand sets the command associated with the component's keyboard input.
+func (bc *BaseComponent) KeyboardSetCommand(cmd string) {
+
+}
+
 // GetText returns the component text as bytes.
 func (bc *BaseComponent) GetText() []byte {
 	//Nothing to do

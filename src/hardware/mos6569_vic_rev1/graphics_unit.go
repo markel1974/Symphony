@@ -475,13 +475,11 @@ func (gr *GraphicsUnit) readGraphics(rasterY uint16) {
 	colorData := gr.colorLine[gr.lineIndex]  // Get the color data from the color RAM.
 	gr.setCharData(charData)
 	gr.setColorData(colorData)
+
 	if gr.rowCounter == 0 {
-		// At the beginning of a new character row (rowCounter == 0),
-		// store the character code in the text buffer for debugging/display purposes.
-		// https://sta.c64.org/cbm64scr.html
-		index := columnsMax * (rasterY / 8)
-		gr.textBuffer[index+uint16(gr.lineIndex)] = _scCodesAscii[charData&0x7f] // Convert screen code to ASCII
+		gr.textBuffer[gr.videoCounter] = charData
 	}
+
 	gr.lineIndex++    // Increment the line index to point to the next character/color data.
 	gr.videoCounter++ // Increment the video counter.
 }

@@ -10,7 +10,7 @@ import (
 
 	"github.com/markel1974/symphony/src"
 	"github.com/markel1974/symphony/src/config"
-	"github.com/markel1974/symphony/src/kernel/apps/view"
+	"github.com/markel1974/symphony/src/kernel/apps/viewer"
 	"github.com/markel1974/symphony/src/kernel/component"
 	"github.com/markel1974/symphony/src/kernel/frontend"
 	"github.com/markel1974/symphony/src/kernel/frontend/authenticator"
@@ -64,7 +64,7 @@ func createShell(target references.IComponent) error {
 	t.SetHelp("Bin", "Bin")
 	cmd := target.GetCommand()
 	_ = t.AddCommand(cmd)
-	_ = t.AddCommand(view.CreateViewer(target))
+	_ = t.AddCommand(viewer.CreateViewer(target))
 
 	auth := authenticator.NewSimpleAuthenticator()
 	if err := auth.Setup(user, pass); err != nil {

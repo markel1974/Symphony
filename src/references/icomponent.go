@@ -52,6 +52,8 @@ type IHardware interface {
 
 	Reset()
 
+	KeyboardSetCommand(cmd string)
+
 	GetText() []byte
 
 	AdaptText(rune) rune

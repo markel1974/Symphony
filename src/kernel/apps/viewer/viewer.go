@@ -1,4 +1,4 @@
-package view
+package viewer
 
 import (
 	"bytes"
@@ -10,7 +10,10 @@ import (
 // IContainer provides access to text content as a byte slice.
 type IContainer interface {
 	GetText() []byte
+
 	AdaptText(rune) rune
+
+	KeyboardSetCommand(cmd string)
 }
 
 // Viewer displays text content from a container and refreshes its rendered output through a user process.
@@ -44,6 +47,8 @@ func (plt *Viewer) Start() {
 
 // onKey handles keyboard input for the viewer.
 func (plt *Viewer) onKey(_ int, key rune) {
+	plt.container.KeyboardSetCommand(string(key))
+	//plt.container.KeyboardSetKey(false, int(key))
 	//TODO
 	//interval := math.Abs(plt.maxVal - plt.minVal)
 	//scale := (interval * 10) / 100
