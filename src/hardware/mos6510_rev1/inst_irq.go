@@ -1,6 +1,7 @@
 package mos6510_rev1
 
-// InstOpIRQ handles the IRQ (Interrupt Request) operation by checking the read status and transitioning to the next state.
+// InstOpIRQ is T1 of the IRQ sequence (7 cycles, entered from InstOpINI instead of
+// the opcode fetch): dummy read at PC, PC not incremented.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ(cpu *CPU) {
@@ -11,7 +12,7 @@ func (er *ControlUnit) InstOpIRQ(cpu *CPU) {
 	cpu.next = er.InstOpIRQ1
 }
 
-// InstOpIRQ1 handles the initial stage of processing an IRQ (Interrupt Request) and sets up the next instruction state.
+// InstOpIRQ1 is T2: dummy read at PC.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ1(cpu *CPU) {
@@ -22,7 +23,7 @@ func (er *ControlUnit) InstOpIRQ1(cpu *CPU) {
 	cpu.next = er.InstOpIRQ2
 }
 
-// InstOpIRQ2 pushes the high byte of the program counter onto the stack and prepares the next interrupt handler step.
+// InstOpIRQ2 is T3: pushes PCH ($0100+S), S-1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ2(cpu *CPU) {
@@ -32,8 +33,7 @@ func (er *ControlUnit) InstOpIRQ2(cpu *CPU) {
 	cpu.next = er.InstOpIRQ3
 }
 
-// InstOpIRQ3 handles the intermediate step of the IRQ handler by pushing the low byte of the return address onto the stack.
-// Updates the stack pointer and sets the next operation to `InstOpIRQ4`.
+// InstOpIRQ3 is T4: pushes PCL, S-1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ3(cpu *CPU) {
@@ -43,7 +43,7 @@ func (er *ControlUnit) InstOpIRQ3(cpu *CPU) {
 	cpu.next = er.InstOpIRQ4
 }
 
-// InstOpIRQ4 handles the IRQ interrupt by pushing the status register onto the stack and updating the CPU state.
+// InstOpIRQ4 is T5: pushes P with B clear, S-1, and sets I.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ4(cpu *CPU) {
@@ -55,8 +55,7 @@ func (er *ControlUnit) InstOpIRQ4(cpu *CPU) {
 	cpu.next = er.InstOpIRQ5
 }
 
-// InstOpIRQ5 handles the IRQ interrupt vector by fetching the address from memory at 0xfffe, updating the program counter,
-// and setting the next instruction to InstOpIRQ6.
+// InstOpIRQ5 is T6: reads the vector low byte at $FFFE into PCL.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ5(cpu *CPU) {
@@ -69,7 +68,8 @@ func (er *ControlUnit) InstOpIRQ5(cpu *CPU) {
 	cpu.next = er.InstOpIRQ6
 }
 
-// InstOpIRQ6 handles the IRQ interrupt by reading the vector at address 0xFFFF, updating the program counter, and setting the next instruction.
+// InstOpIRQ6 is T7: reads the vector high byte at $FFFF into PCH; next is the
+// opcode fetch of the handler.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpIRQ6(cpu *CPU) {

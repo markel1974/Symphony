@@ -191,3 +191,36 @@ func TestCPU_computeBranch(t *testing.T) {
 	assert.Equal(t, uint16(0x0210), cpu.ar)
 	assert.True(t, samePtr(next, cpu.instOpBRAfp))
 }
+
+// TestCPU_JAMLocksUntilReset: a JAM opcode locks the CPU on $FFFF reads,
+// ignores IRQ/NMI, and only RESET unlocks it.
+func TestCPU_JAMLocksUntilReset(t *testing.T) {
+	banks := &mockBanks{data: map[uint16]uint8{
+		0xfffc: 0x00, 0xfffd: 0x20, // reset vector $2000
+		0x1000: 0x02, // JAM
+	}}
+	cpu := newTestCPU(t, banks)
+	cpu.Reset()
+	cpu.pc = 0x1000
+	a, x, y, sp := cpu.a, cpu.x, cpu.y, cpu.sp
+	for i := 0; i < 50; i++ {
+		cpu.Emulate()
+	}
+	assert.True(t, cpu.Jammed())
+	assert.Equal(t, uint16(0x1001), cpu.pc)
+	assert.Equal(t, []uint8{a, x, y, sp}, []uint8{cpu.a, cpu.x, cpu.y, cpu.sp})
+
+	cpu.TriggerIRQ(1)
+	cpu.TriggerNMI()
+	for i := 0; i < 20; i++ {
+		cpu.Emulate()
+	}
+	assert.True(t, cpu.Jammed(), "IRQ/NMI must not unlock a JAM")
+	assert.Equal(t, uint16(0x1001), cpu.pc)
+
+	cpu.TriggerReset()
+	cpu.Emulate()
+	assert.False(t, cpu.Jammed())
+	assert.Equal(t, uint16(0x2000), cpu.pc)
+	assert.True(t, samePtr(cpu.next, cpu.instOpINI))
+}

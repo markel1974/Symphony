@@ -1,0 +1,35 @@
+
+// TODO — differences from the C64 hardware (PLA 906114-01, U15, 6510 port), in order:
+//
+//  1. Ultimax writes: in the ROML/ROMH areas writes go to the C64 RAM; in
+//     Ultimax mode the RAM is not selected there and the write goes to the
+//     cartridge (ROML/ROMH are asserted on writes too: cartridges with RAM).
+//  2. VIC side of the PLA: the Char ROM selection for the VIC ($1000-$1FFF and
+//     $9000-$9FFF of the VIC address space, VA12/VA13) lives in the VIC chip
+//     (mos6569_vic_rev1/memory_unit.go) and ignores GAME/EXROM. In Ultimax mode
+//     the VIC must see the cartridge ROMH at $3000-$3FFF of every bank instead
+//     of the Char ROM. Move this selection here: the VIC only asks for an address.
+//  3. The 6510 I/O port ($00/$01, Ports) is inside the CPU on the real machine:
+//     move it to mos6510 (pins P0-P5 to the PLA LORAM/HIRAM/CHAREN and to the
+//     datasette). Missing: the fall-off of bits 6-7 when switched to input
+//     (dataFalloffBit6/7 are never used; VICE "cpuport" tests) and the write to
+//     RAM that also happens on $00/$01 (commented out in WriteRam0x0000).
+//  4. U15 I/O decoder: extract it as a documented socket (u15_socket.go). Check
+//     the chip against the schematic: the comment below says 74LS138, the C64
+//     board uses (as far as recalled) a 74LS139 (two 2-to-4 decoders). The pin
+//     names of the chip selects (cs12, cs4, cs14, cs15, cs10) match neither: on
+//     a 74LS139 pins 14/15 are inputs (2A, /2G), on a 74LS138 pin 4 is an enable
+//     input. Align the names with the schematic, they are the link to it.
+//  5. I/O 1 / I/O 2 ($DE00/$DF00): they do not follow the chip-select pattern
+//     of Bind (see "MUST BE cs9 - cs11"): they go through cartMan.IORead/IOWrite.
+//     Make them two IC64PlaChipSelect lines wired by the socket to the expansion
+//     port; the "no answer from the cartridge -> open bus" logic belongs to the
+//     cartridge socket.
+//  6. applyMemoryConfig calls log.Fatal on an unknown entry: a component must
+//     never terminate the process (it runs inside the microkernel); return an
+//     error / ignore the entry instead.
+//  7. Emulator-only features in the same component (emulator ID, write
+//     triggers): keep them, but outside the hardware path where possible.
+//
+// Not a TODO of this revision: a C64 with two SIDs is a different board
+// (c64_board_rev2 with its own decoding, e.g. A5 for $D420), not a change to rev1.

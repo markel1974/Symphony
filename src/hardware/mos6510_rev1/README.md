@@ -1,6 +1,6 @@
 # Package mos6510
 
-This package (`src/components/mos6510`) provides an emulation of the **MOS 6510** microprocessor, a variant of the 6502 used in the Commodore 64. The emulator is designed for high fidelity, aiming for cycle-accurate emulation.
+This package (`src/hardware/mos6510_rev1`) provides an emulation of the **MOS 6510** microprocessor, a variant of the 6502 used in the Commodore 64. The emulator is designed for high fidelity, aiming for cycle-accurate emulation.
 
 **Note:** This emulator is part of a larger project and is not intended for standalone use. It relies on other interfaces from the project (such as `IMos6510Banks` and `IQuartz`) for its operation.
 
@@ -51,12 +51,23 @@ The flow is as follows:
 
 All instructions are implemented, both **documented** and **undocumented** (illegal), including: NOP, LAX, SAX, SLO, RLA, SRE, RRA, DCP, ISB, ANC, ASR, ARR, ANE, LXA, SBX, LAS, SHS, SHY, SHX, SHA, and JAM.
 
+JAM locks the CPU as on the NMOS 6502 (reads of $FFFF forever, IRQ/NMI ignored) until RESET; `Jammed()` and the
+read-only `jammed` property (SSH) report the state.
+
 The organization of `inst_*.go` files by category (arithmetic, logic, branch, etc.) keeps the code organized and maintainable.
 
 ---
 
 ## Limitations and Future Development
-* **Lack of Unit Tests:** The package needs a comprehensive test suite to ensure the correctness of every instruction and addressing mode.
+* **Instruction tests:** `sst_test.go` runs the SingleStepTests 6502 suite (fixtures in `testdata/sst/6502/v1`,
+  downloaded by `.devcontainer/post_create.sh`): 256 opcodes × 10 000 cases, checking registers, RAM, cycle count
+  and the bus access of every cycle (dummy reads/writes included). `TestSST6502RDY` repeats every case with RDY
+  pulled low in the middle of the instruction: it guards the "read failed: return without side effects" rule of
+  the micro-ops. All pass.
+* **Interrupt latency around I changes:** `interrupts_test.go` checks that CLI/PLP clearing I delay a pending IRQ
+  by one instruction, and that SEI (and CLI with I already clear) do not.
+* **Not covered by the tests:** the rest of the interrupt timing (branch delay, NMI hijacking BRK/IRQ, exact
+  assertion-to-recognition latency) and the 7-cycle RESET sequence.
 * **Incomplete Documentation:** The code documentation can be further improved.
 
 ---

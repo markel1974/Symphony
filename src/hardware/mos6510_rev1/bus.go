@@ -5,6 +5,9 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
+// Bus connects the CPU to the memory banks and models the RDY and AEC inputs by
+// switching Read/Write: normal, RDY low (a read halts the CPU, writes go through) and
+// AEC low (bus disconnected). Read returns ok=false when the access did not happen.
 type Bus struct {
 	*component.BaseComponent
 	reflect     *BusReflect
@@ -16,6 +19,7 @@ type Bus struct {
 	Write       func(uint16, uint8)        // Write is a function that writes a byte to a specified 16-bit memory address in the CPU's memory bank.
 }
 
+// NewBus creates the bus and registers its reflection.
 func NewBus(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *Bus {
 	p := &Bus{
 		status:        0,
@@ -25,11 +29,12 @@ func NewBus(parent references.IComponent, factory references.IComponentFactory, 
 	return p
 }
 
-// Setup initializes the Interrupts instance with the provided quartz reference and other dependencies. Returns an error on failure.
+// Setup has nothing to prepare.
 func (i *Bus) Setup() error {
 	return nil
 }
 
+// Bind connects the bus to the memory banks and to the CPU halt callback, in normal mode.
 func (i *Bus) Bind(setModeHalt func(), banks references.IMos6510Banks) error {
 	i.setModeHalt = setModeHalt
 	i.realRead = banks.Read
@@ -38,52 +43,56 @@ func (i *Bus) Bind(setModeHalt func(), banks references.IMos6510Banks) error {
 	return nil
 }
 
-// Connect establishes necessary bindings or configurations between the PIC and other components, returning an error if it fails.
+// Connect has nothing to connect: the bus is wired in Bind.
 func (i *Bus) Connect() error {
 	return nil
 }
 
-// Internal indicates if the `Interrupts` is set as an internal device. Always returns false in this implementation.
+// Internal reports true: the bus is an internal part of the CPU.
 func (i *Bus) Internal() bool {
 	return true
 }
 
-// Emulate processes the internal state of the Interrupts instance during an emulation cycle.
+// Emulate does nothing: the bus has no clocked state.
 func (i *Bus) Emulate() {
 }
 
-// EmulationRequired determines if emulation is required for the current state of the Interrupts component. Always returns false.
+// EmulationRequired reports false: the bus is not clocked.
 func (i *Bus) EmulationRequired() bool {
 	return false
 }
 
-// Reset reinitializes the Interrupts by clearing all internal state and resetting signals to their default values.
+// Reset returns to normal mode.
 func (i *Bus) Reset() {
 	i.SetNormalMode()
 }
 
+// ReadDirect reads the banks bypassing RDY/AEC (used for the RESET vector).
 func (i *Bus) ReadDirect(addr uint16) uint8 {
 	return i.realRead(addr)
 }
 
+// SetAECLowMode disconnects the bus (AEC low): reads fail, writes are dropped.
 func (i *Bus) SetAECLowMode() {
 	// disconnecting the bus...
 	i.Read = i.readAECLow
 	i.Write = i.writeAECLow
 }
 
+// SetRDYLowMode models RDY low: a read halts the CPU, writes go through.
 func (i *Bus) SetRDYLowMode() {
 	i.Read = i.readBALow
 	i.Write = i.realWrite
 }
 
+// SetNormalMode connects reads and writes directly to the banks.
 func (i *Bus) SetNormalMode() {
 	//normal mode
 	i.Read = i.readNormal
 	i.Write = i.realWrite
 }
 
-// readNormal performs a normal read operation from the specified address and always returns a successful status.
+// readNormal reads the banks.
 //
 //go:nosplit
 func (i *Bus) readNormal(addr uint16) (uint8, bool) {
@@ -91,7 +100,8 @@ func (i *Bus) readNormal(addr uint16) (uint8, bool) {
 	return data, true
 }
 
-// readBALow halts the CPU by transitioning to halt mode and always returns 0 and false.
+// readBALow is the read with RDY low (BA low from the VIC-II on the C64): no access,
+// the CPU halts.
 //
 //go:nosplit
 func (i *Bus) readBALow(_ uint16) (uint8, bool) {
@@ -99,14 +109,14 @@ func (i *Bus) readBALow(_ uint16) (uint8, bool) {
 	return 0, false
 }
 
-// readAec performs a read operation while the CPU bus is disconnected, always returning a default value of 0.
+// readAECLow is the read with the bus disconnected: no access.
 //
 //go:nosplit
 func (i *Bus) readAECLow(_ uint16) (uint8, bool) {
 	return 0, false
 }
 
-// writeAec is a placeholder method called when an illegal write operation is attempted on a disconnected bus.
+// writeAECLow is the write with the bus disconnected: dropped.
 //
 //go:nosplit
 func (i *Bus) writeAECLow(_ uint16, _ uint8) {

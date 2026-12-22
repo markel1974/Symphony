@@ -89,13 +89,13 @@ func (wt *WriteTriggers) Len() int {
 }
 
 // Add registers a WriteFn for the specified address and returns a unique Id for the added trigger.
+// The counter is incremented once per trigger, as Remove decrements it once.
 func (wt *WriteTriggers) Add(addr uint16, fn WriteFn) int {
 	t := wt.triggers[addr]
 	if t == nil {
 		t = NewTrigger(addr)
 		wt.triggers[addr] = t
 	}
-	wt.counter++
 	out, ok := t.Add(fn)
 	if ok {
 		wt.counter++

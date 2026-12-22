@@ -1,8 +1,14 @@
 package mos6510_rev1
 
 // Arithmetic
+//
+// InstOp* read operations are the last cycle of a memory-operand instruction: they read the operand
+// at the effective address ar computed by the addressing mode. InstOi* are the immediate forms (T2,
+// operand read at PC, PC+1). InstOa* (accumulator) and INX/DEX/INY/DEY (implied) take 2 cycles:
+// T2 is a dummy read at PC, PC not incremented. RMW InstOp* (INC, DEC, ASL, LSR, ROL, ROR) are the final write cycle: the original
+// value was read into rmw and dummy-written back by the InstMp* addressing mode.
 
-// InstOpADC performs the ADC (add with Carry) operation by reading data from memory and calling the ADC handler.
+// InstOpADC is the ADC final cycle: reads the operand at ar and adds it to A with carry (doADC, binary or decimal).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpADC(cpu *CPU) {
@@ -14,8 +20,7 @@ func (er *ControlUnit) InstOpADC(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiADC executes the ADC instruction at the current program counter, updating the accumulator and advancing the PC.
-// Invokes the next instruction handler after performing the operation.
+// InstOiADC is ADC #imm ($69) T2: reads the operand at PC, PC+1, then doADC.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiADC(cpu *CPU) {
@@ -28,7 +33,7 @@ func (er *ControlUnit) InstOiADC(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpSBC executes the SBC (Subtract with Carry) operation using data from the address register and updates the next instruction.
+// InstOpSBC is the SBC final cycle: reads the operand at ar and subtracts it from A with borrow (doSBC, binary or decimal).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSBC(cpu *CPU) {
@@ -40,8 +45,7 @@ func (er *ControlUnit) InstOpSBC(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiSBC handles the SBC (Subtract with Carry) instruction. It reads data at the program counter, increments the PC,
-// performs the SBC operation using the read data, and sets the next instruction to InstOpINI.
+// InstOiSBC is SBC #imm T2 (official $E9 and undocumented $EB): reads the operand at PC, PC+1, then doSBC.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiSBC(cpu *CPU) {
@@ -56,7 +60,7 @@ func (er *ControlUnit) InstOiSBC(cpu *CPU) {
 
 // Increment, decrement
 
-// InstOpINX increments the X register, updates the negative and zero flags, and sets the next instruction to InstOpINI.
+// InstOpINX is INX ($E8) T2: dummy read at PC; X+1, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpINX(cpu *CPU) {
@@ -69,7 +73,7 @@ func (er *ControlUnit) InstOpINX(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpDEX decrements the X register, setting the negative and zero flags, and sets the next instruction to InstOpINI.
+// InstOpDEX is DEX ($CA) T2: dummy read at PC; X-1, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpDEX(cpu *CPU) {
@@ -82,7 +86,7 @@ func (er *ControlUnit) InstOpDEX(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpINY increments the Y register, updates the negative and zero flags, and sets the next instruction to InstOpINI.
+// InstOpINY is INY ($C8) T2: dummy read at PC; Y+1, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpINY(cpu *CPU) {
@@ -95,7 +99,7 @@ func (er *ControlUnit) InstOpINY(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpDEY decrements the Y register, updating the negative and zero flags based on the resulting value.
+// InstOpDEY is DEY ($88) T2: dummy read at PC; Y-1, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpDEY(cpu *CPU) {
@@ -108,7 +112,7 @@ func (er *ControlUnit) InstOpDEY(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpINC increments a value, updates the N and Z flags, writes the result to memory, and sets the next operation.
+// InstOpINC is the INC final RMW cycle: writes rmw+1 to ar, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpINC(cpu *CPU) {
@@ -119,7 +123,7 @@ func (er *ControlUnit) InstOpINC(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpDEC performs a decrement operation on the value in the RMW register, updating CPU flags and writing the result.
+// InstOpDEC is the DEC final RMW cycle: writes rmw-1 to ar, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpDEC(cpu *CPU) {
@@ -130,8 +134,7 @@ func (er *ControlUnit) InstOpDEC(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpAND performs a bitwise AND operation between the accumulator and memory at the address in the address register.
-// Updates the negative and zero flags based on the result. Sets the next instruction handler.
+// InstOpAND is the AND final cycle: reads the operand at ar, A &= operand, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpAND(cpu *CPU) {
@@ -145,7 +148,7 @@ func (er *ControlUnit) InstOpAND(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiAND performs the AND operation between the accumulator and fetched data. Updates N and Z flags accordingly.
+// InstOiAND is AND #imm ($29) T2: reads the operand at PC, PC+1, A &= operand, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiAND(cpu *CPU) {
@@ -160,7 +163,7 @@ func (er *ControlUnit) InstOiAND(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpORA performs the ORA (logical OR with accumulator) operation, updates the negative/zero flags, and sets the next instruction.
+// InstOpORA is the ORA final cycle: reads the operand at ar, A |= operand, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpORA(cpu *CPU) {
@@ -174,8 +177,8 @@ func (er *ControlUnit) InstOpORA(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiOPA is an instruction that performs a bitwise OR operation between the accumulator and a fetched operand.
-// Updates negative and zero flags based on the result. Sets the next instruction to InstOpINI.
+// InstOiOPA is ORA #imm ($09) T2 ("OPA" is a misspelling of ORA): reads the operand at PC,
+// PC+1, A |= operand, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiOPA(cpu *CPU) {
@@ -190,7 +193,7 @@ func (er *ControlUnit) InstOiOPA(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpEOR performs the EOR (Exclusive OR) operation on the accumulator with a value from memory and updates CPU flags.
+// InstOpEOR is the EOR final cycle: reads the operand at ar, A ^= operand, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpEOR(cpu *CPU) {
@@ -204,7 +207,7 @@ func (er *ControlUnit) InstOpEOR(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiEOR executes the Exclusive OR (EOR) operation on the accumulator with a fetched memory value and updates flags.
+// InstOiEOR is EOR #imm ($49) T2: reads the operand at PC, PC+1, A ^= operand, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiEOR(cpu *CPU) {
@@ -219,7 +222,8 @@ func (er *ControlUnit) InstOiEOR(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpCMP performs a comparison between the accumulator and a memory value, updating CPU flags based on the result.
+// InstOpCMP is the CMP final cycle: reads the operand at ar and computes A - operand (ar is reused as
+// scratch); sets N and Z from the low byte, C = 1 if A >= operand (no borrow).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpCMP(cpu *CPU) {
@@ -241,7 +245,7 @@ func (er *ControlUnit) InstOpCMP(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiCMP performs a comparison between the CPU's accumulator and the operand, updating CPU flags accordingly.
+// InstOiCMP is CMP #imm ($C9) T2: reads the operand at PC, PC+1, then compares like InstOpCMP.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiCMP(cpu *CPU) {
@@ -261,7 +265,8 @@ func (er *ControlUnit) InstOiCMP(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpCPX executes the CPX (Compare with X Register) instruction, updating the CPU's flags based on the result.
+// InstOpCPX is the CPX final cycle (zp/abs): reads the operand at ar and compares X with it
+// (N, Z from X - operand, C = X >= operand; ar is reused as scratch).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpCPX(cpu *CPU) {
@@ -280,9 +285,7 @@ func (er *ControlUnit) InstOpCPX(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiCPX executes the OiCPX instruction by reading a value from memory and performing a subtraction with register X.
-// It updates the CPU's flags (negative, zero, carry) and the address register (AR) as per the operation's result.
-// Finally, it sets the next instruction handler to InstOpINI.
+// InstOiCPX is CPX #imm ($E0) T2: reads the operand at PC, PC+1, then compares like InstOpCPX.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiCPX(cpu *CPU) {
@@ -302,7 +305,8 @@ func (er *ControlUnit) InstOiCPX(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpCPY handles the CPY (Compare Y Register) instruction, updating flags based on comparison with memory data.
+// InstOpCPY is the CPY final cycle (zp/abs): reads the operand at ar and compares Y with it
+// (N, Z from Y - operand, C = Y >= operand; ar is reused as scratch).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpCPY(cpu *CPU) {
@@ -321,9 +325,7 @@ func (er *ControlUnit) InstOpCPY(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiCPY handles the CPY (Compare Y Register with Memory) instruction in immediate addressing mode.
-// It updates the negative, zero, and carry flags based on the comparison result.
-// The next instruction to execute is set to InstOpINI.
+// InstOiCPY is CPY #imm ($C0) T2: reads the operand at PC, PC+1, then compares like InstOpCPY.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiCPY(cpu *CPU) {
@@ -345,7 +347,8 @@ func (er *ControlUnit) InstOiCPY(cpu *CPU) {
 
 // Bit-test
 
-// InstOpBIT performs the BIT instruction, updating the CPU flags based on a bitwise AND between the accumulator and memory data.
+// InstOpBIT is the BIT final cycle (zp/abs): reads the operand at ar; Z from A & operand, N and V are
+// copied from operand bits 7 and 6. A is unchanged.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBIT(cpu *CPU) {
@@ -359,10 +362,7 @@ func (er *ControlUnit) InstOpBIT(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpASL performs the ASL (Arithmetic Shift Left) operation on the CPU's RMW buffer and updates relevant CPU flags.
-// It shifts the RMW buffer left by one bit, sets the carry flag to the original top bit, and updates zero/negative flags.
-// The result is written back to memory at the address pointed to by the address register (ar).
-// Finally, sets the next CPU instruction to InstOpINI for subsequent execution.
+// InstOpASL is the ASL final RMW cycle: writes rmw<<1 to ar; C = old bit 7, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpASL(cpu *CPU) {
@@ -374,7 +374,7 @@ func (er *ControlUnit) InstOpASL(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOaASL executes the ASL (Arithmetic Shift Left) operation on the accumulator, updating flags and the next instruction.
+// InstOaASL is ASL A ($0A) T2: dummy read at PC; A <<= 1, C = old bit 7, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOaASL(cpu *CPU) {
@@ -388,7 +388,7 @@ func (er *ControlUnit) InstOaASL(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpLSR performs the Logical Shift Right (LSR) operation on the CPU's RMW register, updating flags and writing the result.
+// InstOpLSR is the LSR final RMW cycle: writes rmw>>1 to ar; C = old bit 0, N = 0, sets Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpLSR(cpu *CPU) {
@@ -400,7 +400,7 @@ func (er *ControlUnit) InstOpLSR(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOaLSR performs a logical shift right (LSR) on the A register, updating the carry, zero, and negative flags accordingly.
+// InstOaLSR is LSR A ($4A) T2: dummy read at PC; A >>= 1, C = old bit 0, N = 0, sets Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOaLSR(cpu *CPU) {
@@ -414,7 +414,7 @@ func (er *ControlUnit) InstOaLSR(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpROL performs the ROL (Rotate Left) operation on the `rmw` register, updating CPU flags and memory state.
+// InstOpROL is the ROL final RMW cycle: writes (rmw<<1)|C to ar; C = old bit 7, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpROL(cpu *CPU) {
@@ -431,7 +431,7 @@ func (er *ControlUnit) InstOpROL(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOaROL performs a rotate left operation on the accumulator and updates the CPU flags accordingly.
+// InstOaROL is ROL A ($2A) T2: dummy read at PC; A = (A<<1)|C, C = old bit 7, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOaROL(cpu *CPU) {
@@ -450,7 +450,7 @@ func (er *ControlUnit) InstOaROL(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpROR performs a Rotate Right operation on the CPU's RMW register, updates flags, and writes the result to memory.
+// InstOpROR is the ROR final RMW cycle: writes (rmw>>1)|(C<<7) to ar; C = old bit 0, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpROR(cpu *CPU) {
@@ -467,8 +467,7 @@ func (er *ControlUnit) InstOpROR(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOaROR performs the ROR (Rotate Right) operation on the accumulator,
-// updating the negative, zero, and carry flags and setting the next instruction.
+// InstOaROR is ROR A ($6A) T2: dummy read at PC; A = (A>>1)|(C<<7), C = old bit 0, sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOaROR(cpu *CPU) {

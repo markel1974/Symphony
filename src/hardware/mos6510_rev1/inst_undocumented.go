@@ -1,16 +1,15 @@
 package mos6510_rev1
 
 import (
-	"fmt"
 	"log"
-	"os"
 )
 
 // Undocumented functions
 
 // NOP
 
-// InstOiNOP increments the program counter and sets the next instruction to InstOpINI if the current read is successful.
+// InstOiNOP is NOP #imm (SKB): $80 $82 $89 $C2 $E2. T2: reads the immediate
+// operand at PC (discarded), PC++; no register or flag changes.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiNOP(cpu *CPU) {
@@ -21,7 +20,9 @@ func (er *ControlUnit) InstOiNOP(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOaNOP is a no-operation instruction handler that validates memory accessibility and sets the next instruction to InstOpINI.
+// InstOaNOP is the last cycle of the NOPs with a memory operand (zp $04 $44 $64,
+// zp,X $14 $34 $54 $74 $D4 $F4, abs $0C, abs,X $1C $3C $5C $7C $DC $FC): reads
+// the effective address ar and discards the value; no register or flag changes.
 //
 //go:nosplit
 func (er *ControlUnit) InstOaNOP(cpu *CPU) {
@@ -33,7 +34,8 @@ func (er *ControlUnit) InstOaNOP(cpu *CPU) {
 
 // Load A/X
 
-// InstOpLAX handles the LAX instruction, which loads data into both the A and X registers and updates the N and Z flags.
+// InstOpLAX is LAX: $A3 $A7 $AF $B3 $B7 $BF. Reads the operand at ar and loads
+// it into both A and X; sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpLAX(cpu *CPU) {
@@ -50,8 +52,7 @@ func (er *ControlUnit) InstOpLAX(cpu *CPU) {
 
 // Store A/X
 
-// InstOpSAX executes the SAX (Store AND X) operation, storing the logical AND of registers A and X into memory.
-// It writes the result to the address register (ar) and sets the next instruction to InstOpINI.
+// InstOpSAX is SAX (AXS): $83 $87 $8F $97. Writes A & X to ar; no flags change.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSAX(cpu *CPU) {
@@ -61,7 +62,8 @@ func (er *ControlUnit) InstOpSAX(cpu *CPU) {
 
 // ASL/ORA
 
-// InstOpSLO executes the SLO instruction, which shifts left the RMW value, updates flags, and performs OR with A register.
+// InstOpSLO is the final write of SLO (ASO): $03 $07 $0F $13 $17 $1B $1F.
+// rmw <<= 1 (C = old bit 7), writes rmw to ar, then A |= rmw; sets N and Z from A.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSLO(cpu *CPU) {
@@ -76,7 +78,8 @@ func (er *ControlUnit) InstOpSLO(cpu *CPU) {
 
 // ROL/AND
 
-// InstOpRLA performs a ROL (Rotate Left) operation on memory with accumulator AND logic and updates CPU flags.
+// InstOpRLA is the final write of RLA: $23 $27 $2F $33 $37 $3B $3F. Rotates rmw
+// left through C (C = old bit 7), writes rmw to ar, then A &= rmw; sets N and Z from A.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRLA(cpu *CPU) {
@@ -96,7 +99,8 @@ func (er *ControlUnit) InstOpRLA(cpu *CPU) {
 
 // LSR/EOR
 
-// InstOpSRE performs the SRE instruction: shifts memory right, XORs with accumulator, and updates flags and memory.
+// InstOpSRE is the final write of SRE (LSE): $43 $47 $4F $53 $57 $5B $5F.
+// rmw >>= 1 (C = old bit 0), writes rmw to ar, then A ^= rmw; sets N and Z from A.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSRE(cpu *CPU) {
@@ -111,7 +115,8 @@ func (er *ControlUnit) InstOpSRE(cpu *CPU) {
 
 // ROR/ADC
 
-// InstOpRRA executes the RRA (Rotate Right and add) operation, updating carry, performing ADC, and setting the next instruction.
+// InstOpRRA is the final write of RRA: $63 $67 $6F $73 $77 $7B $7F. Rotates rmw
+// right through C (C = old bit 0), writes rmw to ar, then ADC rmw (doADC, honours D).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRRA(cpu *CPU) {
@@ -129,7 +134,9 @@ func (er *ControlUnit) InstOpRRA(cpu *CPU) {
 
 // DEC/CMP
 
-// InstOpDCP performs a decrement and compare operation, modifying flags and memory based on the CPU state.
+// InstOpDCP is the final write of DCP (DCM): $C3 $C7 $CF $D3 $D7 $DB $DF.
+// rmw--, writes rmw to ar, then CMP: N,Z from A - rmw, C = (A >= rmw).
+// ar is reused to hold the 16-bit subtraction result.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpDCP(cpu *CPU) {
@@ -147,7 +154,8 @@ func (er *ControlUnit) InstOpDCP(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpISB executes the ISB instruction, writing data, updating the RMW buffer, performing SBC, and setting the next op.
+// InstOpISB is the final write of ISC (ISB/INS): $E3 $E7 $EF $F3 $F7 $FB $FF.
+// rmw++, writes rmw to ar, then SBC rmw (doSBC, honours D).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpISB(cpu *CPU) {
@@ -157,7 +165,8 @@ func (er *ControlUnit) InstOpISB(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiANC performs a logical AND operation between the accumulator and a fetched value, updating CPU flags accordingly.
+// InstOiANC is ANC (AAC) #imm: $0B $2B. T2: reads the operand at PC, PC++;
+// A &= imm, sets N and Z, and C = bit 7 of the result.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiANC(cpu *CPU) {
@@ -173,7 +182,8 @@ func (er *ControlUnit) InstOiANC(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiASR performs an AND operation with a fetched byte and shifts the accumulator right by one bit, updating CPU flags.
+// InstOiASR is ALR (ASR) #imm: $4B. T2: reads the operand at PC, PC++;
+// A &= imm, then LSR A (C = bit 0 of the AND result); sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiASR(cpu *CPU) {
@@ -190,8 +200,9 @@ func (er *ControlUnit) InstOiASR(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiARR performs a bitwise AND operation between the accumulator and a memory value, followed by a right shift.
-// Updates accumulator and various flags (N, Z, C, V) based on the CPU state and operation result.
+// InstOiARR is ARR #imm: $6B. T2: reads the operand at PC, PC++; A = (A & imm)
+// rotated right through C. Binary: N,Z from A, C = bit 6, V = bit 6 ^ bit 5.
+// Decimal (D=1): N = old C, Z from the rotated value, V = bit 6 changed, then BCD fixups.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiARR(cpu *CPU) {
@@ -222,16 +233,20 @@ func (er *ControlUnit) InstOiARR(cpu *CPU) {
 		if ((data & 0xf) + (data & 0x1)) > 5 {
 			cpu.a = (cpu.a & 0xf0) | ((cpu.a + 6) & 0xf)
 		}
-		k := uint16((data)+(uint8(data)&0x10)) & 0x1f0
-		cpu.cFlag = uint8(k)
-		if k > 0x50 {
+		// High nibble fixup: carry and +$60 when (AND & $F0) + (AND & $10) > $50
+		// (computed in 16 bits: the sum can exceed $FF).
+		if uint16(data&0xf0)+uint16(data&0x10) > 0x50 {
+			cpu.cFlag = 1
 			cpu.a += 0x60
+		} else {
+			cpu.cFlag = 0
 		}
 	}
 	cpu.next = er.InstOpINI
 }
 
-// InstOiANE performs a bitwise operation on the accumulator with a constant and memory data, updates flags, and sets the next instruction.
+// InstOiANE is ANE (XAA) #imm: $8B. T2: reads the operand at PC, PC++;
+// A = (A | $EE) & X & imm (magic constant $EE); sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiANE(cpu *CPU) {
@@ -246,9 +261,8 @@ func (er *ControlUnit) InstOiANE(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiLXA performs a bitwise OR operation between the accumulator and 0xee, then ANDs the result with a fetched byte.
-// Updates the X and A registers, and sets the negative and zero flags based on the new accumulator value.
-// Advances the program counter and assigns the next instruction handler.
+// InstOiLXA is LXA (OAL/ATX) #imm: $AB. T2: reads the operand at PC, PC++;
+// A = X = (A | $EE) & imm (magic constant $EE); sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiLXA(cpu *CPU) {
@@ -264,7 +278,8 @@ func (er *ControlUnit) InstOiLXA(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiSBX executes the OiSBX instruction, performing a logical AND of A and X, subtraction with memory, and updates flags.
+// InstOiSBX is SBX (AXS) #imm: $CB. T2: reads the operand at PC, PC++;
+// X = (A & X) - imm (no borrow-in, D ignored); N,Z from X, C = (A & X >= imm).
 //
 //go:nosplit
 func (er *ControlUnit) InstOiSBX(cpu *CPU) {
@@ -286,7 +301,8 @@ func (er *ControlUnit) InstOiSBX(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpLAS performs a logical AND operation between the stack pointer and memory, updating the X and A registers and flags.
+// InstOpLAS is LAS (LAR): $BB. Reads the operand at ar; SP = A = X = mem & SP;
+// sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpLAS(cpu *CPU) {
@@ -302,52 +318,145 @@ func (er *ControlUnit) InstOpLAS(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpSHS performs the SHS (Store Stack Pointer and Memory) operation, combining the A and X registers to set SP and memory.
+// unstableStoreAddr returns the write address of the unstable stores SHA, SHX,
+// SHY and SHS (TAS). The value is stored as reg & (H+1), H being the high byte
+// of the base address (cpu.ar2); when indexing crosses a page, the high byte
+// of the effective address is replaced by the stored value, as on the NMOS
+// 6502 (SingleStepTests 6502, VICE).
+//
+//go:nosplit
+func unstableStoreAddr(cpu *CPU, d uint8) uint16 {
+	if cpu.ar>>8 != cpu.ar2&0xff {
+		return (cpu.ar & 0xff) | uint16(d)<<8
+	}
+	return cpu.ar
+}
+
+// InstOpSHS is SHS (TAS): $9B. SP = A & X, then writes SP & (H+1) to
+// unstableStoreAddr; no flags change.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSHS(cpu *CPU) {
 	cpu.sp = cpu.a & cpu.x
 	d := uint8((cpu.ar2 + 1) & uint16(cpu.sp))
-	cpu.bus.Write(cpu.ar, d)
+	cpu.bus.Write(unstableStoreAddr(cpu, d), d)
 	cpu.next = er.InstOpINI
 }
 
-// InstOpSHY computes a data value using the Y register and writes it to a memory address determined by CPU state.
-// It sets the next instruction to InstOpINI.
+// InstOpSHY is SHY (SAY): $9C. Writes Y & (H+1) to unstableStoreAddr; no flags change.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSHY(cpu *CPU) {
 	d := uint8(uint16(cpu.y) & (cpu.ar2 + 1))
-	cpu.bus.Write(cpu.ar, d)
+	cpu.bus.Write(unstableStoreAddr(cpu, d), d)
 	cpu.next = er.InstOpINI
 }
 
-// InstOpSHX performs the SHX instruction, calculating a value from the X register and AR2, then writing it to memory.
+// InstOpSHX is SHX (SXA): $9E. Writes X & (H+1) to unstableStoreAddr; no flags change.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSHX(cpu *CPU) {
 	d := uint8(uint16(cpu.x) & (cpu.ar2 + 1))
-	cpu.bus.Write(cpu.ar, d)
+	cpu.bus.Write(unstableStoreAddr(cpu, d), d)
 	cpu.next = er.InstOpINI
 }
 
-// InstOpSHA stores the logical AND of registers A, X, and (ar2 + 1) into memory at address specified by ar.
-// It then sets the next CPU instruction to `InstOpINI`.
+// InstOpSHA is SHA (AHX/AXA): $93 $9F. Writes A & X & (H+1) to unstableStoreAddr
+// (not always ar: its high byte is replaced on page cross); no flags change.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSHA(cpu *CPU) {
 	d := uint8(uint16(cpu.a) & uint16(cpu.x) & (cpu.ar2 + 1))
-	cpu.bus.Write(cpu.ar, d)
+	cpu.bus.Write(unstableStoreAddr(cpu, d), d)
 	cpu.next = er.InstOpINI
 }
 
-// InstOpJAM logs an illegal opcode error with CPU context, resets the CPU, and exits the application.
+// JAM (KIL/HLT: $02 $12 $22 $32 $42 $52 $62 $72 $92 $B2 $D2 $F2) locks the
+// NMOS 6502. Bus sequence (SingleStepTests 6502, Visual 6502):
+//
+//	T1  read PC (opcode), PC+1        InstOpINI
+//	T2  read PC (PC is not advanced)  InstOpJAM
+//	T3  read $FFFF                    InstOpJAM1
+//	T4  read $FFFE                    InstOpJAM2
+//	T5  read $FFFE                    InstOpJAM3
+//	T6+ read $FFFF, forever           InstOpJAM4
+//
+// Registers do not change. IRQ and NMI are ignored (they are only sampled at
+// the instruction boundary, which is never reached again); only RESET
+// unlocks the CPU, checked on every locked cycle.
+
+// InstOpJAM is the second cycle of a JAM opcode: the CPU locks up.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpJAM(cpu *CPU) {
-	err := fmt.Errorf("[%s] unknown opcode %02x at %04x", cpu.GetId(), cpu.op, cpu.pc-1)
-	log.Println(err.Error())
-	os.Exit(1)
-	//TODO EVENT
-	//cpu.Reset()
+	if _, ok := cpu.bus.Read(cpu.pc); !ok {
+		return
+	}
+	if !cpu.jammed {
+		cpu.jammed = true
+		log.Printf("[%s] JAM opcode %02x at %04x: CPU locked until RESET", cpu.GetId(), cpu.op, cpu.pc-1)
+	}
+	cpu.next = er.InstOpJAM1
+}
+
+// InstOpJAM1 reads $FFFF while locked.
+//
+//go:nosplit
+func (er *ControlUnit) InstOpJAM1(cpu *CPU) {
+	if er.jamReset(cpu) {
+		return
+	}
+	if _, ok := cpu.bus.Read(0xffff); !ok {
+		return
+	}
+	cpu.next = er.InstOpJAM2
+}
+
+// InstOpJAM2 reads $FFFE while locked.
+//
+//go:nosplit
+func (er *ControlUnit) InstOpJAM2(cpu *CPU) {
+	if er.jamReset(cpu) {
+		return
+	}
+	if _, ok := cpu.bus.Read(0xfffe); !ok {
+		return
+	}
+	cpu.next = er.InstOpJAM3
+}
+
+// InstOpJAM3 reads $FFFE again while locked.
+//
+//go:nosplit
+func (er *ControlUnit) InstOpJAM3(cpu *CPU) {
+	if er.jamReset(cpu) {
+		return
+	}
+	if _, ok := cpu.bus.Read(0xfffe); !ok {
+		return
+	}
+	cpu.next = er.InstOpJAM4
+}
+
+// InstOpJAM4 reads $FFFF on every cycle until RESET.
+//
+//go:nosplit
+func (er *ControlUnit) InstOpJAM4(cpu *CPU) {
+	if er.jamReset(cpu) {
+		return
+	}
+	_, _ = cpu.bus.Read(0xffff)
+}
+
+// jamReset handles a pending RESET while the CPU is locked, as Interrupts.Compute
+// does at the instruction boundary (edge-triggered: clear, then reset).
+//
+//go:nosplit
+func (er *ControlUnit) jamReset(cpu *CPU) bool {
+	if !cpu.interrupts.HasReset() {
+		return false
+	}
+	cpu.interrupts.ClearReset()
+	cpu.Reset()
+	return true
 }

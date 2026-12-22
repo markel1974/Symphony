@@ -2,7 +2,7 @@ package mos6510_rev1
 
 // Flag
 
-// InstOpSEC sets the Carry flag (cFlag) to 1 and moves execution to the next instruction handler (InstOpINI).
+// InstOpSEC is T2 of SEC ($38): dummy read at PC, sets C.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSEC(cpu *CPU) {
@@ -13,7 +13,7 @@ func (er *ControlUnit) InstOpSEC(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpCLC clears the carry flag in the CPU and sets the next instruction to InstOpINI. It halts if the current PC read fails.
+// InstOpCLC is T2 of CLC ($18): dummy read at PC, clears C.
 func (er *ControlUnit) InstOpCLC(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
@@ -22,7 +22,7 @@ func (er *ControlUnit) InstOpCLC(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpSED sets the decimal mode flag (dFlag) to 1 and assigns the next instruction handler to InstOpINI.
+// InstOpSED is T2 of SED ($F8): dummy read at PC, sets D.
 func (er *ControlUnit) InstOpSED(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
@@ -31,7 +31,7 @@ func (er *ControlUnit) InstOpSED(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpCLD clears the decimal mode flag (dFlag) and sets the next instruction handler to InstOpINI.
+// InstOpCLD is T2 of CLD ($D8): dummy read at PC, clears D.
 func (er *ControlUnit) InstOpCLD(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
@@ -40,7 +40,9 @@ func (er *ControlUnit) InstOpCLD(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpSEI sets the interrupt disable flag and updates CPU state to handle the next instruction cycle.
+// InstOpSEI is T2 of SEI ($78): dummy read at PC, sets I. If I was clear,
+// OpFlagIrqDisabled lets a pending IRQ still be taken after SEI (the 6502 samples I
+// before the change).
 func (er *ControlUnit) InstOpSEI(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
@@ -52,20 +54,22 @@ func (er *ControlUnit) InstOpSEI(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpCLI clears the interrupt disable flag and sets the next instruction to InstOpINI if the current opcode is valid.
+// InstOpCLI is T2 of CLI ($58): dummy read at PC, clears I. If I was set,
+// OpFlagIrqEnabled delays a pending IRQ by one instruction: the 6502 samples I before
+// the change, so the instruction after CLI runs before the IRQ (as for PLP; see
+// interrupts_test.go).
 func (er *ControlUnit) InstOpCLI(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
-	if cpu.iFlag == 0 {
+	if cpu.iFlag != 0 {
 		cpu.opFlags |= OpFlagIrqEnabled
 	}
 	cpu.iFlag = 0
 	cpu.next = er.InstOpINI
 }
 
-// InstOpCLV clears the overflow flag in the CPU and sets the next instruction handler to InstOpINI.
-// If the current PC address cannot be read, the operation is aborted.
+// InstOpCLV is T2 of CLV ($B8): dummy read at PC, clears V.
 func (er *ControlUnit) InstOpCLV(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
@@ -74,7 +78,8 @@ func (er *ControlUnit) InstOpCLV(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpNOP is a no-operation function for the CPU that progresses the state to the next instruction without modifying registers.
+// InstOpNOP is T2 of the implied NOPs ($EA and undocumented $1A $3A $5A $7A $DA $FA):
+// dummy read at PC.
 func (er *ControlUnit) InstOpNOP(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return

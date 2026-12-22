@@ -23,29 +23,30 @@ package mos6510_rev1
 //   - SST_NOBUS=1         do not check the per-cycle bus trace;
 //   - SST_VERBOSE=1       log the first failing case of every opcode in detail.
 //
-// The JAM opcodes are skipped: InstOpJAM terminates the process (os.Exit).
-// A summary is written to $TMPDIR/sst-6502-results.txt.
+// JAM opcodes never return to InstOpINI: they run for the number of cycles in
+// the fixture and must leave the CPU locked (Jammed).
+// TestSST6502RDY repeats every case with RDY pulled low in the middle of the
+// instruction. Summaries are written to $TMPDIR/sst-6502-results.txt and
+// $TMPDIR/sst-6502-rdy-results.txt.
 
 import (
 	"bufio"
 	"encoding/gob"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
-
-// sst6502JamOps halt the real CPU; the emulator exits the process on them.
-var sst6502JamOps = map[string]bool{
-	"02": true, "12": true, "22": true, "32": true, "42": true, "52": true,
-	"62": true, "72": true, "92": true, "b2": true, "d2": true, "f2": true,
-}
 
 type sst6502State struct {
 	PC  uint16      `json:"pc"`
@@ -188,8 +189,8 @@ type sst6502Result struct {
 	failCyc   int
 	failBus   int
 	cycles    int64
+	stalled   int    // cases in which RDY actually halted the CPU
 	first     string // first failing case, detailed
-	skipped   string
 }
 
 // sst6502Harness is one CPU wired to a logging bus.
@@ -213,8 +214,19 @@ func newSST6502Harness(t *testing.T) *sst6502Harness {
 
 const sst6502MaxCycles = 16
 
+// sst6502Stall pulls RDY low before cycle at, for length cycles (length 0: no stall).
+type sst6502Stall struct {
+	at, length int
+}
+
 // run executes one case and reports the failing categories (empty = pass).
-func (h *sst6502Harness) run(c *sst6502Case, checkBus bool) (gotCycles int, fails []string, detail string) {
+//
+// With a stall, RDY is held low for some cycles in the middle of the
+// instruction: the CPU halts on the first read cycle (writes go through, as on
+// the 6510) and the micro-op that failed its read is repeated when RDY returns
+// high. The final state and the sequence of the completed bus accesses must be
+// those of the fixture; only the cycle numbering and count change.
+func (h *sst6502Harness) run(c *sst6502Case, checkBus bool, st sst6502Stall) (gotCycles int, stalled bool, fails []string, detail string) {
 	cpu, bus := h.cpu, h.bus
 	cpu.Reset()
 	bus.load(c.Initial.RAM)
@@ -226,13 +238,32 @@ func (h *sst6502Harness) run(c *sst6502Case, checkBus bool) (gotCycles int, fail
 	cpu.savedNext = nil
 	cpu.opFlags = 0
 
-	for gotCycles < sst6502MaxCycles {
+	for gotCycles < sst6502MaxCycles+st.length {
+		if st.length > 0 {
+			if gotCycles == st.at {
+				cpu.SetRDYLow(true)
+			} else if gotCycles == st.at+st.length {
+				cpu.SetRDYLow(false)
+			}
+		}
+		halted := cpu.rdyLow
+		logged := len(bus.log)
 		cpu.Emulate()
 		gotCycles++
 		bus.cycle++
+		if halted && len(bus.log) == logged {
+			stalled = true // a cycle without a completed access
+		}
 		if reflect.ValueOf(cpu.next).Pointer() == h.iniPtr {
 			break
 		}
+		if cpu.jammed && len(bus.log) == len(c.Cycles) {
+			// JAM: locked, the fixture records a fixed number of accesses.
+			break
+		}
+	}
+	if cpu.rdyLow {
+		cpu.SetRDYLow(false)
 	}
 
 	var sb strings.Builder
@@ -253,7 +284,7 @@ func (h *sst6502Harness) run(c *sst6502Case, checkBus bool) (gotCycles int, fail
 		fails = append(fails, "state")
 	}
 
-	if gotCycles != len(c.Cycles) {
+	if !stalled && gotCycles != len(c.Cycles) {
 		fails = append(fails, "cycles")
 		fmt.Fprintf(&sb, "  cycles got %d want %d\n", gotCycles, len(c.Cycles))
 	}
@@ -262,7 +293,7 @@ func (h *sst6502Harness) run(c *sst6502Case, checkBus bool) (gotCycles int, fail
 		busOK := len(bus.log) == len(c.Cycles)
 		for i := 0; busOK && i < len(c.Cycles); i++ {
 			g := bus.log[i]
-			busOK = g.Cycle == i && g.sst6502Cycle == c.Cycles[i]
+			busOK = (stalled || g.Cycle == i) && g.sst6502Cycle == c.Cycles[i]
 		}
 		if !busOK {
 			fails = append(fails, "bus")
@@ -288,7 +319,7 @@ func (h *sst6502Harness) run(c *sst6502Case, checkBus bool) (gotCycles int, fail
 			}
 		}
 	}
-	return gotCycles, fails, sb.String()
+	return gotCycles, stalled, fails, sb.String()
 }
 
 func rw(w bool) string {
@@ -299,6 +330,28 @@ func rw(w bool) string {
 }
 
 func TestSST6502(t *testing.T) {
+	runSST6502Suite(t, "sst-6502-results.txt", nil)
+}
+
+// TestSST6502RDY repeats the suite with RDY pulled low once per case, at a
+// random cycle and for 1-4 cycles (VIC-II bad line / sprite DMA on the C64).
+// It guards the "read failed: return without side effects, retry later"
+// pattern of every micro-op: a micro-op that changes state before its read,
+// or performs more than one access, fails here. Deterministic (seeded per
+// opcode).
+func TestSST6502RDY(t *testing.T) {
+	runSST6502Suite(t, "sst-6502-rdy-results.txt", func(op string) func(c *sst6502Case) sst6502Stall {
+		seed, _ := strconv.ParseInt(op, 16, 64)
+		rng := rand.New(rand.NewSource(seed + 1))
+		return func(c *sst6502Case) sst6502Stall {
+			return sst6502Stall{at: rng.Intn(len(c.Cycles)), length: 1 + rng.Intn(4)}
+		}
+	})
+}
+
+// runSST6502Suite runs every fixture file as a parallel subtest. stalls, when
+// not nil, returns per opcode the RDY stall to apply to each case.
+func runSST6502Suite(t *testing.T, report string, stalls func(op string) func(c *sst6502Case) sst6502Stall) {
 	if testing.Short() {
 		t.Skip("SST suite skipped in -short mode")
 	}
@@ -316,6 +369,10 @@ func TestSST6502(t *testing.T) {
 	checkBus := os.Getenv("SST_NOBUS") == ""
 	verbose := os.Getenv("SST_VERBOSE") != ""
 
+	// JAM opcodes log the lock once per case: keep the test output readable.
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(os.Stderr)
+
 	var mu sync.Mutex
 	var results []*sst6502Result
 	start := time.Now()
@@ -331,10 +388,6 @@ func TestSST6502(t *testing.T) {
 				mu.Lock()
 				results = append(results, res)
 				mu.Unlock()
-				if sst6502JamOps[op] {
-					res.skipped = "JAM (InstOpJAM exits the process)"
-					t.Skip(res.skipped)
-				}
 				t.Parallel()
 
 				cases, _, err := loadSST6502(file)
@@ -342,10 +395,21 @@ func TestSST6502(t *testing.T) {
 					t.Fatalf("%v", err)
 				}
 				h := newSST6502Harness(t)
+				var stall func(c *sst6502Case) sst6502Stall
+				if stalls != nil {
+					stall = stalls(op)
+				}
 				for i := range cases {
 					c := &cases[i]
-					n, fails, detail := h.run(c, checkBus)
+					var st sst6502Stall
+					if stall != nil {
+						st = stall(c)
+					}
+					n, stalled, fails, detail := h.run(c, checkBus, st)
 					res.total++
+					if stalled {
+						res.stalled++
+					}
 					res.cycles += int64(n)
 					if len(fails) == 0 {
 						res.pass++
@@ -376,7 +440,7 @@ func TestSST6502(t *testing.T) {
 		}
 	})
 
-	writeSST6502Report(t, results, time.Since(start), checkBus)
+	writeSST6502Report(t, report, results, time.Since(start), checkBus)
 }
 
 func firstLine(s string) string {
@@ -386,14 +450,13 @@ func firstLine(s string) string {
 	return s
 }
 
-func writeSST6502Report(t *testing.T, results []*sst6502Result, dur time.Duration, checkBus bool) {
+func writeSST6502Report(t *testing.T, report string, results []*sst6502Result, dur time.Duration, checkBus bool) {
 	sort.Slice(results, func(i, j int) bool { return results[i].op < results[j].op })
 	var total, pass, ops, opsOK int
 	var cycles int64
+	var stalled int
 	for _, r := range results {
-		if r.skipped != "" {
-			continue
-		}
+		stalled += r.stalled
 		ops++
 		if r.pass == r.total {
 			opsOK++
@@ -405,10 +468,10 @@ func writeSST6502Report(t *testing.T, results []*sst6502Result, dur time.Duratio
 	if total == 0 {
 		return
 	}
-	t.Logf("6502 SST: %d/%d cases passed, %d/%d opcodes fully passing, %d cycles in %v (bus check %v)",
-		pass, total, opsOK, ops, cycles, dur, checkBus)
+	t.Logf("%s: %d/%d cases passed (%d with RDY stall), %d/%d opcodes fully passing, %d cycles in %v (bus check %v)",
+		t.Name(), pass, total, stalled, opsOK, ops, cycles, dur, checkBus)
 
-	path := filepath.Join(os.TempDir(), "sst-6502-results.txt")
+	path := filepath.Join(os.TempDir(), report)
 	f, err := os.Create(path)
 	if err != nil {
 		t.Logf("could not write report: %v", err)
@@ -418,14 +481,10 @@ func writeSST6502Report(t *testing.T, results []*sst6502Result, dur time.Duratio
 	w := bufio.NewWriter(f)
 	defer w.Flush()
 	fmt.Fprintf(w, "6502 SingleStepTests results\n============================\n\n")
-	fmt.Fprintf(w, "Cases: %d/%d passed (%.2f%%)\nOpcodes fully passing: %d/%d\nBus trace checked: %v\nRun time: %v\n\n",
-		pass, total, float64(pass)*100/float64(total), opsOK, ops, checkBus, dur)
+	fmt.Fprintf(w, "Cases: %d/%d passed (%.2f%%)\nOpcodes fully passing: %d/%d\nCases with RDY stall: %d\nBus trace checked: %v\nRun time: %v\n\n",
+		pass, total, float64(pass)*100/float64(total), opsOK, ops, stalled, checkBus, dur)
 	fmt.Fprintf(w, "op   pass/total    state  cycles     bus\n")
 	for _, r := range results {
-		if r.skipped != "" {
-			fmt.Fprintf(w, "%s   skipped: %s\n", r.op, r.skipped)
-			continue
-		}
 		fmt.Fprintf(w, "%s  %5d/%-5d  %6d  %6d  %6d\n", r.op, r.pass, r.total, r.failState, r.failCyc, r.failBus)
 	}
 	fmt.Fprintf(w, "\nFirst failing case per opcode\n-----------------------------\n")

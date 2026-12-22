@@ -2,8 +2,7 @@ package mos6510_rev1
 
 // Transfer
 
-// InstOpTAX performs the TAX instruction, transferring the value of the accumulator (A) to the X register.
-// Updates the negative (nFlag) and zero (zFlag) flags based on the value of A. Sets the next instruction to InstOpINI.
+// InstOpTAX is T2 of TAX ($AA): dummy read at PC, X = A; sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpTAX(cpu *CPU) {
@@ -16,7 +15,7 @@ func (er *ControlUnit) InstOpTAX(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpTXA transfers the X register to the A register, updating the negative and zero flags based on the value of X.
+// InstOpTXA is T2 of TXA ($8A): dummy read at PC, A = X; sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpTXA(cpu *CPU) {
@@ -29,7 +28,7 @@ func (er *ControlUnit) InstOpTXA(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpTAY transfers the value of the accumulator (A) to the Y register and updates the negative and zero flags.
+// InstOpTAY is T2 of TAY ($A8): dummy read at PC, Y = A; sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpTAY(cpu *CPU) {
@@ -42,7 +41,7 @@ func (er *ControlUnit) InstOpTAY(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpTYA transfers the value of the Y register to the A register and updates the negative and zero flags accordingly.
+// InstOpTYA is T2 of TYA ($98): dummy read at PC, A = Y; sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpTYA(cpu *CPU) {
@@ -55,7 +54,7 @@ func (er *ControlUnit) InstOpTYA(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpTSX loads the stack pointer into the X register, updates the negative and zero flags, and sets the next instruction.
+// InstOpTSX is T2 of TSX ($BA): dummy read at PC, X = S; sets N and Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpTSX(cpu *CPU) {
@@ -68,7 +67,7 @@ func (er *ControlUnit) InstOpTSX(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpTXS transfers the value from the X register to the stack pointer and sets the next instruction to InstOpINI.
+// InstOpTXS is T2 of TXS ($9A): dummy read at PC, S = X; flags unchanged.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpTXS(cpu *CPU) {

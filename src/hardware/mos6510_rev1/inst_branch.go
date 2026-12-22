@@ -2,7 +2,9 @@ package mos6510_rev1
 
 // Jump - Branch
 
-// InstOpJMP is the instruction handler for the JMP operation, updating the program counter and setting the next operation.
+// JMP absolute ($4C), 3 cycles
+
+// InstOpJMP is JMP abs T2: reads the target low byte at PC into ar, PC+1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpJMP(cpu *CPU) {
@@ -15,7 +17,7 @@ func (er *ControlUnit) InstOpJMP(cpu *CPU) {
 	cpu.next = er.InstOpJMP1
 }
 
-// InstOpJMP1 sets the program counter to a new address using a high byte from memory combined with the current address register.
+// InstOpJMP1 is JMP abs T3: reads the target high byte at PC and loads PC = high:ar (PC is not incremented).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpJMP1(cpu *CPU) {
@@ -27,7 +29,9 @@ func (er *ControlUnit) InstOpJMP1(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiJMP handles the JMP (Jump) instruction by reading an address from memory and updating the program counter.
+// JMP indirect ($6C), 5 cycles: InstApABS (T2-T3) fetches the pointer into ar, then:
+
+// InstOiJMP is JMP (ind) T4: reads the target low byte at the pointer address ar into PC.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiJMP(cpu *CPU) {
@@ -39,7 +43,8 @@ func (er *ControlUnit) InstOiJMP(cpu *CPU) {
 	cpu.next = er.InstOiJMP1
 }
 
-// InstOiJMP1 sets the program counter high byte using the data from memory and prepares the next instruction.
+// InstOiJMP1 is JMP (ind) T5: reads the target high byte into PC bits 15-8. The pointer low byte wraps
+// without carry (NMOS bug): for JMP ($xxFF) the high byte is read from $xx00, not $(xx+1)00.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiJMP1(cpu *CPU) {
@@ -51,7 +56,9 @@ func (er *ControlUnit) InstOiJMP1(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpJSR performs the Jump to Subroutine (JSR) operation by reading the target address and setting the next instruction.
+// JSR ($20), 6 cycles
+
+// InstOpJSR is JSR T2: reads the target low byte at PC into ar, PC+1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpJSR(cpu *CPU) {
@@ -64,7 +71,7 @@ func (er *ControlUnit) InstOpJSR(cpu *CPU) {
 	cpu.next = er.InstOpJSR1
 }
 
-// InstOpJSR1 processes the first step of the JSR (Jump to Subroutine) instruction, verifying the stack before proceeding.
+// InstOpJSR1 is JSR T3: dummy read at the current stack address $0100+SP (SP unchanged).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpJSR1(cpu *CPU) {
@@ -74,7 +81,7 @@ func (er *ControlUnit) InstOpJSR1(cpu *CPU) {
 	cpu.next = er.InstOpJSR2
 }
 
-// InstOpJSR2 handles the second stage of the JSR instruction by pushing the high byte of the program counter onto the stack.
+// InstOpJSR2 is JSR T4: pushes PCH (PC points at the operand high byte, i.e. return address - 1), SP-1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpJSR2(cpu *CPU) {
@@ -83,7 +90,7 @@ func (er *ControlUnit) InstOpJSR2(cpu *CPU) {
 	cpu.next = er.InstOpJSR3
 }
 
-// InstOpJSR3 handles the third step of the JSR (Jump to Subroutine) instruction, writing the low byte of the program counter to the stack.
+// InstOpJSR3 is JSR T5: pushes PCL, SP-1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpJSR3(cpu *CPU) {
@@ -92,7 +99,7 @@ func (er *ControlUnit) InstOpJSR3(cpu *CPU) {
 	cpu.next = er.InstOpJSR4
 }
 
-// InstOpJSR4 executes the JSR4 (Jump Subroutine) operation, updating the program counter and setting the next instruction.
+// InstOpJSR4 is JSR T6: reads the target high byte at PC and jumps to high:ar.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpJSR4(cpu *CPU) {
@@ -105,7 +112,9 @@ func (er *ControlUnit) InstOpJSR4(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpRTS handles the RTS (Return from Subroutine) instruction, setting the next CPU operation to InstOpRTS1 if successful.
+// RTS ($60), 6 cycles
+
+// InstOpRTS is RTS T2: dummy read at PC (PC not incremented).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRTS(cpu *CPU) {
@@ -115,7 +124,7 @@ func (er *ControlUnit) InstOpRTS(cpu *CPU) {
 	cpu.next = er.InstOpRTS1
 }
 
-// InstOpRTS1 increments the stack pointer and sets the next instruction handler to InstOpRTS2 if stack read is successful.
+// InstOpRTS1 is RTS T3: dummy read at $0100+SP, then SP+1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRTS1(cpu *CPU) {
@@ -126,7 +135,7 @@ func (er *ControlUnit) InstOpRTS1(cpu *CPU) {
 	cpu.next = er.InstOpRTS2
 }
 
-// InstOpRTS2 handles the RTS operation by fetching the return address from the stack and updating the program counter.
+// InstOpRTS2 is RTS T4: pulls PCL from $0100+SP, SP+1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRTS2(cpu *CPU) {
@@ -139,8 +148,7 @@ func (er *ControlUnit) InstOpRTS2(cpu *CPU) {
 	cpu.next = er.InstOpRTS3
 }
 
-// InstOpRTS3 retrieves the high byte of the return address from the stack and updates the program counter.
-// Proceeds to the next step in the RTS operation by setting the instruction handler to InstOpRTS4.
+// InstOpRTS3 is RTS T5: pulls PCH from $0100+SP (SP left pointing at the last pulled byte).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRTS3(cpu *CPU) {
@@ -152,7 +160,7 @@ func (er *ControlUnit) InstOpRTS3(cpu *CPU) {
 	cpu.next = er.InstOpRTS4
 }
 
-// InstOpRTS4 increments the program counter and sets the next instruction handler to InstOpINI if the current PC is readable.
+// InstOpRTS4 is RTS T6: dummy read at the pulled address (JSR pushed return address - 1), then PC+1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRTS4(cpu *CPU) {
@@ -163,7 +171,9 @@ func (er *ControlUnit) InstOpRTS4(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpRTI handles the RTI (Return from Interrupt) instruction by preparing the CPU for the next instruction in sequence.
+// RTI ($40), 6 cycles
+
+// InstOpRTI is RTI T2: dummy read at PC (PC not incremented).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRTI(cpu *CPU) {
@@ -173,7 +183,7 @@ func (er *ControlUnit) InstOpRTI(cpu *CPU) {
 	cpu.next = er.InstOpRTI1
 }
 
-// InstOpRTI1 handles the first phase of the RTI instruction by reading a byte from the stack and advancing the stack pointer.
+// InstOpRTI1 is RTI T3: dummy read at $0100+SP, then SP+1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRTI1(cpu *CPU) {
@@ -184,7 +194,7 @@ func (er *ControlUnit) InstOpRTI1(cpu *CPU) {
 	cpu.next = er.InstOpRTI2
 }
 
-// InstOpRTI2 handles the second stage of the RTI (Return from Interrupt) operation, restoring CPU flags and updating SP.
+// InstOpRTI2 is RTI T4: pulls P from $0100+SP (via popFlags), SP+1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRTI2(cpu *CPU) {
@@ -197,7 +207,7 @@ func (er *ControlUnit) InstOpRTI2(cpu *CPU) {
 	cpu.next = er.InstOpRTI3
 }
 
-// InstOpRTI3 restores the program counter from the stack and advances the stack pointer, preparing the next CPU state.
+// InstOpRTI3 is RTI T5: pulls PCL from $0100+SP, SP+1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRTI3(cpu *CPU) {
@@ -210,7 +220,7 @@ func (er *ControlUnit) InstOpRTI3(cpu *CPU) {
 	cpu.next = er.InstOpRTI4
 }
 
-// InstOpRTI4 restores the most significant byte of the program counter from the stack and updates the next instruction.
+// InstOpRTI4 is RTI T6: pulls PCH from $0100+SP (SP not incremented). Unlike RTS, PC is used as pulled.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRTI4(cpu *CPU) {
@@ -222,7 +232,9 @@ func (er *ControlUnit) InstOpRTI4(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpBRK handles the BRK (Break) instruction by incrementing the program counter and setting the next execution step.
+// BRK ($00), 7 cycles
+
+// InstOpBRK is BRK T2: reads the padding byte at PC and discards it, PC+1 (so PC+2 is pushed).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBRK(cpu *CPU) {
@@ -233,8 +245,7 @@ func (er *ControlUnit) InstOpBRK(cpu *CPU) {
 	cpu.next = er.InstOpBRK1
 }
 
-// InstOpBRK1 handles the first phase of the BRK (Break) operation by pushing the high byte of the program counter onto the stack.
-// The stack pointer is decremented, and the next instruction phase is set to InstOpBRK2.
+// InstOpBRK1 is BRK T3: pushes PCH, SP-1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBRK1(cpu *CPU) {
@@ -243,8 +254,7 @@ func (er *ControlUnit) InstOpBRK1(cpu *CPU) {
 	cpu.next = er.InstOpBRK2
 }
 
-// InstOpBRK2 handles the second stage of the BRK instruction by storing the low byte of the program counter to the stack.
-// It then decrements the stack pointer and prepares the CPU for the next instruction phase by setting `next` to InstOpBRK3.
+// InstOpBRK2 is BRK T4: pushes PCL, SP-1.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBRK2(cpu *CPU) {
@@ -253,7 +263,8 @@ func (er *ControlUnit) InstOpBRK2(cpu *CPU) {
 	cpu.next = er.InstOpBRK3
 }
 
-// InstOpBRK3 handles the BRK (break) instruction sequence by pushing flags, managing stack writes, and setting the next operation.
+// InstOpBRK3 is BRK T5: pushes P with B set, SP-1, sets I. If an NMI is pending it is acknowledged
+// here and the vector fetch is hijacked to $FFFA/$FFFB (InstOpNMI5); otherwise continues with $FFFE.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBRK3(cpu *CPU) {
@@ -269,7 +280,7 @@ func (er *ControlUnit) InstOpBRK3(cpu *CPU) {
 	}
 }
 
-// InstOpBRK4 handles the BRK instruction by reading the interrupt vector from memory and updating the program counter.
+// InstOpBRK4 is BRK T6: reads the IRQ/BRK vector low byte at $FFFE into PC.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBRK4(cpu *CPU) {
@@ -281,7 +292,7 @@ func (er *ControlUnit) InstOpBRK4(cpu *CPU) {
 	cpu.next = er.InstOpBRK5
 }
 
-// InstOpBRK5 handles the BRK instruction for the CPU by updating the program counter and setting the next instruction handler.
+// InstOpBRK5 is BRK T7: reads the vector high byte at $FFFF into PC bits 15-8.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBRK5(cpu *CPU) {
@@ -293,7 +304,11 @@ func (er *ControlUnit) InstOpBRK5(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpBCS handles the Branch if Carry Set (BCS) instruction, branching if the carry flag is set and advancing the PC.
+// Conditional branches: 2 cycles if not taken, 3 if taken without page crossing, 4 with page crossing.
+// T2 reads the offset at PC, PC+1; if taken, computeBranch puts the target in ar and selects the
+// continuation InstOpBRAnp / InstOpBRAfp / InstOpBRAbp, otherwise the next cycle is the opcode fetch.
+
+// InstOpBCS is BCS T2: reads the offset; branches if C is set.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBCS(cpu *CPU) {
@@ -309,7 +324,7 @@ func (er *ControlUnit) InstOpBCS(cpu *CPU) {
 	}
 }
 
-// InstOpBCC handles the branch if carry flag is clear, updating the program counter or setting the next operation accordingly.
+// InstOpBCC is BCC T2: reads the offset; branches if C is clear.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBCC(cpu *CPU) {
@@ -325,7 +340,7 @@ func (er *ControlUnit) InstOpBCC(cpu *CPU) {
 	}
 }
 
-// InstOpBEQ handles the BEQ (Branch if Equal) instruction, branching if the zero flag is set, or proceeding to the next operation.
+// InstOpBEQ is BEQ T2: reads the offset; branches if Z is set (zFlag == 0).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBEQ(cpu *CPU) {
@@ -341,7 +356,7 @@ func (er *ControlUnit) InstOpBEQ(cpu *CPU) {
 	}
 }
 
-// InstOpBNE handles the BNE (Branch if Not Equal) instruction, branching if the zero flag (zFlag) is not set.
+// InstOpBNE is BNE T2: reads the offset; branches if Z is clear (zFlag != 0).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBNE(cpu *CPU) {
@@ -357,7 +372,7 @@ func (er *ControlUnit) InstOpBNE(cpu *CPU) {
 	}
 }
 
-// InstOpBVS handles the BVS (Branch if Overflow Set) instruction, branching if the overflow flag is set.
+// InstOpBVS is BVS T2: reads the offset; branches if V is set.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBVS(cpu *CPU) {
@@ -373,7 +388,7 @@ func (er *ControlUnit) InstOpBVS(cpu *CPU) {
 	}
 }
 
-// InstOpBVC handles the BVC (Branch if Overflow Clear) instruction, branching if the overflow flag (vFlag) is 0.
+// InstOpBVC is BVC T2: reads the offset; branches if V is clear.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBVC(cpu *CPU) {
@@ -389,7 +404,7 @@ func (er *ControlUnit) InstOpBVC(cpu *CPU) {
 	}
 }
 
-// InstOpBMI executes the BMI (Branch if Minus) instruction, branching if the negative flag (nFlag) is set.
+// InstOpBMI is BMI T2: reads the offset; branches if N is set (nFlag bit 7).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBMI(cpu *CPU) {
@@ -405,7 +420,7 @@ func (er *ControlUnit) InstOpBMI(cpu *CPU) {
 	}
 }
 
-// InstOpBPL handles the BPL (Branch on Positive) operation by branching if the negative flag (N) is clear.
+// InstOpBPL is BPL T2: reads the offset; branches if N is clear (nFlag bit 7).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBPL(cpu *CPU) {
@@ -421,7 +436,9 @@ func (er *ControlUnit) InstOpBPL(cpu *CPU) {
 	}
 }
 
-// InstOpBRAnp handles a branch operation without crossing a page boundary, updating the program counter and setting the next instruction.
+// InstOpBRAnp is taken-branch T3, no page crossing: dummy read at PC (the next opcode), PC = target (ar).
+// Sets OpFlagIntDelayed: as on the real 6502, a taken branch that does not cross a page delays
+// interrupt recognition by one instruction.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBRAnp(cpu *CPU) {
@@ -434,7 +451,8 @@ func (er *ControlUnit) InstOpBRAnp(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpBRAbp sets the program counter to the address register for backward branching after a page crossing.
+// InstOpBRAbp is taken-branch T3, backward branch crossing a page: dummy read at PC (the next opcode),
+// PC = target (ar).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBRAbp(cpu *CPU) {
@@ -446,7 +464,8 @@ func (er *ControlUnit) InstOpBRAbp(cpu *CPU) {
 	cpu.next = er.InstOpBRAbp1
 }
 
-// InstOpBRAbp1 handles branching logic when a specific overflow condition is met and sets the next instruction to execute.
+// InstOpBRAbp1 is taken-branch T4 (backward, page crossed): dummy read at the not-yet-fixed address
+// target+$100 (old PCH, new PCL) while the high byte is corrected.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBRAbp1(cpu *CPU) {
@@ -456,8 +475,8 @@ func (er *ControlUnit) InstOpBRAbp1(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpBRAfp handles the forward branch operation by updating the program counter to the address register (ar).
-// If the branch crosses a page, it ensures the next instruction is set accordingly.
+// InstOpBRAfp is taken-branch T3, forward branch crossing a page: dummy read at PC (the next opcode),
+// PC = target (ar).
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBRAfp(cpu *CPU) {
@@ -469,7 +488,8 @@ func (er *ControlUnit) InstOpBRAfp(cpu *CPU) {
 	cpu.next = er.InstOpBRAfp1
 }
 
-// InstOpBRAfp1 executes a branch operation if the required memory condition is met; sets the next instruction to InstOpINI.
+// InstOpBRAfp1 is taken-branch T4 (forward, page crossed): dummy read at the not-yet-fixed address
+// target-$100 (old PCH, new PCL) while the high byte is corrected.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpBRAfp1(cpu *CPU) {

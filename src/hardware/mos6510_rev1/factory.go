@@ -5,26 +5,26 @@ import (
 	"github.com/markel1974/symphony/src/registry"
 )
 
-// Identifier returns the string "mos6510", representing a unique identifier.
+// Identifier returns the component type name, "mos6510".
 func Identifier() string {
 	return "mos6510"
 }
 
-// Factory is a structure responsible for creating and managing hierarchical components for a system.
+// Factory creates MOS 6510 CPU components.
 type Factory struct {
 }
 
-// NewFactory initializes and returns a new instance of the Factory struct.
+// NewFactory returns a new Factory.
 func NewFactory() *Factory {
 	return &Factory{}
 }
 
-// Identifier returns a string that uniquely identifies the component type "mos6510".
+// Identifier returns the component type name, "mos6510".
 func (t *Factory) Identifier() string {
 	return Identifier()
 }
 
-// Create instantiates and returns a new IComponent of type CPU with the specified parent, factory, and label.
+// Create returns a new CPU with the given parent, label and instance.
 func (t *Factory) Create(parent references.IComponent, factory references.IComponentFactory, label string, instance int) references.IComponent {
 	return NewCPU(parent, factory, label, instance)
 }

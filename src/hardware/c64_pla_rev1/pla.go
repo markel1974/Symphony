@@ -41,6 +41,7 @@ type PLA struct {
 	wTriggers        *WriteTriggers
 	label            string
 	emulatorId       *EmulatorId
+	emulatorIdOn     bool // emulator ID at $DFA0-$DFFF: off by default (open bus, as on the real C64)
 }
 
 // bankMask is a constant used as a bitmask to extract or manipulate specific bits in a value, often for bank-related operations.
@@ -80,7 +81,22 @@ func NewPLA(parent references.IComponent, factory references.IComponentFactory, 
 	}
 	//b.BaseComponent.Register(factory, parent, Identifier(), instance, b, references.IdIC64Pla(b, label, instance))
 	b.reflect = NewPLAReflect(b, factory, parent, Identifier(), instance, references.IdIC64Pla(b, label, instance))
+	// Hand-written (the generated reflection must not be edited).
+	_ = b.CommandAdd("SetEmulatorId", "SetEmulatorId(enabled) - enables the emulator ID registers at $DFA0-$DFFF (off by default: open bus, as on the real C64).", b.SetEmulatorId)
+	_ = b.CommandAdd("EmulatorIdEnabled", "EmulatorIdEnabled() bool - reports whether the emulator ID registers are enabled.", b.EmulatorIdEnabled)
 	return b
+}
+
+// SetEmulatorId enables or disables the emulator ID registers at $DFA0-$DFFF.
+// They do not exist on the real C64 (open bus there when no cartridge answers),
+// so they are off by default.
+func (b *PLA) SetEmulatorId(enabled bool) {
+	b.emulatorIdOn = enabled
+}
+
+// EmulatorIdEnabled reports whether the emulator ID registers are enabled.
+func (b *PLA) EmulatorIdEnabled() bool {
+	return b.emulatorIdOn
 }
 
 // Setup initializes the PLA instance by configuring its settings and creating the port object.
@@ -316,12 +332,14 @@ func (b *PLA) ReadPortColor(addr uint16) uint8 {
 	return p1 | p2
 }
 
-// ReadPortIO reads a byte from the specified IO port address.
+// ReadPortIO reads I/O 1 / I/O 2 ($DE00-$DFFF): the cartridge if it answers,
+// otherwise open bus (last byte of the VIC). The emulator ID at $DFA0-$DFFF is
+// returned only when enabled (SetEmulatorId).
 func (b *PLA) ReadPortIO(addr uint16) uint8 {
 	if v, ok := b.cartManIORead(addr); ok {
 		return v
 	}
-	if addr < 0xdfa0 {
+	if addr < 0xdfa0 || !b.emulatorIdOn {
 		return b.vaSignals()
 	}
 	return b.emulatorId.Read(addr)

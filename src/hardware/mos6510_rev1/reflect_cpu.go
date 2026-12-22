@@ -27,6 +27,7 @@ const (
 	reflectAecLowId  = "aecLow"
 	reflectOpFlagsId = "opFlags"
 	reflectLabelId   = "label"
+	reflectJammedId  = "jammed"
 )
 
 type CPUReflect struct {
@@ -79,6 +80,8 @@ func NewCPUReflect(r *CPU, factory references.IComponentFactory, parent referenc
 	r.PropertyAdd(reflectOpFlagsId, "opFlags is a uint8 value used to store operational flags for the CPU's current instruction state.", false, reflector.getOpFlags, reflector.setOpFlags)
 
 	r.PropertyAdd(reflectLabelId, "Label", false, reflector.getLabel, reflector.setLabel)
+
+	r.PropertyAdd(reflectJammedId, "jammed is true after a JAM opcode, until RESET (read-only)", true, reflector.getJammed, reflector.setJammed)
 
 	_ = r.CommandAdd("ClearIRQ", "ClearIRQ(v) - ClearIRQ clears the interrupt request (IRQ) for the given IRQ vector by invoking the associated PIC method.", r.ClearIRQ)
 	_ = r.CommandAdd("TriggerNMI", "TriggerNMI() - TriggerNMI forces a Non-Maskable Interrupt (NMI) to occur on the CPU by signaling the programmable interrupt controller.", r.TriggerNMI)
@@ -302,4 +305,14 @@ func (s *CPUReflect) getLabel() string {
 func (s *CPUReflect) setLabel(v string) error {
 	s.ref.label = v
 	return nil
+}
+
+// getJammed returns the JAM lock state (hand-written: not a generated field).
+func (s *CPUReflect) getJammed() bool {
+	return s.ref.jammed
+}
+
+// setJammed rejects writes: the lock is left only through RESET.
+func (s *CPUReflect) setJammed(_ bool) error {
+	return s.readOnlyError
 }

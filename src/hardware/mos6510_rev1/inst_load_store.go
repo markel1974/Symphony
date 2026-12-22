@@ -1,6 +1,7 @@
 package mos6510_rev1
 
-// InstApZER loads a zero-page address into the address register and sets the next instruction handler.
+// InstApZER implements T2 of zero-page instructions (loads, stores, ALU ops, NOP zp): reads the zero-page
+// address at PC, PC++, ar = $00xx; the operation runs at T3.
 //
 //go:nosplit
 func (er *ControlUnit) InstApZER(cpu *CPU) {
@@ -13,8 +14,7 @@ func (er *ControlUnit) InstApZER(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApZERx performs a zero-page addressing operation by reading a byte at the program counter and updating the address register.
-// It increments the program counter and sets the next instruction to InstApZERx1.
+// InstApZERx implements T2 of zp,X (non-RMW): reads the zero-page base address at PC, PC++, ar = base.
 //
 //go:nosplit
 func (er *ControlUnit) InstApZERx(cpu *CPU) {
@@ -27,9 +27,8 @@ func (er *ControlUnit) InstApZERx(cpu *CPU) {
 	cpu.next = er.InstApZERx1
 }
 
-// InstApZERx1 performs a zero-page indexed addressing mode operation using the CPU's address register and X register.
-// It updates the address register by adding the X register value, ensuring the result wraps around at 8-bit boundaries.
-// The next instruction handler is set based on the current opcode. No operation occurs if the read fails.
+// InstApZERx1 implements T3 of zp,X: dummy read at the unindexed base address ar, then ar = (base+X) & $FF
+// (wraps within page 0); the operation runs at T4.
 //
 //go:nosplit
 func (er *ControlUnit) InstApZERx1(cpu *CPU) {
@@ -40,7 +39,7 @@ func (er *ControlUnit) InstApZERx1(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApZERy loads a byte from memory at the program counter into the address register and sets the next instruction.
+// InstApZERy implements T2 of zp,Y (LDX/LAX/STX/SAX zp,Y): reads the zero-page base address at PC, PC++, ar = base.
 //
 //go:nosplit
 func (er *ControlUnit) InstApZERy(cpu *CPU) {
@@ -53,8 +52,8 @@ func (er *ControlUnit) InstApZERy(cpu *CPU) {
 	cpu.next = er.InstApZERy1
 }
 
-// InstApZERy1 adjusts the address register by adding the Y register value and wraps it within a byte boundary.
-// Proceeds to the next operation if the address read was successful.
+// InstApZERy1 implements T3 of zp,Y: dummy read at the unindexed base address ar, then ar = (base+Y) & $FF
+// (wraps within page 0); the operation runs at T4.
 //
 //go:nosplit
 func (er *ControlUnit) InstApZERy1(cpu *CPU) {
@@ -65,7 +64,7 @@ func (er *ControlUnit) InstApZERy1(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApABS loads the next byte from memory into the address register and advances the program counter.
+// InstApABS implements T2 of absolute (non-RMW) instructions: reads the address low byte at PC, PC++, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstApABS(cpu *CPU) {
@@ -78,8 +77,8 @@ func (er *ControlUnit) InstApABS(cpu *CPU) {
 	cpu.next = er.InstApABS1
 }
 
-// InstApABS1 reads a byte from memory at the program counter, increments the PC, and updates the address register (AR).
-// Then, it fetches the next instruction from the operation table based on the current opcode.
+// InstApABS1 implements T3 of absolute: reads the address high byte at PC, PC++, ar |= high<<8;
+// the operation runs at T4.
 //
 //go:nosplit
 func (er *ControlUnit) InstApABS1(cpu *CPU) {
@@ -92,8 +91,8 @@ func (er *ControlUnit) InstApABS1(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApABSx fetches a byte from the program counter, increments the PC, and stores the value in the address register.
-// Sets the next instruction handler to InstApABSx1.
+// InstApABSx implements T2 of abs,X with a fixed 5-cycle timing (STA abs,X and SHY): reads the base low byte
+// at PC, PC++, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstApABSx(cpu *CPU) {
@@ -106,7 +105,8 @@ func (er *ControlUnit) InstApABSx(cpu *CPU) {
 	cpu.next = er.InstApABSx1
 }
 
-// InstApABSx1 executes the first step of an absolute addressing mode with X offset, updating CPU registers and next instruction.
+// InstApABSx1 implements T3 of abs,X (fixed timing): reads the base high byte at PC, PC++, ar2 = high,
+// ar = high:(low+X)&$FF (carry not applied); continues to InstApABSx3 if the page was crossed, else InstApABSx2.
 //
 //go:nosplit
 func (er *ControlUnit) InstApABSx1(cpu *CPU) {
@@ -125,7 +125,8 @@ func (er *ControlUnit) InstApABSx1(cpu *CPU) {
 	}
 }
 
-// InstApABSx2 retrieves data from the address specified by the address register and sets the next operation if successful.
+// InstApABSx2 implements T4 of abs,X, no page crossed: dummy read at ar, which is already the final address;
+// the operation runs at T5.
 //
 //go:nosplit
 func (er *ControlUnit) InstApABSx2(cpu *CPU) {
@@ -136,8 +137,8 @@ func (er *ControlUnit) InstApABSx2(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApABSx3 performs absolute addressing with an additional stack address adjustment and updates the next instruction.
-// If the page is crossed, the function ensures proper handling by checking the address read operation for success.
+// InstApABSx3 implements T4 of abs,X, page crossed: dummy read at the unfixed address ar, then fixes the high
+// byte (ar += $100); the operation runs at T5.
 //
 //go:nosplit
 func (er *ControlUnit) InstApABSx3(cpu *CPU) {
@@ -149,7 +150,8 @@ func (er *ControlUnit) InstApABSx3(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApABSy loads a byte from memory at the current program counter into the address register and advances the program counter.
+// InstApABSy implements T2 of abs,Y with a fixed 5-cycle timing (STA abs,Y, SHS, SHX, SHA abs,Y): reads the
+// base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstApABSy(cpu *CPU) {
@@ -162,7 +164,8 @@ func (er *ControlUnit) InstApABSy(cpu *CPU) {
 	cpu.next = er.InstApABSy1
 }
 
-// InstApABSy1 reads a byte from memory, updates address registers, and determines the next instruction to execute.
+// InstApABSy1 implements T3 of abs,Y (fixed timing): reads the base high byte at PC, PC++, ar2 = high,
+// ar = high:(low+Y)&$FF (carry not applied); continues to InstApABSy3 if the page was crossed, else InstApABSy2.
 //
 //go:nosplit
 func (er *ControlUnit) InstApABSy1(cpu *CPU) {
@@ -181,9 +184,8 @@ func (er *ControlUnit) InstApABSy1(cpu *CPU) {
 	}
 }
 
-// InstApABSy2 handles the execution flow for a specific CPU instruction without crossing a memory page.
-// If the memory read operation fails, it terminates further execution for this step.
-// Updates the CPU's next instruction handler based on the opcode.
+// InstApABSy2 implements T4 of abs,Y, no page crossed: dummy read at ar, which is already the final address;
+// the operation runs at T5.
 //
 //go:nosplit
 func (er *ControlUnit) InstApABSy2(cpu *CPU) {
@@ -194,7 +196,8 @@ func (er *ControlUnit) InstApABSy2(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApABSy3 handles the execution of an operation, performs a page cross check, and sets the next instruction to execute.
+// InstApABSy3 implements T4 of abs,Y, page crossed: dummy read at the unfixed address ar, then fixes the high
+// byte (ar += $100); the operation runs at T5.
 //
 //go:nosplit
 func (er *ControlUnit) InstApABSy3(cpu *CPU) {
@@ -206,7 +209,8 @@ func (er *ControlUnit) InstApABSy3(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApINDx performs the indirect indexed addressing mode operation, updating CPU state and setting the next instruction.
+// InstApINDx implements T2 of (zp,X) (non-RMW loads, stores, ALU ops): reads the zero-page pointer at PC,
+// PC++, ar2 = pointer.
 //
 //go:nosplit
 func (er *ControlUnit) InstApINDx(cpu *CPU) {
@@ -219,10 +223,7 @@ func (er *ControlUnit) InstApINDx(cpu *CPU) {
 	cpu.next = er.InstApINDx1
 }
 
-// InstApINDx1 executes the first stage of the Indexed Indirect (IND,X) addressing mode operation.
-// It reads the memory at the address in cpu.ar2 and checks its availability. If unavailable, the CPU halts.
-// Updates cpu.ar2 by adding the X register value, masking the result to fit within 8 bits.
-// Sets the next instruction handler to InstApINDx2.
+// InstApINDx1 implements T3 of (zp,X): dummy read at the unindexed pointer ar2, then ar2 = (pointer+X) & $FF.
 //
 //go:nosplit
 func (er *ControlUnit) InstApINDx1(cpu *CPU) {
@@ -233,7 +234,7 @@ func (er *ControlUnit) InstApINDx1(cpu *CPU) {
 	cpu.next = er.InstApINDx2
 }
 
-// InstApINDx2 reads a value from the address in ar2, sets it to ar if successful, and updates the next handler to InstApINDx3.
+// InstApINDx2 implements T4 of (zp,X): reads the effective address low byte from zero page at ar2, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstApINDx2(cpu *CPU) {
@@ -245,7 +246,8 @@ func (er *ControlUnit) InstApINDx2(cpu *CPU) {
 	cpu.next = er.InstApINDx3
 }
 
-// InstApINDx3 performs an indirect indexed addressing operation, updating the address register and setting the next instruction.
+// InstApINDx3 implements T5 of (zp,X): reads the effective address high byte at (ar2+1) & $FF (wraps within
+// page 0), ar |= high<<8; the operation runs at T6.
 //
 //go:nosplit
 func (er *ControlUnit) InstApINDx3(cpu *CPU) {
@@ -257,9 +259,8 @@ func (er *ControlUnit) InstApINDx3(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApINDy fetches a byte from memory at the program counter, increments the PC, and updates the AR2 register.
-// It sets the next CPU instruction to InstApINDy1.
-// If memory reading fails, the function exits early.
+// InstApINDy implements T2 of (zp),Y with a fixed 6-cycle timing (STA (zp),Y and SHA (zp),Y): reads the
+// zero-page pointer at PC, PC++, ar2 = pointer.
 //
 //go:nosplit
 func (er *ControlUnit) InstApINDy(cpu *CPU) {
@@ -272,7 +273,7 @@ func (er *ControlUnit) InstApINDy(cpu *CPU) {
 	cpu.next = er.InstApINDy1
 }
 
-// InstApINDy1 reads a value from the address in `ar2`, sets `ar` with the value, and transitions the CPU to `InstApINDy2`.
+// InstApINDy1 implements T3 of (zp),Y (fixed timing): reads the base address low byte from zero page at ar2, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstApINDy1(cpu *CPU) {
@@ -284,8 +285,8 @@ func (er *ControlUnit) InstApINDy1(cpu *CPU) {
 	cpu.next = er.InstApINDy2
 }
 
-// InstApINDy2 performs indirect indexed addressing by updating `ar` using `ar2` and `y`, and sets the next instruction.
-// The function reads a byte from memory, updates `ar2`, adjusts `ar`, and determines the next handler based on conditions.
+// InstApINDy2 implements T4 of (zp),Y (fixed timing): reads the base high byte at (ar2+1) & $FF, ar2 = high,
+// ar = high:(low+Y)&$FF (carry not applied); continues to InstApINDy4 if the page was crossed, else InstApINDy3.
 //
 //go:nosplit
 func (er *ControlUnit) InstApINDy2(cpu *CPU) {
@@ -303,8 +304,8 @@ func (er *ControlUnit) InstApINDy2(cpu *CPU) {
 	}
 }
 
-// InstApINDy3 handles indirect indexed addressing with Y-register offset without page crossing for the CPU.
-// It reads from the address stored in the AR register, updates the instruction handler, and checks RDY state.
+// InstApINDy3 implements T5 of (zp),Y, no page crossed: dummy read at ar, which is already the final address;
+// the operation runs at T6.
 //
 //go:nosplit
 func (er *ControlUnit) InstApINDy3(cpu *CPU) {
@@ -315,8 +316,8 @@ func (er *ControlUnit) InstApINDy3(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApINDy4 performs an indirect indexed addressing mode operation with Y register and updates the CPU state.
-// If a page boundary is crossed during execution, it ensures proper handling and advances to the next instruction.
+// InstApINDy4 implements T5 of (zp),Y, page crossed: dummy read at the unfixed address ar, then fixes the high
+// byte (ar += $100); the operation runs at T6.
 //
 //go:nosplit
 func (er *ControlUnit) InstApINDy4(cpu *CPU) {
@@ -328,7 +329,8 @@ func (er *ControlUnit) InstApINDy4(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstAeABSx fetches an 8-bit immediate value, increments the program counter, and stores it in the address register (ar).
+// InstAeABSx implements T2 of abs,X reads (LDA, LDY, ALU ops, NOP abs,X, ...) with a page-crossing penalty:
+// reads the base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstAeABSx(cpu *CPU) {
@@ -341,9 +343,8 @@ func (er *ControlUnit) InstAeABSx(cpu *CPU) {
 	cpu.next = er.InstAeABSx1
 }
 
-// InstAeABSx1 handles the first step of the absolute-indexed addressing mode with the X register adjustment.
-// It combines the X register with the address register and determines the next instruction to execute.
-// Updates the address register (ar) and increments the program counter (pc).
+// InstAeABSx1 implements T3 of abs,X reads: reads the base high byte at PC, PC++, ar = high:(low+X)&$FF.
+// If no page was crossed the operation runs at T4 on ar, otherwise continues to InstAeABSx2.
 //
 //go:nosplit
 func (er *ControlUnit) InstAeABSx1(cpu *CPU) {
@@ -361,7 +362,8 @@ func (er *ControlUnit) InstAeABSx1(cpu *CPU) {
 	}
 }
 
-// InstAeABSx2 handles the Absolute Indexed X addressing mode with page crossing, updating the address and next operation.
+// InstAeABSx2 implements T4 of abs,X reads, page crossed only: dummy read at the unfixed address ar, then fixes
+// the high byte (ar += $100); the operation runs at T5.
 //
 //go:nosplit
 func (er *ControlUnit) InstAeABSx2(cpu *CPU) {
@@ -373,7 +375,8 @@ func (er *ControlUnit) InstAeABSx2(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstAeABSy initializes the address register with the value read from the program counter and sets the next instruction handler.
+// InstAeABSy implements T2 of abs,Y reads (LDA, LDX, LAX, LAS, ALU ops) with a page-crossing penalty: reads
+// the base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstAeABSy(cpu *CPU) {
@@ -386,7 +389,8 @@ func (er *ControlUnit) InstAeABSy(cpu *CPU) {
 	cpu.next = er.InstAeABSy1
 }
 
-// InstAeABSy1 fetches data, updates the address register, and determines the next instruction based on the address range.
+// InstAeABSy1 implements T3 of abs,Y reads: reads the base high byte at PC, PC++, ar = high:(low+Y)&$FF.
+// If no page was crossed the operation runs at T4 on ar, otherwise continues to InstAeABSy2.
 //
 //go:nosplit
 func (er *ControlUnit) InstAeABSy1(cpu *CPU) {
@@ -404,8 +408,8 @@ func (er *ControlUnit) InstAeABSy1(cpu *CPU) {
 	}
 }
 
-// InstAeABSy2 adjusts the address register by adding a stack offset and sets the next instruction from the operation table.
-// It ensures instruction execution respects memory boundary crossing conditions.
+// InstAeABSy2 implements T4 of abs,Y reads, page crossed only: dummy read at the unfixed address ar, then fixes
+// the high byte (ar += $100); the operation runs at T5.
 //
 //go:nosplit
 func (er *ControlUnit) InstAeABSy2(cpu *CPU) {
@@ -417,7 +421,8 @@ func (er *ControlUnit) InstAeABSy2(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstAeINDy executes the AE INDY instruction, updating the program counter and secondary address register, then sets the next operation.
+// InstAeINDy implements T2 of (zp),Y reads (LDA, LAX, ALU ops) with a page-crossing penalty: reads the
+// zero-page pointer at PC, PC++, ar2 = pointer.
 //
 //go:nosplit
 func (er *ControlUnit) InstAeINDy(cpu *CPU) {
@@ -430,7 +435,7 @@ func (er *ControlUnit) InstAeINDy(cpu *CPU) {
 	cpu.next = er.InstAeINDy1
 }
 
-// InstAeINDy1 reads data from the memory address specified by `ar2` and stores it in `ar`. Sets the next instruction handler.
+// InstAeINDy1 implements T3 of (zp),Y reads: reads the base address low byte from zero page at ar2, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstAeINDy1(cpu *CPU) {
@@ -442,8 +447,8 @@ func (er *ControlUnit) InstAeINDy1(cpu *CPU) {
 	cpu.next = er.InstAeINDy2
 }
 
-// InstAeINDy2 executes the second phase of the AE indirect Y-indexed addressing mode.
-// It reads a value from memory, combines it with the address register and Y register, and sets the next instruction.
+// InstAeINDy2 implements T4 of (zp),Y reads: reads the base high byte at (ar2+1) & $FF, ar = high:(low+Y)&$FF.
+// If no page was crossed the operation runs at T5 on ar, otherwise continues to InstAeINDy3.
 //
 //go:nosplit
 func (er *ControlUnit) InstAeINDy2(cpu *CPU) {
@@ -460,7 +465,8 @@ func (er *ControlUnit) InstAeINDy2(cpu *CPU) {
 	}
 }
 
-// InstAeINDy3 handles the addressing mode operation for instructions that cross a page boundary and updates the CPU state.
+// InstAeINDy3 implements T5 of (zp),Y reads, page crossed only: dummy read at the unfixed address ar, then fixes
+// the high byte (ar += $100); the operation runs at T6.
 //
 //go:nosplit
 func (er *ControlUnit) InstAeINDy3(cpu *CPU) {
@@ -472,7 +478,8 @@ func (er *ControlUnit) InstAeINDy3(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstMpZER is a memory operation instruction that reads data from memory into the address register (ar) and sets the next operation.
+// InstMpZER implements T2 of zero-page read-modify-write instructions: reads the zero-page address at PC,
+// PC++, ar = $00xx; continues to InstOpRMW.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpZER(cpu *CPU) {
@@ -485,7 +492,7 @@ func (er *ControlUnit) InstMpZER(cpu *CPU) {
 	cpu.next = er.InstOpRMW
 }
 
-// InstMpZERx executes a zero-page read operation, increments the program counter, and sets the next instruction.
+// InstMpZERx implements T2 of zp,X read-modify-write: reads the zero-page base address at PC, PC++, ar = base.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpZERx(cpu *CPU) {
@@ -498,9 +505,8 @@ func (er *ControlUnit) InstMpZERx(cpu *CPU) {
 	cpu.next = er.InstMpZERx1
 }
 
-// InstMpZERx1 performs a memory read operation at the address in `cpu.ar` and modifies the address by adding `cpu.x`.
-// If the memory read fails, the function returns immediately.
-// The adjusted address is constrained to an 8-bit boundary, and control proceeds to the `InstOpRMW` handler.
+// InstMpZERx1 implements T3 of zp,X RMW: dummy read at the unindexed base address ar, then ar = (base+X) & $FF
+// (wraps within page 0); continues to InstOpRMW.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpZERx1(cpu *CPU) {
@@ -511,7 +517,7 @@ func (er *ControlUnit) InstMpZERx1(cpu *CPU) {
 	cpu.next = er.InstOpRMW
 }
 
-// InstMpABS loads a byte from memory at the program counter into the address register and updates the next instruction.
+// InstMpABS implements T2 of absolute read-modify-write: reads the address low byte at PC, PC++, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpABS(cpu *CPU) {
@@ -524,9 +530,8 @@ func (er *ControlUnit) InstMpABS(cpu *CPU) {
 	cpu.next = er.InstMpABS1
 }
 
-// InstMpABS1 represents an instruction handler that modifies the address register (AR) with data fetched from memory.
-// It reads a byte from memory located at the program counter (PC), shifts it 8 bits left, and ORs it with the current AR.
-// The program counter is incremented, and the next instruction handler is set to a read-modify-write (RMW) operation.
+// InstMpABS1 implements T3 of absolute RMW: reads the address high byte at PC, PC++, ar |= high<<8;
+// continues to InstOpRMW.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpABS1(cpu *CPU) {
@@ -539,8 +544,7 @@ func (er *ControlUnit) InstMpABS1(cpu *CPU) {
 	cpu.next = er.InstOpRMW
 }
 
-// InstMpABSx fetches the next byte from memory, increments the program counter, and sets it in the address register.
-// It updates the CPU's next state to InstMpABSx1.
+// InstMpABSx implements T2 of abs,X read-modify-write: reads the base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpABSx(cpu *CPU) {
@@ -553,9 +557,8 @@ func (er *ControlUnit) InstMpABSx(cpu *CPU) {
 	cpu.next = er.InstMpABSx1
 }
 
-// InstMpABSx1 is a CPU instruction handler for addressing mode manipulation.
-// It reads the next byte from memory and uses it as part of the absolute address computation.
-// Updates the address register (ar) with the computed address and determines the next instruction handler.
+// InstMpABSx1 implements T3 of abs,X RMW: reads the base high byte at PC, PC++, ar = high:(low+X)&$FF
+// (carry not applied); continues to InstMpABSx3 if the page was crossed, else InstMpABSx2.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpABSx1(cpu *CPU) {
@@ -573,8 +576,8 @@ func (er *ControlUnit) InstMpABSx1(cpu *CPU) {
 	}
 }
 
-// InstMpABSx2 performs an absolute memory read operation and checks for page crossing issues.
-// It sets the next instruction to a read-modify-write operation if the memory read is successful.
+// InstMpABSx2 implements T4 of abs,X RMW, no page crossed: dummy read at ar, which is already the final
+// address; continues to InstOpRMW.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpABSx2(cpu *CPU) {
@@ -585,7 +588,8 @@ func (er *ControlUnit) InstMpABSx2(cpu *CPU) {
 	cpu.next = er.InstOpRMW
 }
 
-// InstMpABSx3 performs an operation using absolute addressing with additional adjustments and transitions to the next instruction.
+// InstMpABSx3 implements T4 of abs,X RMW, page crossed: dummy read at the unfixed address ar, then fixes the
+// high byte (ar += $100); continues to InstOpRMW.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpABSx3(cpu *CPU) {
@@ -597,7 +601,8 @@ func (er *ControlUnit) InstMpABSx3(cpu *CPU) {
 	cpu.next = er.InstOpRMW
 }
 
-// InstMpABSy sets the address register (ar) based on the byte at the program counter, then sets the next instruction handler.
+// InstMpABSy implements T2 of abs,Y read-modify-write (undocumented SLO/RLA/SRE/RRA/DCP/ISC): reads the base
+// low byte at PC, PC++, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpABSy(cpu *CPU) {
@@ -610,7 +615,8 @@ func (er *ControlUnit) InstMpABSy(cpu *CPU) {
 	cpu.next = er.InstMpABSy1
 }
 
-// InstMpABSy1 performs memory page addressing mode with Y register offset, updating `ar` and determining the next instruction.
+// InstMpABSy1 implements T3 of abs,Y RMW: reads the base high byte at PC, PC++, ar = high:(low+Y)&$FF
+// (carry not applied); continues to InstMpABSy3 if the page was crossed, else InstMpABSy2.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpABSy1(cpu *CPU) {
@@ -628,8 +634,8 @@ func (er *ControlUnit) InstMpABSy1(cpu *CPU) {
 	}
 }
 
-// InstMpABSy2 handles the zero-page no-cross memory access and assigns the next instruction to a read-modify-write operation.
-// It reads from the address register; if unsuccessful, it stops. Otherwise, it sets the next handler to InstOpRMW.
+// InstMpABSy2 implements T4 of abs,Y RMW, no page crossed: dummy read at ar, which is already the final
+// address; continues to InstOpRMW.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpABSy2(cpu *CPU) {
@@ -640,7 +646,8 @@ func (er *ControlUnit) InstMpABSy2(cpu *CPU) {
 	cpu.next = er.InstOpRMW
 }
 
-// InstMpABSy3 adjusts the address register and sets up the next operation, handling page crossing scenarios.
+// InstMpABSy3 implements T4 of abs,Y RMW, page crossed: dummy read at the unfixed address ar, then fixes the
+// high byte (ar += $100); continues to InstOpRMW.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpABSy3(cpu *CPU) {
@@ -652,8 +659,8 @@ func (er *ControlUnit) InstMpABSy3(cpu *CPU) {
 	cpu.next = er.InstOpRMW
 }
 
-// InstMpINDx loads an operand from the program counter into the ar2 register and advances the program counter.
-// Sets the next CPU instruction handler to InstMpINDx1. Returns immediately if the read operation fails.
+// InstMpINDx implements T2 of (zp,X) read-modify-write (undocumented): reads the zero-page pointer at PC,
+// PC++, ar2 = pointer.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpINDx(cpu *CPU) {
@@ -666,7 +673,7 @@ func (er *ControlUnit) InstMpINDx(cpu *CPU) {
 	cpu.next = er.InstMpINDx1
 }
 
-// InstMpINDx1 performs indexed indirect addressing mode update. Adjusts ar2 with x, wraps it, and sets the next operation.
+// InstMpINDx1 implements T3 of (zp,X) RMW: dummy read at the unindexed pointer ar2, then ar2 = (pointer+X) & $FF.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpINDx1(cpu *CPU) {
@@ -677,7 +684,7 @@ func (er *ControlUnit) InstMpINDx1(cpu *CPU) {
 	cpu.next = er.InstMpINDx2
 }
 
-// InstMpINDx2 reads data from the memory address in ar2, updates ar with this value if successful, and sets the next instruction.
+// InstMpINDx2 implements T4 of (zp,X) RMW: reads the effective address low byte from zero page at ar2, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpINDx2(cpu *CPU) {
@@ -689,7 +696,8 @@ func (er *ControlUnit) InstMpINDx2(cpu *CPU) {
 	cpu.next = er.InstMpINDx3
 }
 
-// InstMpINDx3 performs an indexed memory read, updates the address register, and sets the next instruction handler.
+// InstMpINDx3 implements T5 of (zp,X) RMW: reads the effective address high byte at (ar2+1) & $FF (wraps
+// within page 0), ar |= high<<8; continues to InstOpRMW.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpINDx3(cpu *CPU) {
@@ -701,7 +709,8 @@ func (er *ControlUnit) InstMpINDx3(cpu *CPU) {
 	cpu.next = er.InstOpRMW
 }
 
-// InstMpINDy reads a byte from memory at the program counter, increments the program counter, and updates ar2 and next state.
+// InstMpINDy implements T2 of (zp),Y read-modify-write (undocumented): reads the zero-page pointer at PC,
+// PC++, ar2 = pointer.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpINDy(cpu *CPU) {
@@ -714,7 +723,7 @@ func (er *ControlUnit) InstMpINDy(cpu *CPU) {
 	cpu.next = er.InstMpINDy1
 }
 
-// InstMpINDy1 reads data using the CPU's ar2 register, updates the ar register, and sets the next operation to InstMpINDy2.
+// InstMpINDy1 implements T3 of (zp),Y RMW: reads the base address low byte from zero page at ar2, ar = low.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpINDy1(cpu *CPU) {
@@ -726,7 +735,8 @@ func (er *ControlUnit) InstMpINDy1(cpu *CPU) {
 	cpu.next = er.InstMpINDy2
 }
 
-// InstMpINDy2 handles the indirect indexed addressing mode logic by adjusting the address register and setting the next instruction.
+// InstMpINDy2 implements T4 of (zp),Y RMW: reads the base high byte at (ar2+1) & $FF, ar = high:(low+Y)&$FF
+// (carry not applied); continues to InstMpINDy4 if the page was crossed, else InstMpINDy3.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpINDy2(cpu *CPU) {
@@ -743,7 +753,8 @@ func (er *ControlUnit) InstMpINDy2(cpu *CPU) {
 	}
 }
 
-// InstMpINDy3 handles the memory instruction with indirect addressing, updating the CPU's next operation if successful.
+// InstMpINDy3 implements T5 of (zp),Y RMW, no page crossed: dummy read at ar, which is already the final
+// address; continues to InstOpRMW.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpINDy3(cpu *CPU) {
@@ -754,8 +765,8 @@ func (er *ControlUnit) InstMpINDy3(cpu *CPU) {
 	cpu.next = er.InstOpRMW
 }
 
-// InstMpINDy4 handles indirect indexed addressing with Y register offset and handles potential page crossing.
-// If a page boundary is crossed, the function adjusts the address register and sets the next operation to InstOpRMW.
+// InstMpINDy4 implements T5 of (zp),Y RMW, page crossed: dummy read at the unfixed address ar, then fixes the
+// high byte (ar += $100); continues to InstOpRMW.
 //
 //go:nosplit
 func (er *ControlUnit) InstMpINDy4(cpu *CPU) {
@@ -767,7 +778,8 @@ func (er *ControlUnit) InstMpINDy4(cpu *CPU) {
 	cpu.next = er.InstOpRMW
 }
 
-// InstOpRMW reads data from the address in the CPU's address register, stores it in the `rmw` buffer, and sets the next operation.
+// InstOpRMW implements the first common RMW cycle after any InstMp* mode: real read of the operand at ar into
+// the rmw buffer.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRMW(cpu *CPU) {
@@ -779,7 +791,8 @@ func (er *ControlUnit) InstOpRMW(cpu *CPU) {
 	cpu.next = er.InstOpRMW1
 }
 
-// InstOpRMW1 executes the second phase of a read-modify-write operation by writing the modified value and updating the next instruction.
+// InstOpRMW1 implements the second common RMW cycle: dummy write of the unmodified rmw value back to ar; the
+// opcode's operation (opTable) then modifies it and performs the final write.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpRMW1(cpu *CPU) {
@@ -787,9 +800,7 @@ func (er *ControlUnit) InstOpRMW1(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstOpLDA loads a byte from memory at the address in the address register (AR) into the accumulator (A).
-// Updates the negative (N) and zero (Z) flags based on the loaded value.
-// Sets the next instruction to `InstOpINI` if reading from memory is successful; does nothing otherwise.
+// InstOpLDA is the last cycle of LDA with a memory operand: reads ar into A and sets N/Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpLDA(cpu *CPU) {
@@ -803,7 +814,7 @@ func (er *ControlUnit) InstOpLDA(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiLDA loads a byte from memory into the accumulator, updates the negative and zero flags, and sets the next instruction.
+// InstOiLDA is T2 of LDA #imm: reads the immediate at PC, PC++, loads it into A and sets N/Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiLDA(cpu *CPU) {
@@ -818,7 +829,7 @@ func (er *ControlUnit) InstOiLDA(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpLDX loads a value from memory into the X register and updates the negative and zero flags.
+// InstOpLDX is the last cycle of LDX with a memory operand: reads ar into X and sets N/Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpLDX(cpu *CPU) {
@@ -832,7 +843,7 @@ func (er *ControlUnit) InstOpLDX(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiLDX loads a byte from memory into the X register, updating the negative and zero flags, and sets the next instruction.
+// InstOiLDX is T2 of LDX #imm: reads the immediate at PC, PC++, loads it into X and sets N/Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiLDX(cpu *CPU) {
@@ -847,6 +858,8 @@ func (er *ControlUnit) InstOiLDX(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
+// InstOpLDY is the last cycle of LDY with a memory operand: reads ar into Y and sets N/Z.
+//
 //go:nosplit
 func (er *ControlUnit) InstOpLDY(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
@@ -859,7 +872,7 @@ func (er *ControlUnit) InstOpLDY(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOiLDY loads a value into the Y register, updates the negative and zero flags, and sets the next instruction handler.
+// InstOiLDY is T2 of LDY #imm: reads the immediate at PC, PC++, loads it into Y and sets N/Z.
 //
 //go:nosplit
 func (er *ControlUnit) InstOiLDY(cpu *CPU) {
@@ -876,8 +889,7 @@ func (er *ControlUnit) InstOiLDY(cpu *CPU) {
 
 // Store
 
-// InstOpSTA stores the value in the accumulator (A register) into memory at the address stored in the address register (AR).
-// It updates the next CPU instruction handler to InstOpINI.
+// InstOpSTA is the last cycle of STA: writes A to ar.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSTA(cpu *CPU) {
@@ -885,7 +897,7 @@ func (er *ControlUnit) InstOpSTA(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpSTX stores the value of the X register into memory at the address specified by the AR register and sets the next instruction.
+// InstOpSTX is the last cycle of STX: writes X to ar.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSTX(cpu *CPU) {
@@ -893,7 +905,7 @@ func (er *ControlUnit) InstOpSTX(cpu *CPU) {
 	cpu.next = er.InstOpINI
 }
 
-// InstOpSTY stores the value of the Y register into memory at the address in the address register and sets the next instruction.
+// InstOpSTY is the last cycle of STY: writes Y to ar.
 //
 //go:nosplit
 func (er *ControlUnit) InstOpSTY(cpu *CPU) {
