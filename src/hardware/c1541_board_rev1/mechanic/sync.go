@@ -127,12 +127,9 @@ func (j *Sync) SyncFound() bool {
 	return false
 }
 
-// SetSyncOutput is ignored: Sync mode has no read electronics timing.
-func (j *Sync) SetSyncOutput(_ func(sync bool)) {
-}
-
-// LatchByte is ignored: in Sync mode ReadByte reads the disk directly.
-func (j *Sync) LatchByte() {
+// DataBit returns no data: Sync mode has no read electronics timing.
+func (j *Sync) DataBit() bool {
+	return false
 }
 
 // LoadWriteRegister is ignored: in Sync mode WriteByte writes the disk directly.

@@ -22,19 +22,6 @@ const (
 	// 0xFF bytes to synchronize with the disk data stream.
 	syncByte = 0xff
 
-	// syncBits represents the number of consecutive sync bits required
-	// before considering the head synchronized with the disk data stream.
-	// Real hardware (74LS133 / Gate Array) triggers /SYNC after 10 consecutive
-	// 1-bits (approximately 1.25 bytes). Since we work at byte granularity,
-	// we count 8 bits per 0xFF byte and require 10 bits total.
-	syncBits = 10
-
-	// bitCellsPerByte is the number of bit cells per byte of the track (the bits
-	// shifted by UD2/UD3 for one byte). The bit cell clock is QB of UF4 (74LS193), i.e.
-	// 4 pulses of the encoder/decoder clock 16 MHz / (16-d) from UE7: one bit cell
-	// = 3.25/3.50/3.75/4.00 µs and one byte = 26/28/30/32 µs for d = 3/2/1/0.
-	bitCellsPerByte = 8
-
 	// motorSpinUpDelay specifies the time in microseconds required for the
 	// drive motor to reach operational speed after being activated.
 	// The 1541 motor takes approximately 300ms to stabilize.
@@ -104,19 +91,11 @@ type IMechanic interface {
 	// timing of the read/write electronics derives from it.
 	BitCellClock()
 
-	ReadByte() uint8
+	// DataBit returns the read data line for the current bit cell (serial input
+	// of the read shift register UD2, 74LS164).
+	DataBit() bool
 
 	WriteByte(data uint8)
-
-	SyncFound() bool
-
-	// SetSyncOutput connects the SYNC line output (true = SYNC active, read mode
-	// only): on the board it drives P̅L̅ of UE3 (74LS191) through !BLOCK SYNC.
-	SetSyncOutput(out func(sync bool))
-
-	// LatchByte latches the read shift register into the VIA2 Port A input latch
-	// (on BYTE SYNC, CA1).
-	LatchByte()
 
 	// LoadWriteRegister loads VIA2 Port A into the write shift register UD3
 	// (UF3B: UE3 count 7 and UF4 QA·QB).

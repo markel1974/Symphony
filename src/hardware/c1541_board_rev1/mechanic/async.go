@@ -132,8 +132,18 @@ func (j *Async) BitCellClock() {
 	}
 	j.bitCells = 0
 	// Disk ALWAYS rotates, even during head movement (hardware-faithful behavior)
-	j.head.ReadWrite(j.disk)
+	j.head.ByteTime(j.disk)
 	j.disk.Rotate()
+}
+
+// DataBit returns the read data line for the current bit cell (UD2 serial input):
+// the bit of the byte under the head, MSB first. No data while the motor is off
+// or spinning up (no flux under the head).
+func (j *Async) DataBit() bool {
+	if !j.motor.IsActive() || j.motor.SpinningUp() {
+		return false
+	}
+	return j.head.DataBit(j.disk, j.bitCells)
 }
 
 // WriteByte stores the VIA2 Port A output value (loaded into UD3 by UF3B, then written to disk).
@@ -141,35 +151,9 @@ func (j *Async) WriteByte(data uint8) {
 	j.head.WriteByte(data)
 }
 
-// ReadByte retrieves the next byte of data from the Mechanic if the motor is active. Returns 0 if the motor is off.
-func (j *Async) ReadByte() uint8 {
-	return j.head.ReadByte()
-}
-
-// SetSyncOutput connects the SYNC line output of the read electronics.
-func (j *Async) SetSyncOutput(out func(sync bool)) {
-	j.head.SetSyncOutput(out)
-}
-
-// LatchByte latches the read shift register into the VIA2 Port A input latch.
-func (j *Async) LatchByte() {
-	j.head.LatchByte()
-}
-
 // LoadWriteRegister loads VIA2 Port A into the write shift register UD3.
 func (j *Async) LoadWriteRegister() {
 	j.head.LoadWriteRegister()
-}
-
-// SyncFound checks if the mechanic has detected a synchronization state based on motor status and sync counter value.
-//
-// When the motor is inactive, returns true (no sync required when not spinning).
-// When the motor is active, checks if the head has detected the required number of sync bytes.
-func (j *Async) SyncFound() bool {
-	if !j.motor.IsActive() {
-		return true
-	}
-	return j.head.HasSync()
 }
 
 // SetMotor controls the state of the motor. Enables spin-up delay if turning on from an off state.
