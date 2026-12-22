@@ -3,15 +3,22 @@ package gcr
 import (
 	"fmt"
 	"log"
+	"math/rand"
 )
 
 //https://www.pagetable.com/?p=1070
 
 // Disk represents a storage medium comprising multiple tracks that can store and manage data.
 // It maintains the current track and indicates whether the disk is usable.
+//
+// tracks holds the physical tracks (index = track number, 0 = unused). The head
+// positions are half-tracks: even half-tracks are physical tracks, odd half-tracks
+// are the space between two tracks (betweenTrack), computed live from the two
+// neighbours instead of being stored.
 type Disk struct {
-	halfTracks   []*Track
-	currentTrack *Track
+	tracks       []*Track
+	halfTracks   []headTrack
+	currentTrack headTrack
 	usable       bool
 	wp           bool
 }
@@ -19,21 +26,31 @@ type Disk struct {
 // NewDisk initializes a new Disk instance with tracks and sets it as usable with the start track as the current track.
 func NewDisk(wp bool) *Disk {
 	halfTrackStart := getHalfTrackStart()
+	halfTrackCount := getHalfTrackCount()
 	g := &Disk{
 		wp:         wp,
-		halfTracks: make([]*Track, getHalfTrackCount()),
+		tracks:     make([]*Track, halfTrackCount/2),
+		halfTracks: make([]headTrack, halfTrackCount),
 		usable:     true,
 	}
+	for idx := range g.tracks {
+		trackIdx := uint8(idx)
+		valid := trackIdx*2 >= halfTrackStart
+		g.tracks[idx] = NewTrack(trackIdx, valid, getTrackSectors(trackIdx), valid, false)
+	}
+	// Read noise between tracks: random, but deterministic per disk instance.
+	rng := rand.New(rand.NewSource(1541))
 	for idx := range g.halfTracks {
-		halfTrackIdx := uint8(idx)
-		trackIdx := halfTrackIdx >> 1
-		valid := halfTrackIdx >= halfTrackStart
-		readable := false
-		if valid {
-			readable = halfTrackIdx&1 == 0
+		trackIdx := idx >> 1
+		if idx&1 == 0 {
+			g.halfTracks[idx] = g.tracks[trackIdx]
+			continue
 		}
-		track := NewTrack(trackIdx, valid, getTrackSectors(trackIdx), readable, false)
-		g.halfTracks[idx] = track
+		var upper *Track
+		if trackIdx+1 < len(g.tracks) {
+			upper = g.tracks[trackIdx+1]
+		}
+		g.halfTracks[idx] = newBetweenTrack(g.tracks[trackIdx], upper, rng)
 	}
 	g.currentTrack = g.halfTracks[halfTrackStart]
 	return g
@@ -63,17 +80,12 @@ func (g *Disk) Load(image []byte) error {
 		id1 = bam[162]
 		id2 = bam[163]
 	}
-	for _, halfTrack := range g.halfTracks {
-		if !halfTrack.Valid() {
+	for _, track := range g.tracks {
+		if !track.Valid() {
 			continue
 		}
-		index := halfTrack.Index()
-		offset := getTrackOffset(index)
-		if err := halfTrack.Load(image, hLen, id1, id2, offset); err != nil {
+		if err := track.Load(image, hLen, id1, id2, getTrackOffset(track.Index())); err != nil {
 			return err
-		}
-		if !halfTrack.Readable() {
-			halfTrack.ApplyNoise()
 		}
 	}
 	g.currentTrack = g.halfTracks[getHalfTrackStart()]
@@ -114,7 +126,7 @@ func (g *Disk) TrackLen() int {
 
 // MicroSecPerByte returns the number of microseconds required to process a single byte for the current track.
 func (g *Disk) MicroSecPerByte() int {
-	return getMicroSecPerByte(g.currentTrack.trackIdx)
+	return getMicroSecPerByte(g.currentTrack.Index())
 }
 
 // TrackSectors returns the number of sectors in the current track of the disk.

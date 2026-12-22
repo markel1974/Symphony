@@ -74,7 +74,10 @@ func TestTrackLoadLayout(t *testing.T) {
 			t.Fatalf("track %d: len = %d, want %d", tr, track.Len(), size)
 		}
 		gap := interSectorGap(n, size)
-		d := track.data
+		// Undo the per-track start angle: sector 0 starts at track.skew.
+		d := make([]byte, 0, size)
+		d = append(d, track.data[track.skew:]...)
+		d = append(d, track.data[:track.skew]...)
 		pos := 0
 		for s := uint8(0); s < n; s++ {
 			for i := 0; i < syncLen; i++ {

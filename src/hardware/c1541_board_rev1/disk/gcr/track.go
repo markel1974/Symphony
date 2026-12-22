@@ -14,6 +14,7 @@ type Track struct {
 	data     []uint8
 	sectors  uint8
 	cursor   uint32
+	skew     uint32 // angular position (byte index) where sector 0 starts, see Load
 	rng      *rand.Rand
 }
 
@@ -69,7 +70,11 @@ func (t *Track) Sectors() uint8 {
 //     allocation rule, not a physical layout);
 //   - after each data block an inter-sector gap of $55 computed as the ROM does
 //     (see interSectorGap);
-//   - the remainder of the track (tail gap) after the last sector, before sector 0.
+//   - the remainder of the track (tail gap) after the last sector, before sector 0;
+//   - the whole track rotated by a per-track start angle (skew): the ROM formats
+//     one track at a time and starts writing wherever the disk happens to be, so
+//     on a real disk sector 0 of adjacent tracks is not angularly aligned. The
+//     skew is pseudo-random but deterministic (seeded by the track number).
 //
 // diskImage is the whole d64; headerLen the image header size; id1/id2 the disk ID;
 // trackOffset the index of the first sector of this track in the image.
@@ -94,31 +99,12 @@ func (t *Track) Load(diskImage []byte, headerLen uint8, id1 uint8, id2 uint8, tr
 	if tail := totalTrackBytes - trackBuffer.Len(); tail > 0 {
 		trackBuffer.Write(createGap(tail))
 	}
-	t.data = trackBuffer.Bytes()
+	layout := trackBuffer.Bytes()
+	t.skew = uint32(t.rng.Intn(len(layout)))
+	t.data = make([]uint8, len(layout))
+	copy(t.data[t.skew:], layout)
+	copy(t.data, layout[len(layout)-int(t.skew):])
 	return nil
-}
-
-// ApplyNoise introduces random bit-level corruption to the track data at predefined probabilities for data and gap bytes.
-func (t *Track) ApplyNoise() {
-	const dataCorruptionChance float32 = 0.03 // 3% probabilità per i byte di dati/header
-	const gapCorruptionChance float32 = 0.10  // 10% probabilità per i byte di gap
-	const syncMark byte = 0xFF
-	const gapFill byte = 0x55
-	for i, b := range t.data {
-		if b == syncMark {
-			continue
-		}
-		var chance float32
-		if b == gapFill {
-			chance = gapCorruptionChance
-		} else {
-			chance = dataCorruptionChance
-		}
-		if t.rng.Float32() < chance {
-			bitToFlip := uint8(1 << t.rng.Intn(8))
-			t.data[i] = b ^ bitToFlip
-		}
-	}
 }
 
 // Cursor returns the current cursor position of the track as an unsigned 32-bit integer.
@@ -133,15 +119,7 @@ func (t *Track) Cursor() uint32 {
 // rounding reaches the end of the track (pos == len(data)), the cursor wraps to 0
 // because angle 2pi coincides with 0. On an empty track the cursor is forced to 0.
 func (t *Track) Enter(oldCursor, oldLen uint32) {
-	if oldLen == 0 || len(t.data) == 0 {
-		t.cursor = 0
-		return
-	}
-	pos := (uint64(oldCursor)*uint64(len(t.data)) + uint64(oldLen)/2) / uint64(oldLen)
-	if pos >= uint64(len(t.data)) {
-		pos = 0
-	}
-	t.cursor = uint32(pos)
+	t.cursor = scalePos(oldCursor, oldLen, uint32(len(t.data)))
 }
 
 // Leave is a no-op placeholder. Historically the track kept a write counter that

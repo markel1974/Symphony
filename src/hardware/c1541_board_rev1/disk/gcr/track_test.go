@@ -28,7 +28,7 @@ func TestDiskWriteRotateIsContiguous(t *testing.T) {
 		d.Write(b)
 		d.Rotate()
 	}
-	tr := d.currentTrack
+	tr := d.currentTrack.(*Track)
 	if tr.Len() != realTrackSizeBytesZone3 {
 		t.Fatalf("track len = %d, want %d", tr.Len(), realTrackSizeBytesZone3)
 	}
