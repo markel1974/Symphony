@@ -50,7 +50,8 @@ type Head struct {
 	direction        int
 	seekTime         int
 	writing          bool
-	dataWrite        int
+	pra              uint8 // last value on VIA2 Port A: what the write shift register reloads every byte time
+	dataWrite        int   // pending "new byte" marker (notReady = no new byte since last byte time); drives BYTE READY in write mode
 	dataRead         int
 	syncBits         int
 	vibrationFactor  float64
@@ -118,6 +119,7 @@ func (h *Head) Reset() {
 	h.seekTime = 0
 	h.direction = directionNone
 	h.writing = false
+	h.pra = 0
 	h.syncBits = 0
 	h.dataWrite = notReady
 	h.dataRead = notReady
@@ -171,12 +173,19 @@ func (h *Head) DecayVibration() {
 	}
 }
 
-// WriteByte sets the byte value to be written by assigning it to the `dataWrite` field of the Head instance.
+// WriteByte is called on every CPU write to VIA2 Port A.
 //
-// Safety checks: only writes if in write mode and the data buffer is ready (not already occupied).
-// This prevents data corruption if called outside write mode or when buffer is busy.
+// HARDWARE BEHAVIOR:
+// Port A is a latch feeding the write shift register. The latch always holds
+// the last value stored by the CPU (in any mode), and a later store simply
+// replaces an earlier one. In write mode the shift register reloads the latch
+// at every byte time, whether or not the CPU updated it.
+//
+// pra always tracks the latch. In write mode dataWrite additionally marks that
+// a new byte is pending for the next byte time (used for BYTE READY).
 func (h *Head) WriteByte(d uint8) {
-	if h.writing && h.dataWrite == notReady {
+	h.pra = d
+	if h.writing {
 		h.dataWrite = int(d)
 	}
 }
@@ -195,11 +204,12 @@ func (h *Head) ReadByte() uint8 {
 // ReadWrite performs read or write operations with the disk based on the current writing mode of the head.
 func (h *Head) ReadWrite(disk disk.IDisk) {
 	if h.writing {
-		if h.dataWrite != notReady {
-			h.dumpWrite(uint8(h.dataWrite))
-			disk.Write(uint8(h.dataWrite))
-			h.dataWrite = notReady
-		}
+		// The write shift register reloads Port A every byte time and always
+		// writes it: if the CPU did not store a new byte, the previous one is
+		// written again (hardware-faithful continuous write).
+		h.dataWrite = notReady
+		h.dumpWrite(h.pra)
+		disk.Write(h.pra)
 	} else {
 		current := disk.Read()
 		if current == syncByte {

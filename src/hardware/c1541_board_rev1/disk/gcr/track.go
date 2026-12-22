@@ -213,6 +213,11 @@ func (t *Track) Next() uint8 {
 // transitions" blank state of a real formatted disk. This is what allows the
 // 1541 ROM's hardware formatting routine to write headers and data onto a blank
 // disk: the bytes land in the freshly allocated buffer instead of being discarded.
+//
+// Write does NOT advance the cursor: disk rotation is driven exclusively by the
+// motor (Disk.Rotate → Track.Advance), exactly once per byte time, in both read
+// and write mode. Advancing here too would place written bytes on alternate
+// positions.
 func (t *Track) Write(data uint8) {
 	if len(t.data) == 0 {
 		t.allocate()
@@ -222,7 +227,6 @@ func (t *Track) Write(data uint8) {
 		return
 	}
 	t.data[t.cursor] = data
-	t.cursor = (t.cursor + 1) % uint32(len(t.data))
 }
 
 // allocate materialises the track's data buffer to its full physical length

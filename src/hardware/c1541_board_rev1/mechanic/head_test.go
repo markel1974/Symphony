@@ -256,8 +256,11 @@ func TestHeadByteReady(t *testing.T) {
 func TestHeadWriteByte(t *testing.T) {
 	head := NewHead(nil, nil, "TEST", 0)
 
-	// Not in write mode: WriteByte should be ignored
+	// Read mode: the Port A latch is updated, but no byte is pending.
 	head.WriteByte(0x42)
+	if head.pra != 0x42 {
+		t.Errorf("pra = %#x, want 0x42 (latch updated in read mode)", head.pra)
+	}
 	if head.dataWrite != notReady {
 		t.Errorf("dataWrite = %d, want notReady (not in write mode)", head.dataWrite)
 	}
@@ -268,10 +271,56 @@ func TestHeadWriteByte(t *testing.T) {
 		t.Errorf("dataWrite = %d, want 0x42", head.dataWrite)
 	}
 
-	// Buffer occupied: WriteByte should be ignored
+	// A later store replaces the earlier one (latch semantics: last value wins).
 	head.WriteByte(0x99)
-	if head.dataWrite != 0x42 {
-		t.Errorf("dataWrite = %d, want 0x42 (buffer occupied)", head.dataWrite)
+	if head.dataWrite != 0x99 || head.pra != 0x99 {
+		t.Errorf("dataWrite = %#x pra = %#x, want 0x99 (last store wins)", head.dataWrite, head.pra)
+	}
+}
+
+// TestHeadContinuousWrite verifies that in write mode the head writes the Port A
+// latch at every byte time, repeating the last value when the CPU does not store
+// a new one (hardware shift register reload).
+func TestHeadContinuousWrite(t *testing.T) {
+	head := NewHead(nil, nil, "TEST", 0)
+	d := newStubDisk()
+	d.data = make([]byte, 8)
+
+	head.SetWritingMode(true)
+	head.WriteByte(0xFF)
+	for i := 0; i < 5; i++ { // 5 byte times, CPU stores only once
+		head.ReadWrite(d)
+		d.Rotate()
+	}
+	head.WriteByte(0x55)
+	head.ReadWrite(d)
+	d.Rotate()
+	head.ReadWrite(d) // no new store: 0x55 repeated
+	d.Rotate()
+
+	want := []byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x55, 0x55, 0x00}
+	for i, b := range want {
+		if d.data[i] != b {
+			t.Errorf("disk data[%d] = %#x, want %#x", i, d.data[i], b)
+		}
+	}
+	if d.writeCalls != 7 {
+		t.Errorf("disk.Write() calls = %d, want 7 (one per byte time)", d.writeCalls)
+	}
+}
+
+// TestHeadWriteUsesLatchLoadedInReadMode verifies that a value stored to Port A
+// before switching to write mode is the one written at the first byte time.
+func TestHeadWriteUsesLatchLoadedInReadMode(t *testing.T) {
+	head := NewHead(nil, nil, "TEST", 0)
+	d := newStubDisk()
+	d.data = make([]byte, 4)
+
+	head.WriteByte(0xFF) // read mode
+	head.SetWritingMode(true)
+	head.ReadWrite(d)
+	if d.data[0] != 0xFF {
+		t.Errorf("disk data[0] = %#x, want 0xff (latch loaded before write mode)", d.data[0])
 	}
 }
 
