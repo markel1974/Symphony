@@ -303,6 +303,13 @@ func (gr *GraphicsUnit) ResetLineIndex() {
 	gr.lineIndex = 0
 }
 
+// offset returns the beam x of the next 8 pixels to draw.
+//
+//go:nosplit
+func (gr *GraphicsUnit) offset() int {
+	return gr.baseOffset
+}
+
 // ResetOffset resets the base offset of the GraphicsUnit to its default value of 0.
 func (gr *GraphicsUnit) ResetOffset() {
 	gr.baseOffset = 0

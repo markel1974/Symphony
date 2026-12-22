@@ -264,7 +264,6 @@ func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
 		vic.sprites.ActivateSprite(3)
-		vic.sprites.LatchAttributes()
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
 	}
@@ -319,7 +318,6 @@ func (vic *VIC) phaseSprite4DMAPhase1() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite4) != 0 {
 		vic.sprites.ActivateSprite(4)
-		vic.sprites.LatchAttributes()
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
 	}
@@ -356,7 +354,6 @@ func (vic *VIC) phaseSprite5DMAPhase1() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite5) != 0 {
 		vic.sprites.ActivateSprite(5)
-		vic.sprites.LatchAttributes()
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
 	}
@@ -393,7 +390,6 @@ func (vic *VIC) phaseSprite6DMAPhase1() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite6) != 0 {
 		vic.sprites.ActivateSprite(6)
-		vic.sprites.LatchAttributes()
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
 	}
@@ -426,7 +422,6 @@ func (vic *VIC) phaseSprite7DMAPhase1() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite7) != 0 {
 		vic.sprites.ActivateSprite(7)
-		vic.sprites.LatchAttributes()
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
 	}
@@ -484,7 +479,7 @@ func (vic *VIC) phaseSetupBadLineCheck() {
 func (vic *VIC) phaseSetupRasterXReset() {
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		vic.graphics.DrawBackground()
+		vic.drawColumnBackground()
 	}
 	vic.memory.AccessRefresh()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -503,7 +498,7 @@ func (vic *VIC) phaseSetupRasterXReset() {
 func (vic *VIC) phaseSetupVCounterLoad() {
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		vic.graphics.DrawBackground()
+		vic.drawColumnBackground()
 	}
 	vic.memory.AccessRefresh()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -523,7 +518,7 @@ func (vic *VIC) phaseSetupVCounterLoad() {
 func (vic *VIC) phaseSetupRCounterCheckAndSpritePipe1() {
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		vic.graphics.DrawBackground()
+		vic.drawColumnBackground()
 	}
 	vic.memory.AccessRefresh()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -552,7 +547,7 @@ func (vic *VIC) phaseSetupRCounterCheckAndSpritePipe1() {
 func (vic *VIC) phaseDisplayFirstFetchAndSpritePipe2() {
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		vic.graphics.DrawBackground()
+		vic.drawColumnBackground()
 	}
 	vic.graphics.FetchMemory(vic.rasterY)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -582,11 +577,7 @@ func (vic *VIC) phaseDisplayMainFetchC40() {
 	vic.borders.Column40Update(vic.rasterY)
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		if vic.borders.VerticalFlipFlop() {
-			vic.graphics.DrawBackground()
-		} else {
-			vic.graphics.DrawForeground()
-		}
+		vic.drawColumnDisplay()
 	}
 	vic.graphics.FetchMemory(vic.rasterY)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -615,11 +606,7 @@ func (vic *VIC) phaseDisplayMainFetchC38() {
 
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		if vic.borders.VerticalFlipFlop() {
-			vic.graphics.DrawBackground()
-		} else {
-			vic.graphics.DrawForeground()
-		}
+		vic.drawColumnDisplay()
 	}
 	vic.graphics.FetchMemory(vic.rasterY)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -648,11 +635,7 @@ func (vic *VIC) phaseDisplayMainFetchC38() {
 func (vic *VIC) phaseDisplayMainFetch() {
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		if vic.borders.VerticalFlipFlop() {
-			vic.graphics.DrawBackground()
-		} else {
-			vic.graphics.DrawForeground()
-		}
+		vic.drawColumnDisplay()
 	}
 	// Pipelining
 	vic.graphics.FetchMemory(vic.rasterY) //phi1
@@ -681,11 +664,7 @@ func (vic *VIC) phaseDisplayMainFetch() {
 func (vic *VIC) phaseDMASetupAndTeardownLastFetch() {
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		if vic.borders.VerticalFlipFlop() {
-			vic.graphics.DrawBackground()
-		} else {
-			vic.graphics.DrawForeground()
-		}
+		vic.drawColumnDisplay()
 	}
 	vic.graphics.FetchMemory(vic.rasterY)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -707,11 +686,7 @@ func (vic *VIC) phaseTeardownIdle() {
 	vic.borders.Column38Apply()
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		if vic.borders.VerticalFlipFlop() {
-			vic.graphics.DrawBackground()
-		} else {
-			vic.graphics.DrawForeground()
-		}
+		vic.drawColumnDisplay()
 	}
 	vic.memory.AccessIdle()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -732,7 +707,7 @@ func (vic *VIC) phaseTeardownCommitSpriteFlags() {
 	vic.sprites.CommitSpriteFlags()
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		vic.graphics.DrawBackground()
+		vic.drawColumnBackground()
 	}
 	vic.memory.AccessIdle()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -749,12 +724,11 @@ func (vic *VIC) phaseTeardownCommitSpriteFlags() {
 func (vic *VIC) phaseSprite0DMAPhase1AndScanLineEnd() {
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		vic.graphics.DrawBackground()
+		vic.drawColumnBackground()
 	}
 	vic.sprites.PrepareSpriteFlags(vic.rasterY)
 	if vic.sprites.GetDMAFlag(bitSprite0) != 0 {
 		vic.sprites.ActivateSprite(0)
-		vic.sprites.LatchAttributes()
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
 	}
@@ -769,7 +743,7 @@ func (vic *VIC) phaseSprite0DMAPhase1AndScanLineEnd() {
 func (vic *VIC) phaseSprite0DMAPhase2() {
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		vic.graphics.DrawBackground()
+		vic.drawColumnBackground()
 	}
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite0) != 0 {
@@ -792,12 +766,11 @@ func (vic *VIC) phaseSprite0DMAPhase2() {
 func (vic *VIC) phaseSprite1DMAPhase1() {
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		vic.graphics.DrawBackground()
+		vic.drawColumnBackground()
 	}
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite1) != 0 {
 		vic.sprites.ActivateSprite(1)
-		vic.sprites.LatchAttributes()
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
 	} else {
@@ -836,7 +809,6 @@ func (vic *VIC) phaseSprite2DMAPhase1() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite2) != 0 {
 		vic.sprites.ActivateSprite(2)
-		vic.sprites.LatchAttributes()
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
 	}
@@ -864,11 +836,38 @@ func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
 		vic.SetBALow()
 	}
 	if vic.drawLine {
-		vic.sprites.Draw()
+		// The sprites were generated cycle by cycle (DrawColumn). The border is
+		// painted here, over everything: its color was sampled in every cycle
+		// (AcquireColor) and its flip-flops at the start of each segment, so
+		// painting it now gives the same pixels as painting it cycle by cycle.
 		vic.borders.Draw()
 		vic.beam.Commit()
 	}
 
 	vic.socketLastCycle()
 	vic.rasterX += 8
+}
+
+// drawColumnBackground draws 8 background pixels and then the sprite pixels of
+// the same beam column (sprites are generated cycle by cycle, after the graphics).
+//
+//go:nosplit
+func (vic *VIC) drawColumnBackground() {
+	x0 := vic.graphics.offset()
+	vic.graphics.DrawBackground()
+	vic.sprites.DrawColumn(x0)
+}
+
+// drawColumnDisplay draws 8 graphics pixels (background inside the vertical
+// border, foreground otherwise) and then the sprite pixels of the same column.
+//
+//go:nosplit
+func (vic *VIC) drawColumnDisplay() {
+	x0 := vic.graphics.offset()
+	if vic.borders.VerticalFlipFlop() {
+		vic.graphics.DrawBackground()
+	} else {
+		vic.graphics.DrawForeground()
+	}
+	vic.sprites.DrawColumn(x0)
 }

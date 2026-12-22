@@ -72,12 +72,10 @@ func NewCollisionsUnitReflect(r *CollisionsUnit, factory references.IComponentFa
 	_ = r.CommandAdd("Emulate", "Emulate() - Emulate performs the collision emulation process for the current frame, updating internal state based on collisions detected.", r.Emulate)
 	_ = r.CommandAdd("Reset", "Reset() - Reset clears all collision states and buffers, preparing the collision system for a new frame.", r.Reset)
 	_ = r.CommandAdd("SetSprite2BackgroundPresence", "SetSprite2BackgroundPresence(sBit) - SetSprite2BackgroundPresence sets a collision bit for bgrState by performing a bitwise OR operation with the given bit.  'sBit' is a bitmask representing the sprite that collided with the background (1, 2, 4, 8, 16, 32, 64, 128).", r.SetSprite2BackgroundPresence)
-	_ = r.CommandAdd("GetGraphicsR", "GetGraphicsR(charColumn, pixelOffset) uint32 - GetGraphicsR calculates a 32-bit bgrState mask from the bgrState buffer starting at 'charColumn+4'.  It shifts the mask by 'pixelOffset' bits to align with the intended sub-pixel bgrState position.  Returns a composite 32-bit unsigned integer representing the derived bgrState mask.", r.GetGraphicsR)
 	_ = r.CommandAdd("RetrieveSprite2Sprite", "RetrieveSprite2Sprite() uint8 - RetrieveSprite2Sprite reads and clears the sprite-to-sprite collision state, returning its value as an 8-bit unsigned integer.", r.RetrieveSprite2Sprite)
 	_ = r.CommandAdd("RetrieveSprite2Background", "RetrieveSprite2Background() uint8 - RetrieveSprite2Background reads and resets the sprite-to-background collision state, returning its value as an 8-bit unsigned integer.", r.RetrieveSprite2Background)
 	_ = r.CommandAdd("SetSprite", "SetSprite(data) - SetSprite updates the sprite-to-sprite collision state with the specified value.", r.SetSprite)
 	_ = r.CommandAdd("Prepare", "Prepare() - Prepare resets collision detection states and initializes sprite collision buffers for the next frame update.  Called at the beginning of sprite drawing on each scanline.", r.Prepare)
-	_ = r.CommandAdd("GetGraphicsL", "GetGraphicsL(charColumn, pixelOffset) uint32 - GetGraphicsL computes a 32-bit bgrState mask from the bgrState buffer starting at 'charColumn' with a 'pixelOffset' adjustment.  The result is shifted and combined to align with the intended sub-pixel bgrState position, returning a 32-bit uint representation.", r.GetGraphicsL)
 
 	return reflector
 }

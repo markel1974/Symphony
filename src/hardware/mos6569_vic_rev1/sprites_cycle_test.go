@@ -1,0 +1,176 @@
+package mos6569
+
+// sprites_cycle_test.go: sprites are generated pixel by pixel while the beam
+// moves (8 pixels per cycle, like the graphics), using the register values of
+// that moment. PAL: the pixels of beam column c (x = 8c..8c+7) are generated in
+// cycle 13+c; a sprite at X starts at beam x = X+8.
+
+import "testing"
+
+const (
+	testLine    = 110 // a line in the middle of sprites at Y=100
+	testSpriteY = 100
+)
+
+// solidForeground fills the screen with a character whose pixels are all set,
+// in color fg, so every graphics pixel is foreground.
+func (h *vicHarness) solidForeground(fg uint8) {
+	for i := 0; i < 8; i++ {
+		h.socket.charRom[0xa0*8+i] = 0xff
+	}
+	for i := 0; i < 1000; i++ {
+		h.socket.ram[0x0400+i] = 0xa0
+		h.socket.colorRam[i] = fg
+	}
+}
+
+// emptyForeground: no foreground pixels at all (no sprite-background collisions).
+func (h *vicHarness) emptyForeground() {
+	for i := range h.socket.charRom {
+		h.socket.charRom[i] = 0
+	}
+}
+
+func (h *vicHarness) expectPixels(y uint16, from, to int, color int, what string) {
+	h.t.Helper()
+	for x := from; x < to; x++ {
+		if got := h.pixel(y, x); got != color {
+			h.t.Errorf("%s: line %d x=%d color %d, want %d", what, y, x, got, color)
+			return
+		}
+	}
+}
+
+// TestSpriteColorChangeMidLine: $D027 written while sprite 0 is being drawn:
+// the pixels already generated keep the old color, the rest use the new one.
+func TestSpriteColorChangeMidLine(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.sprite(0, 100, testSpriteY, 2, 0xff) // beam x 108..131, cycles 26..29
+	h.runFrames(1)
+	h.runTo(testLine, 28) // cycles 26, 27 done: x 108..119 generated
+	h.w(0x27, 5)
+	h.runTo(testLine+1, 3)
+	h.expectPixels(testLine, 108, 120, 2, "before the write")
+	h.expectPixels(testLine, 120, 132, 5, "after the write")
+}
+
+// TestSpritePriorityChangeMidLine: $D01B written mid-sprite: from that point
+// the foreground covers the sprite.
+func TestSpritePriorityChangeMidLine(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.solidForeground(1)
+	h.sprite(0, 100, testSpriteY, 2, 0xff)
+	h.runFrames(1)
+	h.runTo(testLine, 28)
+	h.w(0x1b, 0x01) // sprite 0 behind foreground
+	h.runTo(testLine+1, 3)
+	h.expectPixels(testLine, 108, 120, 2, "sprite in front")
+	h.expectPixels(testLine, 120, 132, 1, "sprite behind foreground")
+}
+
+// TestSpriteMulticolorRegisterMidLine: $D025 (multicolor 0) written mid-sprite.
+func TestSpriteMulticolorRegisterMidLine(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.w(0x1c, 0x01) // sprite 0 multicolor
+	h.w(0x25, 9)
+	h.sprite(0, 100, testSpriteY, 2, 0x55) // all pixels "01" = multicolor 0
+	h.runFrames(1)
+	h.runTo(testLine, 28)
+	h.w(0x25, 13)
+	h.runTo(testLine+1, 3)
+	h.expectPixels(testLine, 108, 120, 9, "before the write")
+	h.expectPixels(testLine, 120, 132, 13, "after the write")
+}
+
+// TestSpriteXChangeBeforeStart: X written before the beam reaches the sprite:
+// the sprite starts at the new position on the same line.
+func TestSpriteXChangeBeforeStart(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.emptyForeground()
+	h.sprite(0, 300, testSpriteY, 2, 0xff) // beam x 308, cycle 51
+	h.runFrames(1)
+	h.runTo(testLine, 30)
+	h.w(0x00, 200)  // beam x 208, cycle 39: not reached yet
+	h.w(0x10, 0x00) // clear the X MSB (300 had it set)
+	h.runTo(testLine+1, 3)
+	h.expectPixels(testLine, 208, 232, 2, "sprite at the new X")
+	h.expectPixels(testLine, 308, 332, 6, "nothing at the old X")
+}
+
+// TestSpriteXChangeAfterStart: X written after the sprite started: it is
+// completed where it started and not displayed again on that line.
+func TestSpriteXChangeAfterStart(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.emptyForeground()
+	h.sprite(0, 200, testSpriteY, 2, 0xff) // beam x 208..231, cycles 39..41
+	h.runFrames(1)
+	h.runTo(testLine, 40) // started in cycle 39
+	h.w(0x00, 240)        // beam x 248: ahead of the beam
+	h.runTo(testLine+1, 3)
+	h.expectPixels(testLine, 208, 232, 2, "sprite completed at the start position")
+	h.expectPixels(testLine, 232, 272, 6, "not displayed again")
+}
+
+// TestSpriteCollisionAtPixel: the sprite-sprite collision register and IRQ
+// flag are set in the cycle in which the overlapping pixels are generated,
+// not at the end of the line.
+func TestSpriteCollisionAtPixel(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.emptyForeground()
+	h.sprite(0, 200, testSpriteY, 2, 0xff) // beam x 208, cycle 39
+	h.sprite(1, 204, testSpriteY, 5, 0xff) // overlaps from x 212
+	h.runFrames(1)
+	h.runTo(testLine, 3)
+	_ = h.r(0x1e)   // read clears
+	h.w(0x19, 0x0f) // acknowledge IRQ flags
+	h.runTo(testLine, 39)
+	if got := h.vic.collisions.spr2SprClx; got != 0 {
+		t.Fatalf("collision register $%02X before the overlap", got)
+	}
+	h.runTo(testLine, 40) // cycle 39 generated x 208..215
+	if got := h.vic.collisions.spr2SprClx; got != 0x03 {
+		t.Errorf("collision register $%02X right after the overlapping pixels, want $03", got)
+	}
+	if h.vic.interrupts.irqLatch&irqSpriteToSpriteBit == 0 {
+		t.Errorf("sprite-sprite IRQ flag not set in the cycle of the collision")
+	}
+}
+
+// TestSpriteCollisionNoSpuriousIRQ: a sprite that collides with nothing must
+// not set the collision IRQ flags (they are set only when a collision register
+// goes from 0 to non-zero).
+func TestSpriteCollisionNoSpuriousIRQ(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.emptyForeground()
+	h.sprite(0, 200, testSpriteY, 2, 0xff)
+	h.runFrames(1)
+	_, _ = h.r(0x1e), h.r(0x1f)
+	h.w(0x19, 0x0f)
+	h.runFrames(1)
+	if got := h.r(0x19) & (irqSpriteToSpriteBit | irqSpriteToGraphicBit); got != 0 {
+		t.Errorf("collision IRQ flags $%02X without any collision", got)
+	}
+	if a, b := h.r(0x1e), h.r(0x1f); a != 0 || b != 0 {
+		t.Errorf("collision registers $%02X $%02X without any collision", a, b)
+	}
+}
+
+// TestSpriteStaticUnchanged: control — a sprite with no register change is
+// drawn whole, in its color (passes before and after the change).
+func TestSpriteStaticUnchanged(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.emptyForeground()
+	h.sprite(0, 100, testSpriteY, 2, 0xff)
+	h.runFrames(2)
+	h.expectPixels(testLine, 108, 132, 2, "static sprite")
+	h.expectPixels(testLine, 100, 108, 6, "background before")
+	h.expectPixels(testLine, 132, 140, 6, "background after")
+}

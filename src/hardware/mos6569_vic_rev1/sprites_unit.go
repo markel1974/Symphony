@@ -10,6 +10,10 @@ const (
 	spriteNumber    = 8
 	spriteIndex     = spriteNumber - 1
 	spritesDataSize = 1 << 8
+	// spritesFlushEnd: in the last drawn column the sprites are also generated
+	// beyond the visible line (X up to 511 + 8, expanded: + 48), so that their
+	// collisions are detected as on the chip.
+	spritesFlushEnd = 640
 )
 
 // bitSprite0 to bitSprite7 represent bitmask values for individual sprite identifiers.
@@ -35,6 +39,8 @@ type SpritesUnit struct {
 	sprites            []*Sprite       // sprites stores pointers to all Sprite instances managed by the SpritesUnit.
 	dmaFlags           uint8           // dmaFlags represents the active Direct MemoryUnit Access (DMA) flags for sprite operations in the current cycle.
 	spriteFlags        uint8           // spriteFlags represents the combined state of sprite display activity for the current line in the VIC-II system.
+	lineFlags          uint8           // lineFlags: sprites displayed on the current raster line (latched at cycle 1, equal to spriteFlags after cycle 57)
+	lineWidth          int             // lineWidth: drawn pixels per line
 	currentSpriteFlags uint8           // currentSpriteFlags represents the active display flags for sprites, updated based on their DMA state and counters.
 	yExpansion         uint8           // 8 sprite y expansion FlipFlops
 	mXx                []uint16        // VIC registers [m0x - m1x - m2x - m3x - m4x - m5x - m6x - m7x]
@@ -55,9 +61,10 @@ type SpritesUnit struct {
 
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
 // It sets up sprite data, counters, and dependencies using the provided VIC core, collisions, and display buffer.
-func NewSprites(parent references.IComponent, factory references.IComponentFactory, label string, instance int, memory *MemoryUnit, collisions *CollisionsUnit, surface *RasterBeam) *SpritesUnit {
+func NewSprites(parent references.IComponent, factory references.IComponentFactory, label string, instance int, memory *MemoryUnit, collisions *CollisionsUnit, surface *RasterBeam, lineWidth int) *SpritesUnit {
 	s := &SpritesUnit{
 		BaseComponent:      component.NewBaseComponent(),
+		lineWidth:          lineWidth,
 		memory:             memory,
 		collisions:         collisions,
 		currentSpriteFlags: 0,
@@ -141,6 +148,17 @@ func (sp *SpritesUnit) Prepare() {
 	sp.sprites[0].SetLatchIndex(latchIndexPrev)
 	sp.sprites[1].SetLatchIndex(latchIndexPrev)
 	sp.sprites[2].SetLatchIndex(latchIndexPrev)
+
+	// Sprites displayed on this line: currentSpriteFlags does not change from
+	// cycle 58 of the previous line to cycle 57 of this one, where it becomes
+	// spriteFlags. Their X comparators are re-armed.
+	sp.lineFlags = sp.currentSpriteFlags
+	if sp.lineFlags != 0 {
+		for _, sNum := range sp.spritesData[sp.lineFlags] {
+			sp.sprites[sNum].startLine()
+		}
+		sp.collisions.Prepare()
+	}
 }
 
 func (sp *SpritesUnit) ReadBufferIndex() int {
@@ -341,20 +359,14 @@ func (sp *SpritesUnit) WriteMDp(data uint8) {
 	sp.mdp = data // Sprite data priority
 }
 
-// WriteMMc updates the mmc field and calls ModeUpdate on all sprites to refresh their rendering mode with updated flags.
+// WriteMMc sets the sprite multicolor register (read while the pixels are generated).
 func (sp *SpritesUnit) WriteMMc(data uint8) {
 	sp.mmc = data
-	for _, sprite := range sp.sprites {
-		sprite.ModeUpdate(sp.mmc, sp.mxe)
-	}
 }
 
-// WriteMXe updates the horizontal expansion flag (MXE) for sprites and triggers their mode update accordingly.
+// WriteMXe sets the sprite X expansion register (read while the pixels are generated).
 func (sp *SpritesUnit) WriteMXe(data uint8) {
 	sp.mxe = data
-	for _, sprite := range sp.sprites {
-		sprite.ModeUpdate(sp.mmc, sp.mxe)
-	}
 }
 
 // WriteMXx0 updates the lower byte of the first mXx element with the provided data while preserving the upper byte.
@@ -509,11 +521,6 @@ func (sp *SpritesUnit) ActivateSprite(sNum uint8) {
 	sp.active = sp.sprites[sNum]
 }
 
-// LatchAttributes updates the sprite's attributes by calling SetLatchAttributes with its current configuration values.
-func (sp *SpritesUnit) LatchAttributes() {
-	sp.active.LatchAttributes(sp.mdp, sp.mm0, sp.mm1, sp.mXc[sp.active.num], sp.mXx[sp.active.num])
-}
-
 // ReadPtr reads a sprite pointer from memory and sets the active sprite's pointer to the calculated address.
 func (sp *SpritesUnit) ReadPtr(base uint16) {
 	addrPtr := base | 0x03f8 | uint16(sp.active.num)
@@ -598,21 +605,30 @@ func (sp *SpritesUnit) CommitSpriteFlags() {
 	}
 }
 
-// Draw renders all active sprites for the current line based on their flags, properties, and configurations.
-// It handles both expanded and unexpanded sprites in standard and multicolor modes.
-// Collision detection for sprites is carried out during the rendering process.
-func (sp *SpritesUnit) Draw() {
-	if len(sp.spritesData[sp.spriteFlags]) > 0 {
-		latchIndex := _latchStates[sp.bufferIndex]
-		// Prepare the collision detection system for this scanline.
-		sp.collisions.Prepare()
-		for _, sNum := range sp.spritesData[sp.spriteFlags] {
-			sp.sprites[sNum].Draw(latchIndex)
-		}
-		// Perform the final collision detection checks.
-		sp.collisions.CommitSprite()
-		sp.collisions.CommitBackground()
+// DrawColumn generates the pixels of the displayed sprites for the beam column
+// starting at x0 (8 pixels, called in every drawn cycle right after the
+// graphics), with the register values of this cycle: X (start of the sprite),
+// color, multicolor registers, multicolor/expansion/priority bits. Collisions
+// found in this column are committed immediately (registers and IRQ in this
+// cycle). The data come from the sprite DMA of the line (latch).
+//
+//go:nosplit
+func (sp *SpritesUnit) DrawColumn(x0 int) {
+	if sp.lineFlags == 0 {
+		return
 	}
+	x1 := x0 + characterPixelWidth
+	if x1 >= sp.lineWidth {
+		x1 = spritesFlushEnd
+	}
+	latchIndex := _latchStates[sp.bufferIndex]
+	for _, sNum := range sp.spritesData[sp.lineFlags] {
+		mask := uint8(1) << sNum
+		sp.sprites[sNum].drawRange(latchIndex, x0, x1, int(sp.mXx[sNum])+spriteNumber,
+			sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0)
+	}
+	sp.collisions.CommitSprite()
+	sp.collisions.CommitBackground()
 }
 
 //func (sp *SpritesUnit) TryIncrementCounterBaseOld() {

@@ -101,8 +101,8 @@ func (c *CollisionsUnit) SetBackground(data uint8) {
 	c.spr2BgrClx = data
 }
 
-// Prepare resets collision detection states and initializes sprite collision buffers for the next frame update.
-// Called at the beginning of sprite drawing on each scanline.
+// Prepare resets the per-pixel sprite presence of the line and the pending collision bits.
+// Called at the beginning of each raster line with displayed sprites.
 func (c *CollisionsUnit) Prepare() {
 	// Reset the sprite-to-sprite collision result.
 	c.sprState = 0
@@ -135,24 +135,35 @@ func (c *CollisionsUnit) SetSprite2SpritePresence(index int, spriteBit uint8) bo
 	return true
 }
 
-// CommitSprite updates the sprite-to-sprite collision state and triggers an interrupt if a collision occurred.
+// CommitSprite adds the sprite-sprite collisions found in this cycle to $D01E.
+// The IRQ flag is set only when the register goes from 0 to non-zero (first
+// collision since the last read), as on the chip.
+//
+//go:nosplit
 func (c *CollisionsUnit) CommitSprite() {
-	if c.spr2SprClx != 0 {
-		c.spr2SprClx |= c.sprState
-	} else {
-		c.spr2SprClx |= c.sprState
+	if c.sprState == 0 {
+		return
+	}
+	if c.spr2SprClx == 0 {
 		c.irqEmit(irqSpriteToSpriteBit)
 	}
+	c.spr2SprClx |= c.sprState
+	c.sprState = 0
 }
 
-// CommitBackground updates the sprite-to-background collision state and triggers an interrupt if a collision is detected.
+// CommitBackground adds the sprite-background collisions found in this cycle to
+// $D01F; the IRQ flag is set only when the register goes from 0 to non-zero.
+//
+//go:nosplit
 func (c *CollisionsUnit) CommitBackground() {
-	if c.spr2BgrClx != 0 {
-		c.spr2BgrClx |= c.bgrState
-	} else {
-		c.spr2BgrClx |= c.bgrState
+	if c.bgrState == 0 {
+		return
+	}
+	if c.spr2BgrClx == 0 {
 		c.irqEmit(irqSpriteToGraphicBit)
 	}
+	c.spr2BgrClx |= c.bgrState
+	c.bgrState = 0
 }
 
 // IncrementBackgroundOffset increments the bgrBufferOffset field
@@ -176,17 +187,10 @@ func (c *CollisionsUnit) UpdateBackground(a uint8, b uint8) {
 	c.bgrBuffer[c.bgrBufferOffset+1] |= b // Reset the offset.
 }
 
-// GetGraphicsL computes a 32-bit bgrState mask from the bgrState buffer starting at 'charColumn' with a 'pixelOffset' adjustment.
-// The result is shifted and combined to align with the intended sub-pixel bgrState position, returning a 32-bit uint representation.
-func (c *CollisionsUnit) GetGraphicsL(charColumn int, pixelOffset int) uint32 {
-	f := (((uint32(c.bgrBuffer[charColumn]) << 24) | (uint32(c.bgrBuffer[charColumn+1]) << 16) | (uint32(c.bgrBuffer[charColumn+2]) << 8) | (uint32(c.bgrBuffer[charColumn+3]))) << pixelOffset) | (uint32(c.bgrBuffer[charColumn+4]) >> (8 - pixelOffset))
-	return f
-}
-
-// GetGraphicsR calculates a 32-bit bgrState mask from the bgrState buffer starting at 'charColumn+4'.
-// It shifts the mask by 'pixelOffset' bits to align with the intended sub-pixel bgrState position.
-// Returns a composite 32-bit unsigned integer representing the derived bgrState mask.
-func (c *CollisionsUnit) GetGraphicsR(charColumn int, pixelOffset int) uint32 {
-	f := (((uint32(c.bgrBuffer[charColumn+4]) << 24) | (uint32(c.bgrBuffer[charColumn+5]) << 16) | (uint32(c.bgrBuffer[charColumn+6]) << 8) | (uint32(c.bgrBuffer[charColumn+7]))) << pixelOffset) | (uint32(c.bgrBuffer[charColumn+8]) >> (8 - pixelOffset))
-	return f
+// foregroundAt reports whether the graphics pixel at beam x is foreground
+// (bgrBuffer: one byte per 8-pixel column, MSB first).
+//
+//go:nosplit
+func (c *CollisionsUnit) foregroundAt(x int) bool {
+	return c.bgrBuffer[x>>3]&(0x80>>(x&7)) != 0
 }

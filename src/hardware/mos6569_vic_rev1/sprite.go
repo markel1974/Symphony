@@ -24,15 +24,13 @@ const (
 	LatchIndex1 = 1 * LatchOffset
 )
 
+// Latched sprite data (the three bytes fetched by the sprite DMA for the line).
+// Color, multicolor, expansion, priority and X are NOT latched: they are read
+// from the registers while the pixels are generated, as on the real chip.
 const (
 	latchData0 = iota
 	latchData1
 	latchData2
-	latchMDP
-	latchMM0
-	latchMM1
-	latchMXC
-	latchOffset
 )
 
 // Sprite represents a hardware sprite object used for rendering graphical elements on a screen.
@@ -58,8 +56,8 @@ type Sprite struct {
 	counterBase      uint16
 	counterIncrement uint16
 	latchIndex       int
-	draw             func(mdp uint8, mm0 uint8, mm1 uint8, mxc uint8, sOffset int, majorX int, minorX int, data0 uint8, data1 uint8, data2 uint8)
-	//plane2ColorHelper [4]func(uint8) int
+	started          bool // the X comparator matched on this line: the sprite shift register is running
+	start            int  // beam x at which the sprite started on this line
 }
 
 // NewSprite initializes and returns a new Sprite instance with the provided VIC core, display buffer, and sprite number.
@@ -79,8 +77,6 @@ func NewSprite(parent references.IComponent, factory references.IComponentFactor
 		max:              sMax,
 		latchIndex:       LatchIndex0,
 	}
-	//sp.plane2ColorHelper = sp.createPlane2ColorHelper()
-	sp.draw = sp.drawUnexpandedStandard
 	sp.reflect = NewSpriteReflect(sp, factory, parent, "sprite", instance, references.IdInternalComponent(label, instance, "Sprite"))
 	return sp
 }
@@ -146,15 +142,6 @@ func (sp *Sprite) SetData(bNum int, data uint8) {
 	sp.counter++
 }
 
-// LatchAttributes updates the sprite's color data, multicolor flags, and offset using the provided parameters.
-func (sp *Sprite) LatchAttributes(mdp uint8, mm0 uint8, mm1 uint8, mXc uint8, mXx uint16) {
-	sp.latch[sp.latchIndex+latchMDP] = int(mdp)
-	sp.latch[sp.latchIndex+latchMM0] = int(mm0)
-	sp.latch[sp.latchIndex+latchMM1] = int(mm1)
-	sp.latch[sp.latchIndex+latchMXC] = int(mXc)
-	sp.latch[sp.latchIndex+latchOffset] = int(mXx) + spriteNumber
-}
-
 // IncrementCounterBase updates the counterIncrement field of the sprite to align with the current data alignment value.
 func (sp *Sprite) IncrementCounterBase() {
 	sp.counterIncrement = dataAlignment
@@ -177,221 +164,79 @@ func (sp *Sprite) CommitCounterBase() {
 	sp.counter = sp.counterBase
 }
 
-// ModeUpdate updates the sprite's rendering mode pipeline based on multicolor and horizontal expansion flags.
-func (sp *Sprite) ModeUpdate(mmc uint8, mxe uint8) {
-	multiColor := (mmc & sp.mask) != 0
-	expandedH := (mxe & sp.mask) != 0
+// startLine re-arms the X comparator at the beginning of a raster line.
+//
+//go:nosplit
+func (sp *Sprite) startLine() {
+	sp.started = false
+}
+
+// drawRange generates the sprite pixels whose beam x is in [x0, x1), with the
+// register values of this moment (one call per cycle: 8 pixels, like the
+// graphics). The sprite starts when the beam reaches xPos (X + 8); once
+// started it runs to the end (24 pixels, 48 expanded) even if X changes, and an
+// X already passed does not start it again on this line.
+//
+// Per pixel: sprite-background collision where a foreground pixel is under a
+// non-transparent sprite pixel; with priority behind the foreground the pixel
+// is not drawn and takes no part in sprite-sprite collisions (as before); the
+// lowest-numbered sprite owns the pixel (sprite-sprite collision otherwise).
+//
+//go:nosplit
+func (sp *Sprite) drawRange(latchIndex int, x0 int, x1 int, xPos int, multiColor bool, expandedH bool, color uint8, mm0 uint8, mm1 uint8, behind bool) {
+	if !sp.started {
+		if xPos < x0 || xPos >= x1 {
+			return
+		}
+		sp.started = true
+		sp.start = xPos
+	}
+	width := spriteUnexpandedPixels
 	if expandedH {
+		width = spriteExpandedPixels
+	}
+	from, to := x0, x1
+	if sp.start > from {
+		from = sp.start
+	}
+	if end := sp.start + width; end < to {
+		to = end
+	}
+	if from >= to {
+		return
+	}
+	data := uint32(sp.latch[latchIndex+latchData0])<<24 | uint32(sp.latch[latchIndex+latchData1])<<16 | uint32(sp.latch[latchIndex+latchData2])<<8
+	for x := from; x < to; x++ {
+		i := x - sp.start
+		if expandedH {
+			i >>= 1
+		}
+		var c uint8
 		if multiColor {
-			sp.draw = sp.drawExpandedMulticolor
+			switch (data >> (30 - (i &^ 1))) & 3 { // pixel pair of i
+			case 0b00:
+				continue // transparent
+			case 0b01:
+				c = mm0
+			case 0b10:
+				c = color
+			default:
+				c = mm1
+			}
 		} else {
-			sp.draw = sp.drawExpandedStandard
+			if (data>>(31-i))&1 == 0 {
+				continue
+			}
+			c = color
 		}
-	} else {
-		if multiColor {
-			sp.draw = sp.drawUnexpandedMulticolor
-		} else {
-			sp.draw = sp.drawUnexpandedStandard
-		}
-	}
-}
-
-func (sp *Sprite) Draw(latchIndex int) {
-	sOffset := sp.latch[latchIndex+latchOffset]
-	data0 := uint8(sp.latch[latchIndex+latchData0])
-	data1 := uint8(sp.latch[latchIndex+latchData1])
-	data2 := uint8(sp.latch[latchIndex+latchData2])
-	mdp := uint8(sp.latch[latchIndex+latchMDP])
-	mm0 := uint8(sp.latch[latchIndex+latchMM0])
-	mm1 := uint8(sp.latch[latchIndex+latchMM1])
-	mxc := uint8(sp.latch[latchIndex+latchMXC])
-	charColumn := sOffset / spriteNumber // This is the character column (column char, 0-39)
-	pixelOffset := sOffset & spriteIndex // This is the pixel offset within the character column (offset pixel inside column, 0-7).
-	sp.draw(mdp, mm0, mm1, mxc, sOffset, charColumn, pixelOffset, data0, data1, data2)
-}
-
-// drawExpandedMulticolor is responsible for rendering an expanded multicolor sprite on the display buffer.
-// It handles sprite-to-bgrState and sprite-to-sprite collision detection while processing each pixel's color.
-// The method also respects sprite-to-background priority by masking sprite pixels when a bgrState collision occurs.
-func (sp *Sprite) drawExpandedMulticolor(mdp uint8, mm0 uint8, mm1 uint8, mxc uint8, sOffset int, charColumn int, pixelOffset int, data0 uint8, data1 uint8, data2 uint8) {
-	// Get the foreground mask for the left half of the sprite's character column.
-	foreMaskL := sp.collisions.GetGraphicsL(charColumn, pixelOffset)
-	// Get the foreground mask for the right half of the sprite's character column.
-	foreMaskR := sp.collisions.GetGraphicsR(charColumn, pixelOffset)
-	// Expand sprite data horizontally using lookup tables.The _multiExpTable expands each byte (8 bits)
-	// into two bytes (16 bits), doubling the width.This is done for multicolor mode *before* bit-plane conversion.
-	sDataL := uint32(_multiExpTable[data0])<<16 | uint32(_multiExpTable[data1])
-	sDataR := uint32(_multiExpTable[data2]) << 16
-	// Convert sprite data to bit-planes for easier multicolor processing.In multicolor mode, each pixel is represented
-	// by *two* bits (hence two bit-planes).
-	plane0L := (sDataL & 0x55555555) | ((sDataL & 0x55555555) << 1) // Bit-plane 0 (left half).
-	plane1L := (sDataL & 0xaaaaaaaa) | ((sDataL & 0xaaaaaaaa) >> 1) // Bit-plane 1 (left half).
-	plane0R := (sDataR & 0x55555555) | ((sDataR & 0x55555555) << 1) // Bit-plane 0 (right half).
-	plane1R := (sDataR & 0xaaaaaaaa) | ((sDataR & 0xaaaaaaaa) >> 1) // Bit-plane 1 (right half).
-	// Collision with bgrState? Check if any bits in the sprite's bit-planes overlap with the foreground mask.
-	// Combine both bit-planes with logical OR
-	// test collision with a single bitwise AND operation
-	// handles all 48 pixels of the expanded sprite simultaneously
-	if ((foreMaskL & (plane0L | plane1L)) != 0) || ((foreMaskR & (plane0R | plane1R)) != 0) {
-		// Set the sprite-to-bgrState collision flag for this sprite.
-		sp.collisions.SetSprite2BackgroundPresence(sp.mask)
-		if (mdp & sp.mask) != 0 {
-			// If sprite-to-background priority is enabled (MDP register), mask out the sprite pixels where a collision occurred.
-			// This makes the background "show through" the sprite.
-			plane0L &= ^foreMaskL // Mask left half.
-			plane1L &= ^foreMaskL // Mask left half.
-			plane0R &= ^foreMaskR // Mask right half.
-			plane1R &= ^foreMaskR // Mask right half.
-		}
-	}
-
-	// Draw the left half of the sprite (first 32 pixels). The sprite is expanded, so we draw 48 pixels total.
-	for idx := 0; idx < spriteExpandedHalfPixels; idx, plane0L, plane1L = idx+1, plane0L<<1, plane1L<<1 {
-		if selectedColor := sp.planes2Color(plane0L, plane1L, mxc, mm0, mm1); selectedColor >= 0 {
-			if !sp.collisions.SetSprite2SpritePresence(sOffset+idx, sp.mask) {
-				sp.beam.Draw(sOffset+idx, uint8(selectedColor))
+		if sp.collisions.foregroundAt(x) {
+			sp.collisions.SetSprite2BackgroundPresence(sp.mask)
+			if behind {
+				continue
 			}
 		}
-	}
-	// Draw the right half of the sprite (remaining 16 pixels).
-	for idx := spriteExpandedHalfPixels; idx < spriteExpandedPixels; idx, plane0R, plane1R = idx+1, plane0R<<1, plane1R<<1 {
-		if selectedColor := sp.planes2Color(plane0R, plane1R, mxc, mm0, mm1); selectedColor >= 0 {
-			if !sp.collisions.SetSprite2SpritePresence(sOffset+idx, sp.mask) {
-				sp.beam.Draw(sOffset+idx, uint8(selectedColor))
-			}
+		if !sp.collisions.SetSprite2SpritePresence(x, sp.mask) {
+			sp.beam.Draw(x, c)
 		}
 	}
 }
-
-// drawExpandedStandard renders a horizontally expanded sprite in standard mode with collision detection and masking.
-func (sp *Sprite) drawExpandedStandard(mdp uint8 /* mm0 */, _ uint8 /* mm1 */, _ uint8, mxc uint8, sOffset int, charColumn int, pixelOffset int, data0 uint8, data1 uint8, data2 uint8) {
-	// Get the foreground mask for the left half of the sprite's character column.
-	foreMaskL := sp.collisions.GetGraphicsL(charColumn, pixelOffset)
-	// Get the foreground mask for the right half of the sprite's character column.
-	foreMaskR := sp.collisions.GetGraphicsR(charColumn, pixelOffset)
-	// Expand sprite data horizontally using lookup tables.The _expTable expands each byte (8 bits) into two bytes (16 bits).
-	sDataL := uint32(_expTable[data0])<<16 | uint32(_expTable[data1])
-	sDataR := uint32(_expTable[data2]) << 16
-	// Check for collisions with the foreground.
-	if ((foreMaskL & sDataL) != 0) || ((foreMaskR & sDataR) != 0) {
-		// Set the sprite-to-bgrState collision flag.
-		sp.collisions.SetSprite2BackgroundPresence(sp.mask)
-		if (mdp & sp.mask) != 0 {
-			// If sprite-to-background priority is enabled, mask the sprite data.
-			sDataL &= ^foreMaskL // Mask left half.
-			sDataR &= ^foreMaskR // Mask right half.
-		}
-	}
-
-	// Draw the left half of the sprite (first 32 pixels).
-	for idx := 0; idx < spriteExpandedHalfPixels; idx, sDataL = idx+1, sDataL<<1 {
-		if (sDataL & planesMSB) != 0 {
-			if !sp.collisions.SetSprite2SpritePresence(sOffset+idx, sp.mask) {
-				sp.beam.Draw(sOffset+idx, mxc)
-			}
-		}
-	}
-	// Draw the right half of the sprite (remaining 16 pixels).
-	for idx := spriteExpandedHalfPixels; idx < spriteExpandedPixels; idx, sDataR = idx+1, sDataR<<1 {
-		if (sDataR & planesMSB) != 0 {
-			if !sp.collisions.SetSprite2SpritePresence(sOffset+idx, sp.mask) {
-				sp.beam.Draw(sOffset+idx, mxc)
-			}
-		}
-	}
-}
-
-// drawUnexpandedMulticolor renders a non-expanded multicolor sprite, handling bgrState collisions and color selection.
-func (sp *Sprite) drawUnexpandedMulticolor(mdp uint8, mm0 uint8, mm1 uint8, mxc uint8, sOffset int, charColumn int, pixelOffset int, data0 uint8, data1 uint8, data2 uint8) {
-	// Get the foreground mask for the sprite's character column.
-	foreMask := sp.collisions.GetGraphicsL(charColumn, pixelOffset)
-	// Combine the three bytes of sprite data into a single 32-bit word for easier processing.
-	sData := (uint32(data0) << 24) | (uint32(data1) << 16) | (uint32(data2) << 8)
-	// Convert sprite data to bit-planes.  No expansion is needed here since the sprite is *not* expanded.
-	p0 := sData & 0x55555555 //bit-plane 0: Extracts odd bits (0x55555555 = 01010101...)
-	p1 := sData & 0xaaaaaaaa //bit-plane 1: Extracts even bits (0xaaaaaaaa = 10101010...)
-	//bit duplication (<< 1 and >> 1) is needed for multicolor mode where each logical pixel uses 2 physical bits
-	plane0 := p0 | (p0 << 1) // Combine bits for plane 0.
-	plane1 := p1 | (p1 >> 1) // Combine bits for plane 1.
-	// Check bgrState collision
-	if (foreMask & (plane0 | plane1)) != 0 {
-		// Set the sprite-to-bgrState collision flag.
-		sp.collisions.SetSprite2BackgroundPresence(sp.mask)
-		if (mdp & sp.mask) != 0 {
-			// If sprite-to-background priority is enabled, mask the sprite data.
-			plane0 &= ^foreMask
-			plane1 &= ^foreMask
-		}
-	}
-	// Draw the sprite (24 pixels).
-	for idx := 0; idx < spriteUnexpandedPixels; idx, plane0, plane1 = idx+1, plane0<<1, plane1<<1 {
-		if selectedColor := sp.planes2Color(plane0, plane1, mxc, mm0, mm1); selectedColor >= 0 {
-			if !sp.collisions.SetSprite2SpritePresence(sOffset+idx, sp.mask) {
-				sp.beam.Draw(sOffset+idx, uint8(selectedColor))
-			}
-		}
-	}
-}
-
-// drawUnexpandedStandard renders a 24-pixel wide unexpanded standard sprite, managing collisions and pixel masking.
-func (sp *Sprite) drawUnexpandedStandard(mdp uint8 /* mm0 */, _ uint8 /* mm1 */, _ uint8, mxc uint8, sOffset int, charColumn int, pixelOffset int, data0 uint8, data1 uint8, data2 uint8) {
-	// Get the foreground mask for the sprite's character column.
-	foreMask := sp.collisions.GetGraphicsL(charColumn, pixelOffset)
-	// Combine the three bytes of sprite data into a single 32-bit word for easier processing.
-	sData := (uint32(data0) << 24) | (uint32(data1) << 16) | (uint32(data2) << 8)
-	// Check for collisions with the foreground.
-	if (foreMask & sData) != 0 {
-		// Set the sprite-to-bgrState collision flag.
-		sp.collisions.SetSprite2BackgroundPresence(sp.mask)
-		if (mdp & sp.mask) != 0 {
-			// If sprite-to-background priority is enabled, mask the sprite data.
-			sData &= ^foreMask
-		}
-	}
-	// Draw the sprite (24 pixels).
-	for idx := 0; idx < spriteUnexpandedPixels; idx, sData = idx+1, sData<<1 {
-		if (sData & planesMSB) != 0 {
-			if !sp.collisions.SetSprite2SpritePresence(sOffset+idx, sp.mask) {
-				sp.beam.Draw(sOffset+idx, mxc)
-			}
-		}
-	}
-}
-
-// planesColor evaluates the color of a sprite pixel based on the provided plane data and sprite color, returning a color value.
-func (sp *Sprite) planes2Color(plane0 uint32, plane1 uint32, sColor uint8, mm0 uint8, mm1 uint8) int {
-	bit1 := (plane1 >> 31) & 1
-	bit0 := (plane0 >> 31) & 1
-	index := (bit1 << 1) | bit0
-	//return sp.plane2ColorHelper[index&4](mxc)
-	switch index {
-	case 0b00:
-		return -1 // transparent
-	case 0b01:
-		return int(mm0) //mm0
-	case 0b10:
-		return int(sColor) // color
-	case 0b11:
-		return int(mm1) //mm1
-	}
-	return -1
-}
-
-/*
-func (sp *Sprite) createPlane2ColorHelper() [4]func(uint8) int {
-	var p2c [4]func(uint8) int
-	p2c[0] = func(uint8) int {
-		return -1 // transparent
-	}
-	p2c[1] = func(uint8) int {
-		return int(_colors[sp.core.mm0]) //mm0
-	}
-	p2c[2] = func(mxc uint8) int {
-		return int(mxc) // color
-	}
-	p2c[3] = func(uint8) int {
-		return int(_colors[sp.core.mm1]) //mm1
-	}
-	return p2c
-}
-*/

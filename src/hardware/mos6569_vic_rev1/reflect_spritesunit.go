@@ -115,7 +115,6 @@ func NewSpritesUnitReflect(r *SpritesUnit, factory references.IComponentFactory,
 	_ = r.CommandAdd("WriteMXy5", "WriteMXy5(data) - WriteMXy5 updates the sixth element (index 5) of the mXy slice with the provided data value.", r.WriteMXy5)
 	_ = r.CommandAdd("WriteMXx6", "WriteMXx6(data) - WriteMXx6 writes the provided 8-bit data to the lower byte of the mXx[6] field, preserving the upper byte.", r.WriteMXx6)
 	_ = r.CommandAdd("WriteMXy6", "WriteMXy6(data) - WriteMXy6 sets the seventh element of the mXy array to the specified data value.", r.WriteMXy6)
-	_ = r.CommandAdd("Draw", "Draw() - Draw renders all active sprites for the current line based on their flags, properties, and configurations.  It handles both expanded and unexpanded sprites in standard and multicolor modes.  Collision detection for sprites is carried out during the rendering process.", r.Draw)
 	_ = r.CommandAdd("ReadMXc1", "ReadMXc1() uint8 - ReadMXc1 returns the second element of the mXc array bitwise OR'd with 0xf0.", r.ReadMXc1)
 	_ = r.CommandAdd("WriteMXx0", "WriteMXx0(data) - WriteMXx0 updates the lower byte of the first mXx element with the provided data while preserving the upper byte.", r.WriteMXx0)
 	_ = r.CommandAdd("WriteMXy3", "WriteMXy3(data) - WriteMXy3 sets the value of the fourth element in the mXy slice to the specified data.", r.WriteMXy3)
@@ -152,7 +151,6 @@ func NewSpritesUnitReflect(r *SpritesUnit, factory references.IComponentFactory,
 	_ = r.CommandAdd("WriteMXy4", "WriteMXy4(data) - WriteMXy4 sets the fifth element of the mXy array in SpritesUnit to the provided uint8 data value.", r.WriteMXy4)
 	_ = r.CommandAdd("WriteMXc3", "WriteMXc3(data) - WriteMXc3 assigns the given data to the fourth index of the mXc array in the SpritesUnit.", r.WriteMXc3)
 	_ = r.CommandAdd("GetDMAFlag", "GetDMAFlag(b) uint8 - GetDMAFlag checks and returns the active DMA flag for the specified sprite(s) by performing a bitwise AND operation.", r.GetDMAFlag)
-	_ = r.CommandAdd("LatchAttributes", "LatchAttributes() - LatchAttributes updates the sprite's attributes by calling SetLatchAttributes with its current configuration values.", r.LatchAttributes)
 	_ = r.CommandAdd("PrepareSpriteFlags", "PrepareSpriteFlags(rasterY) - PrepareSpriteFlags updates the current sprite display flags based on DMA activity and the current raster line position.", r.PrepareSpriteFlags)
 	_ = r.CommandAdd("Prepare", "Prepare() - ", r.Prepare)
 	_ = r.CommandAdd("ReadMXc7", "ReadMXc7() uint8 - ReadMXc7 retrieves the 8th sprite's collision configuration, combining it with a constant value of 0xf0.", r.ReadMXc7)
@@ -161,6 +159,8 @@ func NewSpritesUnitReflect(r *SpritesUnit, factory references.IComponentFactory,
 	_ = r.CommandAdd("ReadMXc0", "ReadMXc0() uint8 - ReadMXc0 reads and returns the first element of the mXc array combined with a fixed mask of 0xf0.", r.ReadMXc0)
 	_ = r.CommandAdd("WriteMXy2", "WriteMXy2(data) - WriteMXy2 sets the third index of the mXy slice to the specified data value.", r.WriteMXy2)
 	_ = r.CommandAdd("WriteMXc4", "WriteMXc4(data) - WriteMXc4 writes a uint8 value to the fifth element of the mXc array within the SpritesUnit struct.", r.WriteMXc4)
+
+	_ = r.CommandAdd("DrawColumn", "DrawColumn(x0) - DrawColumn generates the sprite pixels of the 8-pixel beam column starting at x0 with the current register values, committing the collisions found.", r.DrawColumn)
 
 	return reflector
 }
