@@ -8,18 +8,22 @@ package gcr
 // syncLen specifies the length of the synchronization sequence.
 // headerLen specifies the length of the header for a single sector, including Id, checksum, and other metadata.
 // gapHeaderLen defines the length of the gap following the header section.
-// gapInterSectorLen defines the length of the gap between two sectors.
 // gcrDataLen specifies the encoded data length for GCR based on the data block length.
-// gcrSectorLen represents the total length of a GCR-encoded sector, including sync, header, gaps, and data.
+// gcrSectorLen is the length of a GCR-encoded sector WITHOUT the inter-sector gap:
+// sync + header + header gap + sync + data block = 354 bytes. The inter-sector gap
+// is computed per track by the format routine (see interSectorGap in geometry.go).
+// romSectorBudget is the per-sector byte budget used by the 1541 ROM format routine
+// ($FBE0: LDA #$66 ... summed with carry => $166 = 358 bytes per sector) when it
+// computes the inter-sector gap.
 const (
-	blockBytesLen     = 256
-	dataBlockLen      = blockBytesLen + 4 // data block id (0x07) + blockBytes + checksum + 0x00 + 0x00
-	syncLen           = 5
-	headerLen         = 10 // GCR([Id $08] [Checksum] [Sector Number] [Track Number]) GCR([Id Char #2] [Id Char #1] [$0F] [$0F])
-	gapHeaderLen      = 9
-	gapInterSectorLen = 8
-	gcrDataLen        = (dataBlockLen / 4) * 5
-	gcrSectorLen      = syncLen + headerLen + gapHeaderLen + syncLen + gcrDataLen + gapInterSectorLen
+	blockBytesLen   = 256
+	dataBlockLen    = blockBytesLen + 4 // data block id (0x07) + blockBytes + checksum + 0x00 + 0x00
+	syncLen         = 5
+	headerLen       = 10 // GCR([Id $08] [Checksum] [Sector Number] [Track Number]) GCR([Id Char #2] [Id Char #1] [$0F] [$0F])
+	gapHeaderLen    = 9  // ROM 901229-03+: $FCD0 LDX #$09 / LDA #$55
+	gcrDataLen      = (dataBlockLen / 4) * 5
+	gcrSectorLen    = syncLen + headerLen + gapHeaderLen + syncLen + gcrDataLen
+	romSectorBudget = 0x166
 )
 
 // syncMarker is a constant used as a synchronization marker with a value of 0xff.
@@ -47,9 +51,6 @@ var _syncBlock [syncLen]uint8
 // _gapHeaderBlock is a predefined array filled with `gapByte` values, used to create spacing within data blocks.
 var _gapHeaderBlock [gapHeaderLen]uint8
 
-// _gapInterSectorBlock is a predefined array used to define a gap between sectors in a GCR-encoded data block.
-var _gapInterSectorBlock [gapInterSectorLen]uint8
-
 // init initializes the synchronization blocks and gap blocks with predefined marker and gap byte values respectively.
 func init() {
 	for i := range _syncBlock {
@@ -57,9 +58,6 @@ func init() {
 	}
 	for i := range _gapHeaderBlock {
 		_gapHeaderBlock[i] = gapByte
-	}
-	for i := range _gapInterSectorBlock {
-		_gapInterSectorBlock[i] = gapByte
 	}
 }
 
@@ -110,7 +108,9 @@ func conv5to4(src [5]uint8) [4]uint8 {
 	return dst
 }
 
-// sector2gcr converts a disk sector into its GCR-encoded representation including header, data, checksum, and padding.
+// sector2gcr converts a disk sector into its GCR-encoded representation: sync, header,
+// header gap, sync, data block (with checksum and padding). The inter-sector gap is
+// not included: it depends on the track and is appended by Track.Load.
 func sector2gcr(sector [blockBytesLen]uint8, id1 uint8, id2 uint8, trackIdx uint8, sectorIdx uint8) [gcrSectorLen]uint8 {
 	const last = blockBytesLen - 1
 
@@ -153,9 +153,6 @@ func sector2gcr(sector [blockBytesLen]uint8, id1 uint8, id2 uint8, trackIdx uint
 	checksumData := conv4to5([4]uint8{sector[last], checksum, 0, 0})
 	copy(ret[idx:], checksumData[:])
 	idx += len(checksumData)
-
-	copy(ret[idx:], _gapInterSectorBlock[:])
-	idx += len(_gapInterSectorBlock)
 
 	return ret
 }

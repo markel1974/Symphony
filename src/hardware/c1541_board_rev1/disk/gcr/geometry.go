@@ -5,11 +5,15 @@ import (
 	"log"
 )
 
-//Zone	Track	Sectors	Code(362*N) Tail Gap 	Capacity	Value Timer VIA
-//3   	1-17	21  	7602 byte	90  byte	7692 byte	32 / $20
-//2   	18-24	19   	6878 byte	262 byte	7140 byte	30 / $1E
-//1     25-30	18   	6516 byte	150 byte	6666 byte	28 / $1C
-//0   	31-35	17  	6154 byte	93  byte	6247 byte	26 / $1A
+// Track layout as produced by the 1541 ROM format routine (DOS 2.6, $FB0C-$FC33):
+// the inter-sector gap is (capacity - sectors*358) / sectors, sectors are written
+// physically in order 0..n-1, and the remainder is left as tail gap before sector 0.
+//
+//Zone	Track	Sectors	Capacity	Inter-sector gap	Sector+gap	Tail gap
+//3   	1-17	21  	7692 byte	8 byte          	362 byte	90 byte
+//2   	18-24	19   	7140 byte	17 byte         	371 byte	91 byte
+//1     25-30	18   	6666 byte	12 byte         	366 byte	78 byte
+//0   	31-35	17  	6247 byte	9 byte          	363 byte	76 byte
 
 const (
 	zone3Sectors = 21
@@ -17,21 +21,16 @@ const (
 	zone1Sectors = 18
 	zone0Sectors = 17
 
-	zone3Gap = 90
-	zone2Gap = 262
-	zone1Gap = 150
-	zone0Gap = 93
-
 	rpm                = 300.0
 	systemClockReal    = 1000000.0 //  985248.0 1_022_727.0
 	systemClockFactor  = 1.0       //systemClockReal / 985248.0
 	systemClock        = systemClockReal * systemClockFactor
 	rotationTimeCycles = (60.0 / rpm) * systemClock
 
-	realTrackSizeBytesZone3 = (gcrSectorLen * zone3Sectors) + zone3Gap // 7692 // Per tracce 1-17 (21 settori * 362)
-	realTrackSizeBytesZone2 = (gcrSectorLen * zone2Sectors) + zone2Gap // 7140 // Per tracce 18-24 (19 settori)
-	realTrackSizeBytesZone1 = (gcrSectorLen * zone1Sectors) + zone1Gap // 6666 // Per tracce 25-30 (18 settori)
-	realTrackSizeBytesZone0 = (gcrSectorLen * zone0Sectors) + zone0Gap // 6247 // Per tracce 31-35 (17 settori)
+	realTrackSizeBytesZone3 = 7692 // tracks 1-17  (21 sectors)
+	realTrackSizeBytesZone2 = 7140 // tracks 18-24 (19 sectors)
+	realTrackSizeBytesZone1 = 6666 // tracks 25-30 (18 sectors)
+	realTrackSizeBytesZone0 = 6247 // tracks 31-35 (17 sectors)
 
 	cyclesPerByteZone3 = rotationTimeCycles / realTrackSizeBytesZone3
 	cyclesPerByteZone2 = rotationTimeCycles / realTrackSizeBytesZone2
@@ -116,31 +115,20 @@ func getMicroSecPerByte(idx uint8) int {
 	return _tracks[idx].microSecPerByte
 }
 
-// getInterleaveTable calculates and returns the interleave table for a track and the last sector index in the table.
-// trackIdx specifies the track index for which the interleave table is generated.
-// numSectors defines the total number of sectors in the track.
-func getInterleaveTable(trackIdx uint8, numSectors uint8) (uint8, []uint8) {
-	if numSectors <= 0 {
-		return 0, nil
+// interSectorGap returns the inter-sector gap (in GCR bytes) that the 1541 ROM
+// format routine writes after each data block of a track with the given capacity.
+//
+// ROM $FBE0-$FC24: needed = sectors * $166 (358); gap = (capacity - needed) / sectors
+// (integer division). The ROM aborts the format if the gap is below 4 (error $05).
+func interSectorGap(sectors uint8, capacity int) int {
+	if sectors == 0 {
+		return 0
 	}
-	skew := 10 // Interleave di 10 per le tracce dati
-	if trackIdx == 18 {
-		skew = 3 // Interleave di 3 per la traccia directory
+	gap := (capacity - int(sectors)*romSectorBudget) / int(sectors)
+	if gap < 0 {
+		return 0
 	}
-	table := make([]uint8, numSectors)
-	for i := range table {
-		table[i] = 0xff // Inizializza con un valore non valido
-	}
-	currentSector := 0
-	for idx := 0; idx < int(numSectors); idx++ {
-		for table[currentSector] != 0xff {
-			currentSector = (currentSector + 1) % int(numSectors)
-		}
-		table[currentSector] = uint8(idx)
-		currentSector = (currentSector + skew) % int(numSectors)
-	}
-	last := table[len(table)-1]
-	return last, table
+	return gap
 }
 
 // createGap creates and returns a byte slice of specified size filled with a constant gap byte value.

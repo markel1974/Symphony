@@ -2,7 +2,6 @@ package gcr
 
 import (
 	"bytes"
-	"log"
 	"math/rand"
 )
 
@@ -63,56 +62,37 @@ func (t *Track) Sectors() uint8 {
 	return t.sectors
 }
 
-// Load initializes the track data by processing sectors from the provided disk image and allocating gaps where necessary.
-// diskImage represents the entire disk in bytes; headerLen defines the size of the header per sector.
-// id1 and id2 specify the unique disk IDs; trackOffset determines the starting byte for this track.
-// It calculates interleave, creates GCR-encoded sectors, and adds inter-sector and tail gaps.
-// Returns an error if sector extraction or processing fails.
+// Load builds the GCR track from a d64 image, with the same layout the 1541 ROM
+// format routine produces on a real disk:
+//   - sectors physically in order 0, 1, ..., n-1 (the ROM builds the headers with
+//     SECT = 0..n-1 at $FC3F and writes them in sequence; interleave is a DOS
+//     allocation rule, not a physical layout);
+//   - after each data block an inter-sector gap of $55 computed as the ROM does
+//     (see interSectorGap);
+//   - the remainder of the track (tail gap) after the last sector, before sector 0.
+//
+// diskImage is the whole d64; headerLen the image header size; id1/id2 the disk ID;
+// trackOffset the index of the first sector of this track in the image.
 func (t *Track) Load(diskImage []byte, headerLen uint8, id1 uint8, id2 uint8, trackOffset uint16) error {
 	numSectors, _, totalTrackBytes := getTrackInfo(t.trackIdx)
 	if numSectors == 0 {
 		return nil
 	}
-	totalUsedBySectors := int(numSectors) * gcrSectorLen
-	tailGap := []byte(nil)
-	sectorGap := []byte(nil)
-	if totalEmptySpace := totalTrackBytes - totalUsedBySectors; totalEmptySpace > 0 {
-		tailGapSize := totalEmptySpace
-		if tailGapSize > gcrSectorLen {
-			log.Printf("track %d exceeding tail gap limit (%d), resizing to %d\n", t.trackIdx, tailGapSize, gcrSectorLen)
-			tailGapSize = gcrSectorLen
-			spaceToDistribute := totalEmptySpace - tailGapSize
-			if spaceToDistribute > 0 {
-				sectorGapSize := spaceToDistribute / int(numSectors)
-				sectorGap = createGap(sectorGapSize)
-				//fmt.Printf("track %d -> sector gap %d\n", t.trackIdx, len(sectorGap))
-			}
-		}
-		tailGap = createGap(tailGapSize)
-		//fmt.Printf("track %d -> tail gap %d\n", t.trackIdx, len(sectorGap))
-	}
+	gap := createGap(interSectorGap(numSectors, totalTrackBytes))
+
 	var trackBuffer bytes.Buffer
 	trackBuffer.Grow(totalTrackBytes)
-	sectorTailGapIdx, interleaveTable := getInterleaveTable(t.trackIdx, numSectors)
-
-	for _, sectorIdx := range interleaveTable {
+	for sectorIdx := uint8(0); sectorIdx < numSectors; sectorIdx++ {
 		sectorData, err := rawSector(diskImage, headerLen, trackOffset, sectorIdx)
 		if err != nil {
 			sectorData = [blockBytesLen]uint8{}
 		}
 		gcrBlock := sector2gcr(sectorData, id1, id2, t.trackIdx, sectorIdx)
 		trackBuffer.Write(gcrBlock[:])
-		if len(sectorGap) > 0 {
-			trackBuffer.Write(sectorGap)
-		}
-		if sectorIdx == sectorTailGapIdx && len(tailGap) > 0 {
-			trackBuffer.Write(tailGap)
-		}
+		trackBuffer.Write(gap)
 	}
-	finalAdjustment := totalTrackBytes - trackBuffer.Len()
-	if finalAdjustment > 0 {
-		extraGap := createGap(finalAdjustment)
-		trackBuffer.Write(extraGap)
+	if tail := totalTrackBytes - trackBuffer.Len(); tail > 0 {
+		trackBuffer.Write(createGap(tail))
 	}
 	t.data = trackBuffer.Bytes()
 	return nil
