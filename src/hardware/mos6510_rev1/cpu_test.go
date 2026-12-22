@@ -1,12 +1,14 @@
 package mos6510_rev1
 
 import (
-	"github.com/markel1974/symphony/src/references"
+	"reflect"
 	"testing"
 
+	"github.com/markel1974/symphony/src/references"
 	"github.com/stretchr/testify/assert"
 )
 
+// mockBanks is a flat 64 KB memory for the CPU bus.
 type mockBanks struct {
 	data map[uint16]uint8
 }
@@ -19,73 +21,61 @@ func (m *mockBanks) Write(addr uint16, value uint8) {
 	m.data[addr] = value
 }
 
-type mockPic struct{}
+// mockQuartz is a minimal clock source for the interrupt logic.
+type mockQuartz struct {
+	cycle uint64
+}
 
-func (m *mockPic) Setup() error { return nil }
-func (m *mockPic) Bind(socket references.IMos6510PicSocket, quartz references.IQuartz) error {
+func (q *mockQuartz) Setup() error                                    { return nil }
+func (q *mockQuartz) Bind(_ references.IQuartzSocket, _ uint64) error { return nil }
+func (q *mockQuartz) Connect() error                                  { return nil }
+func (q *mockQuartz) Cycle() uint64                                   { return q.cycle }
+func (q *mockQuartz) Emulate()                                        { q.cycle++ }
+func (q *mockQuartz) USecToCycle(v uint64) float64                    { return float64(v) }
+func (q *mockQuartz) USecToCycleRounded(v uint64) uint64              { return v }
+func (q *mockQuartz) NewAlarm(_ string, _ references.QuartzAlarmCallback) references.IQuartzAlarm {
 	return nil
 }
-func (m *mockPic) Connect() error                            { return nil }
-func (m *mockPic) IRQTriggerBind(fn func(uint32))            {}
-func (m *mockPic) IRQClearBind(fn func(uint32))              {}
-func (m *mockPic) Reset()                                    {}
-func (m *mockPic) ClearNMI()                                 {}
-func (m *mockPic) ClearIRQ(u uint32)                         {}
-func (m *mockPic) HasNMI() bool                              { return false }
-func (m *mockPic) HasIRQ() bool                              { return false }
-func (m *mockPic) VerifyIrq(iFlag uint8, opFlag uint8) uint8 { return 0 }
-func (m *mockPic) TriggerIRQ(u uint32)                       {}
-func (m *mockPic) TriggerReset()                             {}
-func (m *mockPic) TriggerNMI()                               {}
 
-type mockSocket struct {
-	banks references.IMos6510Banks
-	//interrupts   references.IMos6510Pic
+// newTestCPU creates a CPU wired to banks and a mock quartz, as a board socket would.
+func newTestCPU(t *testing.T, banks *mockBanks) *CPU {
+	t.Helper()
+	cpu := NewCPU(nil, nil, "TEST", 0)
+	if err := cpu.Setup(); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	if err := cpu.Bind(nil, &mockQuartz{}, banks); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	return cpu
 }
 
-func (m *mockSocket) GetBanks() references.IMos6510Banks {
-	return m.banks
-}
-
-func (m *mockSocket) GetPic() references.IMos6510Pic {
-	return m.pic
+// samePtr reports whether two CPU state functions are the same function.
+func samePtr(a, b func(*CPU)) bool {
+	return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
 }
 
 func TestCPU_Setup(t *testing.T) {
 	banks := &mockBanks{data: make(map[uint16]uint8)}
-	pic := &mockPic{}
-	socket := &mockSocket{banks: banks, pic: pic}
+	cpu := newTestCPU(t, banks)
 
-	cpu := NewCPU(nil, nil, "", 0)
-	_ = cpu.Bind(socket, pic, banks)
-	_ = cpu.Setup()
-
-	assert.Equal(t, banks, cpu.banks)
-	assert.Equal(t, pic, cpu.interrupts)
+	assert.NotNil(t, cpu.interrupts)
+	assert.NotNil(t, cpu.bus)
+	assert.NotNil(t, cpu.control)
+	assert.Len(t, cpu.opTable, 256)
+	assert.NotEmpty(t, cpu.modeTable)
+	assert.NotNil(t, cpu.instOpINI)
 }
 
 func TestCPU_Reset(t *testing.T) {
 	banks := &mockBanks{data: map[uint16]uint8{0xfffc: 0x34, 0xfffd: 0x12}}
-	pic := &mockPic{}
-	socket := &mockSocket{banks: banks, pic: pic}
-
-	cpu := NewCPU(nil, nil, "", 0)
-	_ = cpu.Bind(socket, pic, banks)
-	_ = cpu.Setup()
+	cpu := newTestCPU(t, banks)
 	cpu.Reset()
 
 	assert.Equal(t, uint16(0x1234), cpu.pc)
-	assert.NotNil(t, cpu.next)
-	assert.False(t, cpu.irqBreaker)
-}
-
-func TestCPU_SetOverflowBranch(t *testing.T) {
-	cpu := NewCPU(nil, nil, "", 0)
-	branchFn := func() bool { return true }
-	cpu.SetOverflowBranch(branchFn)
-
-	assert.NotNil(t, cpu.overflowBranch)
-	assert.True(t, cpu.overflowBranch())
+	assert.True(t, samePtr(cpu.next, cpu.instOpINI))
+	assert.Equal(t, uint8(0), cpu.opFlags)
+	assert.False(t, cpu.interrupts.HasIrqBreaker())
 }
 
 func TestCPU_SetOverflow(t *testing.T) {
@@ -99,27 +89,48 @@ func TestCPU_SetOverflow(t *testing.T) {
 }
 
 func TestCPU_SetAECLow(t *testing.T) {
-	cpu := NewCPU(nil, nil, "", 0)
+	banks := &mockBanks{data: map[uint16]uint8{0x1000: 42}}
+	cpu := newTestCPU(t, banks)
 
 	cpu.SetAECLow(true)
 	assert.True(t, cpu.aecLow)
-	assert.True(t, cpu.stop)
+	// Bus disconnected: reads fail and writes are dropped.
+	v, ok := cpu.bus.Read(0x1000)
+	assert.Equal(t, uint8(0), v)
+	assert.False(t, ok)
+	cpu.bus.Write(0x1000, 7)
+	assert.Equal(t, uint8(42), banks.data[0x1000])
 
 	cpu.SetAECLow(false)
 	assert.False(t, cpu.aecLow)
-	assert.True(t, cpu.stop)
 }
 
 func TestCPU_SetRDYLow(t *testing.T) {
-	cpu := NewCPU(nil, nil, "", 0)
+	banks := &mockBanks{data: map[uint16]uint8{0x1000: 42}}
+	cpu := newTestCPU(t, banks)
+	cpu.Reset()
+	running := cpu.next
 
 	cpu.SetRDYLow(true)
 	assert.True(t, cpu.rdyLow)
-	assert.False(t, cpu.stop)
+	// A read with RDY low halts the CPU, saving the current state.
+	v, ok := cpu.bus.Read(0x1000)
+	assert.Equal(t, uint8(0), v)
+	assert.False(t, ok)
+	assert.True(t, samePtr(cpu.next, cpu.instOpHalt))
+	assert.True(t, samePtr(cpu.savedNext, running))
+
+	// Writes still go through with RDY low (6510 behavior).
+	cpu.bus.Write(0x1001, 9)
+	assert.Equal(t, uint8(9), banks.data[0x1001])
 
 	cpu.SetRDYLow(false)
 	assert.False(t, cpu.rdyLow)
-	assert.False(t, cpu.stop)
+	assert.True(t, samePtr(cpu.next, running))
+	assert.Nil(t, cpu.savedNext)
+	v, ok = cpu.bus.Read(0x1000)
+	assert.Equal(t, uint8(42), v)
+	assert.True(t, ok)
 }
 
 func TestCPU_Emulate(t *testing.T) {
@@ -127,30 +138,8 @@ func TestCPU_Emulate(t *testing.T) {
 	var nextCalled bool
 	cpu.next = func(_ *CPU) { nextCalled = true }
 
-	cpu.stop = true
-	cpu.Emulate()
-	assert.False(t, nextCalled)
-
-	cpu.stop = false
 	cpu.Emulate()
 	assert.True(t, nextCalled)
-}
-
-func TestCPU_read(t *testing.T) {
-	banks := &mockBanks{data: map[uint16]uint8{0x1000: 42}}
-	cpu := NewCPU(nil, nil, "", 0)
-	cpu.banks = banks
-
-	cpu.SetRDYLow(true)
-	value, ok := cpu.read(0x1000)
-	assert.Equal(t, uint8(0), value)
-	assert.False(t, ok)
-	assert.True(t, cpu.stop)
-
-	cpu.SetRDYLow(false)
-	value, ok = cpu.read(0x1000)
-	assert.Equal(t, uint8(42), value)
-	assert.True(t, ok)
 }
 
 func TestCPU_popFlags(t *testing.T) {
@@ -182,15 +171,23 @@ func TestCPU_pushFlags(t *testing.T) {
 	assert.Equal(t, uint8(0xef), data)
 }
 
-func TestCPU_branch(t *testing.T) {
-	cpu := NewCPU(nil, nil, "", 0)
+func TestCPU_computeBranch(t *testing.T) {
+	cpu := newTestCPU(t, &mockBanks{data: make(map[uint16]uint8)})
 	cpu.pc = 0x0100
 
-	cpu.branch(0x7f)
+	// Forward, same page.
+	next := cpu.computeBranch(0x7f)
 	assert.Equal(t, uint16(0x017f), cpu.ar)
-	assert.NotNil(t, cpu.next)
+	assert.True(t, samePtr(next, cpu.instOpBRAnp))
 
-	cpu.branch(0x80)
+	// Backward, page crossed.
+	next = cpu.computeBranch(0x80)
 	assert.Equal(t, uint16(0x0080), cpu.ar)
-	assert.NotNil(t, cpu.next)
+	assert.True(t, samePtr(next, cpu.instOpBRAbp))
+
+	// Forward, page crossed.
+	cpu.pc = 0x01f0
+	next = cpu.computeBranch(0x20)
+	assert.Equal(t, uint16(0x0210), cpu.ar)
+	assert.True(t, samePtr(next, cpu.instOpBRAfp))
 }

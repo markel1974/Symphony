@@ -1,6 +1,7 @@
 #!/bin/bash
-# Fetches the (large, GPL-licensed, never committed) Z80 test fixtures:
+# Fetches the (large, never committed) CPU test fixtures:
 #  - SingleStepTests v1 JSON suites  -> testdata/sst/v1 (1604 files, ~1.5 GB)
+#  - SingleStepTests 6502 v1 JSON    -> testdata/sst/6502/v1 (256 files, ~1 GB)
 #  - ZEXDOC / ZEXALL exercisers      -> testdata/zex
 set -e
 cd "$(dirname "$0")/.."
@@ -30,6 +31,16 @@ print(sum(1 for e in t['tree'] if e['type']=='blob' and e['path'].startswith('v1
 ")
   have=$(ls testdata/sst/v1 | wc -l | tr -d ' ')
   echo "SST fixtures: $have/$want downloaded"
+fi
+
+# 6502 (NMOS) SingleStepTests: one file per opcode (00.json..ff.json, ~1 GB).
+mkdir -p testdata/sst/6502/v1
+if [ ! -f testdata/sst/6502/v1/ff.json ]; then
+  echo "downloading SingleStepTests 6502 v1 JSON suites..."
+  base="https://raw.githubusercontent.com/SingleStepTests/65x02/main/6502/v1"
+  for i in $(seq 0 255); do printf "%02x\n" "$i"; done \
+  | xargs -P 8 -I{} sh -c "[ -s testdata/sst/6502/v1/{}.json ] || curl -sfL --retry 3 '$base/{}.json' -o testdata/sst/6502/v1/{}.json"
+  echo "6502 SST fixtures: $(ls testdata/sst/6502/v1/*.json | wc -l | tr -d ' ')/256 downloaded"
 fi
 
 if [ ! -f testdata/zex/zexdoc.com ]; then

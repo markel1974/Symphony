@@ -31,6 +31,7 @@ var _c1541hardware = []struct {
 	{"74ls193", ue7Instance},
 	{"74ls193", uf4Instance},
 	{"74ls191", ue3Instance},
+	{"74ls164", ud2Instance},
 }
 
 // intrIrqVIA1Bit represents the interrupt request bit for VIA1.
@@ -50,6 +51,7 @@ type Board struct {
 	ue7Socket  *UE7Socket
 	uf4Socket  *UF4Socket
 	ue3Socket  *UE3Socket
+	ud2Socket  *UD2Socket
 	//picSocket    *PICSocket
 	plaSocket    *PLASocket
 	ram          *RamSocket
@@ -108,11 +110,11 @@ func (m *Board) Bind(_ references.IIecDeviceSocket, deviceId uint8, deviceNumber
 	m.quartzSocket = NewQuartzSocket(m, m.label)
 	m.via1Socket = NewVIA1Socket(m, m.label, m, iec)
 	m.ue3Socket = NewUE3Socket(m, m.label, m, m.mec, m)
-	m.uf4Socket = NewUF4Socket(m, m.label, m.ue3Socket, m.mec)
-	// SYNC line (UC2 !BLOCK SYNC) -> UE3 P̅L̅.
-	m.mec.SetSyncOutput(m.ue3Socket.SetBlockSync)
+	// UE5A serial data (head) -> UD2; UC2 !BLOCK SYNC -> UE3 P̅L̅.
+	m.ud2Socket = NewUD2Socket(m, m.label, m.mec, m.ue3Socket)
+	m.uf4Socket = NewUF4Socket(m, m.label, m.ue3Socket, m.ud2Socket, m.mec)
 	m.ue7Socket = NewUE7Socket(m, m.label, m.uf4Socket)
-	m.via2Socket = NewVIA2Socket(m, m.label, m, m.mec, m.ue7Socket)
+	m.via2Socket = NewVIA2Socket(m, m.label, m, m.mec, m.ue7Socket, m.ud2Socket)
 	m.cpuSocket = NewCPUSocket(m, m.label)
 	//m.picSocket = NewPICSocket(m, m.label)
 	m.plaSocket = NewPLASocket(m, m.label)
@@ -126,6 +128,7 @@ func (m *Board) Bind(_ references.IIecDeviceSocket, deviceId uint8, deviceNumber
 	m.sockets = append(m.sockets, m.ue7Socket)
 	m.sockets = append(m.sockets, m.uf4Socket)
 	m.sockets = append(m.sockets, m.ue3Socket)
+	m.sockets = append(m.sockets, m.ud2Socket)
 	//m.sockets = append(m.sockets, m.picSocket)
 	m.sockets = append(m.sockets, m.plaSocket)
 
@@ -189,6 +192,7 @@ func (m *Board) Reset() {
 	m.ue7Socket.Reset()
 	m.uf4Socket.Reset()
 	m.ue3Socket.Reset()
+	m.ud2Socket.Reset()
 }
 
 func (m *Board) EmulationRequired() bool {
@@ -322,13 +326,13 @@ func (m *Board) rebuildEmulation() ([]func(), error) {
 // HARDWARE BEHAVIOR:
 // The falling edge sets the 6502 overflow flag through the SO pin (the ROM
 // waits with BVC * and clears it with CLV) and, through VIA2 CA1 with Port A
-// latching enabled (ACR = $41), latches the read shift register UD2 into Port A.
+// latching enabled (ACR = $41), latches the read shift register UD2 (via UC3) into Port A.
 // SOE gating is part of UF3C (see UE3Socket).
 func (m *Board) SetByteSync(level bool) {
 	if level {
 		return
 	}
-	m.mec.LatchByte()
+	m.via2Socket.LatchPortA()
 	m.cpuSocket.SetOverflow()
 }
 

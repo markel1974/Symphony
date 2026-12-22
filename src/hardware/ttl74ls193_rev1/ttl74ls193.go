@@ -105,6 +105,46 @@ func (c *TTL74LS193) SetCPU(level bool) {
 	c.update()
 }
 
+// ClockCPU applies up to n complete pulses (LOW-HIGH-LOW) on the count-up clock
+// in one call and returns the pulses not applied.
+//
+// The edges are serialized: nothing else happens between them, so the
+// intermediate counter values are not observable and the counter can be
+// advanced arithmetically. The batch stops right after the pulse in which an
+// output used for cascading/reloading (T̅C̅U, T̅C̅D) changes, so that the socket
+// can react before the next pulse (e.g. T̅C̅U wired to P̅L̅ through gates). Q is
+// notified once, at the end of the batch: sockets that need every Q value must
+// clock with SetCPU.
+//
+// Fallback to edge-by-edge clocking when the counter does not count freely
+// (P̅L̅ low, MR high) or when T̅C̅D may change (CPD low), and when CPU is high.
+func (c *TTL74LS193) ClockCPU(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	if c.cpu || !c.pl || c.mr || !c.cpd {
+		c.SetCPU(true)
+		c.SetCPU(false)
+		return n - 1
+	}
+	if c.q == 0x0f {
+		// 15 -> 0: T̅C̅U goes high on this rising edge.
+		c.q = 0
+		c.update()
+		return n - 1
+	}
+	if k := int(0x0f - c.q); n < k {
+		c.q += uint8(n)
+		c.update()
+		return 0
+	} else {
+		// Reach 15: T̅C̅U goes low at the end of the pulse (CPU low).
+		c.q = 0x0f
+		c.update()
+		return n - k
+	}
+}
+
 // SetCPD drives the count-down clock input: the counter decrements on the
 // LOW-to-HIGH edge, if neither P̅L̅ nor MR is active.
 func (c *TTL74LS193) SetCPD(level bool) {

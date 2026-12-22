@@ -12,10 +12,14 @@ type IUF4OutputsInput interface {
 	SetUF4Outputs(q uint8)
 }
 
+// ISerialClockInput is the clock input of the read shift register UD2 (UF4 QB).
+type ISerialClockInput interface {
+	SetSerialClock(level bool)
+}
+
 // IBitCellClockInput receives the bit cell clock: one call per rising edge of
-// UF4 QB, i.e. one bit cell (4 encoder/decoder clock pulses). On the real board
-// it clocks UE3 (74LS191 bit counter), UD2 (74LS164 read shift register) and
-// UD3 (74LS165 write shift register).
+// UF4 QB, i.e. one bit cell (4 encoder/decoder clock pulses). It advances the
+// head to the next bit cell and clocks the write path (UD3, still in the head).
 type IBitCellClockInput interface {
 	BitCellClock()
 }
@@ -41,6 +45,7 @@ type UF4Socket struct {
 	parent    references.IComponent
 	component references.IComponent
 	counter   IUF4OutputsInput
+	serial    ISerialClockInput
 	output    IBitCellClockInput
 	qb        bool
 	hwId      string
@@ -48,11 +53,12 @@ type UF4Socket struct {
 
 // NewUF4Socket creates the socket; counter receives the UF4 outputs (UE3 and its
 // gates), output the bit cell clock (read/write shift registers).
-func NewUF4Socket(parent references.IComponent, label string, counter IUF4OutputsInput, output IBitCellClockInput) *UF4Socket {
+func NewUF4Socket(parent references.IComponent, label string, counter IUF4OutputsInput, serial ISerialClockInput, output IBitCellClockInput) *UF4Socket {
 	s := &UF4Socket{
 		parent:  parent,
 		label:   label,
 		counter: counter,
+		serial:  serial,
 		output:  output,
 	}
 	s.hwId = references.IdI74LS193(s.chip, s.label, uf4Instance)
@@ -106,14 +112,18 @@ func (s *UF4Socket) SetEncoderClock(level bool) {
 	s.chip.SetCPU(level)
 }
 
-// SignalQ receives the counter outputs. UE3 sees them first (its clock edge
-// uses the SYNC level of the previous byte), then a rising edge of QB clocks the
-// shift registers: one bit cell.
+// SignalQ receives the counter outputs. On a QB edge the order follows the
+// propagation on the board: UE3 counts with the SYNC level before the edge,
+// UD2 shifts in the bit of the cell just read (UC2 may then change SYNC), and
+// finally the head moves on to the next bit cell.
 func (s *UF4Socket) SignalQ(q uint8) {
 	if s.counter != nil {
 		s.counter.SetUF4Outputs(q)
 	}
 	qb := q&uf4QB != 0
+	if s.serial != nil {
+		s.serial.SetSerialClock(qb)
+	}
 	if qb && !s.qb && s.output != nil {
 		s.output.BitCellClock()
 	}

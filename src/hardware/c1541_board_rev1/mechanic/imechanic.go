@@ -22,6 +22,12 @@ const (
 	// 0xFF bytes to synchronize with the disk data stream.
 	syncByte = 0xff
 
+	// bitCellsPerByte is the number of bit cells per byte of the track (the bits
+	// shifted by UD2/UD3 for one byte). The bit cell clock is QB of UF4 (74LS193),
+	// i.e. 4 pulses of the encoder/decoder clock 16 MHz / (16-d) from UE7: one bit
+	// cell = 3.25/3.50/3.75/4.00 µs and one byte = 26/28/30/32 µs for d = 3/2/1/0.
+	bitCellsPerByte = 8
+
 	// motorSpinUpDelay specifies the time in microseconds required for the
 	// drive motor to reach operational speed after being activated.
 	// The 1541 motor takes approximately 300ms to stabilize.

@@ -13,7 +13,7 @@ func (c *cellCounter) BitCellClock() { c.n++ }
 func newUF4(t *testing.T) (*UF4Socket, *cellCounter) {
 	t.Helper()
 	out := &cellCounter{}
-	s := NewUF4Socket(nil, "TEST", nil, out)
+	s := NewUF4Socket(nil, "TEST", nil, nil, out)
 	if err := s.insert(ttl74ls193_rev1.NewTTL74LS193(nil, nil, "TEST", uf4Instance)); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestUF4DividesByFour(t *testing.T) {
 
 // TestUF4NotInserted: driving the clock before insertion is harmless.
 func TestUF4NotInserted(t *testing.T) {
-	s := NewUF4Socket(nil, "TEST", nil, &cellCounter{})
+	s := NewUF4Socket(nil, "TEST", nil, nil, &cellCounter{})
 	s.SetEncoderClock(true)
 	s.SetEncoderClock(false)
 	s.Reset()

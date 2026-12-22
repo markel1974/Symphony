@@ -33,8 +33,6 @@ type IMos6510 interface {
 
 	SetAECLow(aecLow bool)
 
-	SetOverflowBranch(sob func() bool)
-
 	SetOverflow()
 
 	TriggerReset()

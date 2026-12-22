@@ -56,34 +56,33 @@ type IControlUnit interface {
 // CPU represents a simulated central processing unit with registers, flags, and associated helper components.
 type CPU struct {
 	*component.BaseComponent
-	reflect        *CPUReflect
-	next           func(cpu *CPU) // next is a function pointer that executes the next CPU instruction or operation during emulation.
-	overflowBranch func() bool    // overflowBranch determines if the CPU should branch based on the overflow condition.
-	nFlag          uint8          // nFlag Negative flag - Only the highest bit of the nFlag variable is used
-	zFlag          uint8          // zFlag Zero flag - The zFlag variable has the inverse meaning of the 6510 Z flag
-	vFlag          uint8          // vFlag Overflow flag
-	dFlag          uint8          // dFlag Decimal mode flag
-	iFlag          uint8          // iFlag Interrupt disable flag
-	cFlag          uint8          // cFlag Carry flag
-	a              uint8          // a Register
-	x              uint8          // x Register
-	y              uint8          // y Register
-	sp             uint8          // sp Stack pointer
-	pc             uint16         // pc Program counter
-	op             uint8          // op Current opcode
-	ar             uint16         // ar Address register
-	ar2            uint16         // ar2 Address register 2
-	rmw            uint8          // rmw Code buffer for RMW instructions
-	rdyLow         bool           // rdyLow current RDY state
-	aecLow         bool           // aecLow current AEC state
-	opFlags        uint8          // opFlags is a uint8 value used to store operational flags for the CPU's current instruction state.
-	savedNext      func(cpu *CPU)
-	modeTable      []func(*CPU)
-	opTable        []func(*CPU)
-	interrupts     *Interrupts
-	bus            *Bus
-	control        IControlUnit
-	label          string
+	reflect    *CPUReflect
+	next       func(cpu *CPU) // next is a function pointer that executes the next CPU instruction or operation during emulation.
+	nFlag      uint8          // nFlag Negative flag - Only the highest bit of the nFlag variable is used
+	zFlag      uint8          // zFlag Zero flag - The zFlag variable has the inverse meaning of the 6510 Z flag
+	vFlag      uint8          // vFlag Overflow flag
+	dFlag      uint8          // dFlag Decimal mode flag
+	iFlag      uint8          // iFlag Interrupt disable flag
+	cFlag      uint8          // cFlag Carry flag
+	a          uint8          // a Register
+	x          uint8          // x Register
+	y          uint8          // y Register
+	sp         uint8          // sp Stack pointer
+	pc         uint16         // pc Program counter
+	op         uint8          // op Current opcode
+	ar         uint16         // ar Address register
+	ar2        uint16         // ar2 Address register 2
+	rmw        uint8          // rmw Code buffer for RMW instructions
+	rdyLow     bool           // rdyLow current RDY state
+	aecLow     bool           // aecLow current AEC state
+	opFlags    uint8          // opFlags is a uint8 value used to store operational flags for the CPU's current instruction state.
+	savedNext  func(cpu *CPU)
+	modeTable  []func(*CPU)
+	opTable    []func(*CPU)
+	interrupts *Interrupts
+	bus        *Bus
+	control    IControlUnit
+	label      string
 
 	instOpINI   func(cpu *CPU)
 	instOpHalt  func(cpu *CPU)
@@ -159,15 +158,6 @@ func (cpu *CPU) Reset() {
 	cpu.pc = uint16(cpu.bus.ReadDirect(0xfffc)) | (uint16(cpu.bus.ReadDirect(0xfffd)) << 8) // Operand reset vector
 	cpu.opFlags = 0
 	cpu.next = cpu.instOpINI
-}
-
-// SetOverflowBranch sets the function used to handle conditional overflow branching for the CPU.
-//
-// DEPRECATED: level-sampled emulation of the SO pin, evaluated only inside
-// BVC/BVS. Kept for compatibility with older boards; new code should drive the
-// SO pin with SetOverflow on each falling edge.
-func (cpu *CPU) SetOverflowBranch(sob func() bool) {
-	cpu.overflowBranch = sob
 }
 
 // SetOverflow emulates a falling edge on the 6502 SO (Set Overflow) pin: the

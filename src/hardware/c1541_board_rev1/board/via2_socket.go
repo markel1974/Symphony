@@ -29,6 +29,16 @@ type IDensityInput interface {
 	SetDensity(d uint8)
 }
 
+// IReadElectronics is the read path seen by VIA2: the read shift register UD2
+// (through UC3 to Port A), the SYNC line (UC2 -> PB7) and the R/W̅ line (CB2).
+type IReadElectronics interface {
+	Q() uint8
+
+	BlockSync() bool
+
+	SetReadWrite(write bool)
+}
+
 // dataArrivedControl defines a bitmask used to indicate the arrival of data in specific operations or controls.
 const dataArrivedControl = uint8(0x80)
 
@@ -58,20 +68,24 @@ type VIA2Socket struct {
 	component   references.IComponent
 	mec         mechanic.IMechanic
 	density     IDensityInput
+	read        IReadElectronics
 	connections IVIA2SocketConnections
+	paLatch     uint8 // Port A input latch (ACR latching on CA1 = !BYTE SYNC)
+	writing     bool  // CB2 low: head in write mode (UC3 disabled)
 	intrId      uint32
 	prbPrev     uint8
 	hwId        string
 }
 
 // NewVIA2Socket initializes a new VIA2Socket with the provided connections and mechanic, configuring IRQ and initial state.
-func NewVIA2Socket(parent references.IComponent, label string, connections IVIA2SocketConnections, mec mechanic.IMechanic, density IDensityInput) *VIA2Socket {
+func NewVIA2Socket(parent references.IComponent, label string, connections IVIA2SocketConnections, mec mechanic.IMechanic, density IDensityInput, read IReadElectronics) *VIA2Socket {
 	v := &VIA2Socket{
 		IMos6522:    nil,
 		parent:      parent,
 		label:       label,
 		mec:         mec,
 		density:     density,
+		read:        read,
 		connections: connections,
 		intrId:      intrIrqVIA2Bit,
 		prbPrev:     0,
@@ -100,6 +114,8 @@ func (v *VIA2Socket) Wire() error {
 // Reset reinitializes the VIA2Socket's internal state by setting prbPrev to 0 and invoking the Reset method of IMos6522.
 func (v *VIA2Socket) Reset() {
 	v.prbPrev = 0
+	v.paLatch = 0
+	v.writing = false
 	v.IMos6522.Reset()
 }
 
@@ -118,10 +134,23 @@ func (v *VIA2Socket) IRQTrigger() {
 	v.connections.IRQTrigger(v.intrId)
 }
 
-// ReadPortA reads an 8-bit value from Port A using the associated mechanic's ReadByte method and returns the result.
+// ReadPortA returns the Port A input latch.
+//
+// HARDWARE BEHAVIOR:
+// UD2 reaches Port A through UC3 (74LS245); the ROM enables Port A latching
+// (ACR = $41) with CA1 driven by !BYTE SYNC, so the CPU reads the byte latched
+// at the last BYTE READY. Reading does not clear it.
 func (v *VIA2Socket) ReadPortA() uint8 {
-	d := v.mec.ReadByte()
-	return d
+	return v.paLatch
+}
+
+// LatchPortA latches UD2 into the Port A input latch: called on the falling edge
+// of !BYTE SYNC (CA1). In write mode UC3 is disabled and the latch keeps its value.
+func (v *VIA2Socket) LatchPortA() {
+	if v.writing || v.read == nil {
+		return
+	}
+	v.paLatch = v.read.Q()
 }
 
 // ReadPortB reads the current state of Port B, applying control masks and the photocell state, and returns the result.
@@ -129,7 +158,7 @@ func (v *VIA2Socket) ReadPortB() uint8 {
 	prb := v.ReadPRB()
 	p := prb & noPhotocellControl
 	photocellState := v.mec.WriteProtectionState()
-	if v.mec.SyncFound() {
+	if v.read != nil && v.read.BlockSync() { // UC2 !BLOCK SYNC -> PB7 (active low)
 		return (p & syncArrivedControl) | photocellState
 	} else {
 		return (p | dataArrivedControl) | photocellState
@@ -239,10 +268,10 @@ func (v *VIA2Socket) SignalPCR(pcr uint8) {
 	//Whenever a data byte has been successfully read from or written to disk, V flag is set to 1.
 	//Bits #5-#7: Head control; %111 = Operand (0xE0); %110 = Write (0xC0).
 	hc := pcr & 0xE0
-	if hc == 0xC0 {
-		v.mec.SetWrite(true)
-	} else {
-		v.mec.SetWrite(false)
+	v.writing = hc == 0xC0
+	v.mec.SetWrite(v.writing)
+	if v.read != nil {
+		v.read.SetReadWrite(v.writing) // R/W̅ -> UC2
 	}
 	//NOT CONNECTED
 	//if (pcr & 0x0E) == 0x0C {

@@ -198,3 +198,41 @@ func TestSignalQOnEveryOutputChange(t *testing.T) {
 		}
 	}
 }
+
+// TestClockCPUEquivalentToSingleEdges: batched pulses give the same Q and the
+// same T̅C̅U transitions as edge-by-edge clocking, in the divider configuration.
+func TestClockCPUEquivalentToSingleEdges(t *testing.T) {
+	for _, d := range []uint8{0, 3, 7} {
+		a, sa := newChip(false)
+		b, sb := newChip(false)
+		a.SetD(d)
+		b.SetD(d)
+		for step := 0; step < 500; step++ {
+			n := 1 + step%17
+			// reference: single edges, reload on carry before the next edge
+			for i := 0; i < n; i++ {
+				if !a.TCU() {
+					a.SetPL(false)
+					a.SetPL(true)
+				}
+				pulseUp(a)
+			}
+			for rem := n; rem > 0; {
+				if !b.TCU() {
+					b.SetPL(false)
+					b.SetPL(true)
+				}
+				rem = b.ClockCPU(rem)
+				if !b.TCU() && rem > 0 {
+					continue
+				}
+			}
+			if a.Q() != b.Q() || a.TCU() != b.TCU() {
+				t.Fatalf("d=%d step %d: single Q=%d TCU=%v, batch Q=%d TCU=%v", d, step, a.Q(), a.TCU(), b.Q(), b.TCU())
+			}
+		}
+		if sa.tcuLows != sb.tcuLows {
+			t.Errorf("d=%d: %d carries single, %d batch", d, sa.tcuLows, sb.tcuLows)
+		}
+	}
+}

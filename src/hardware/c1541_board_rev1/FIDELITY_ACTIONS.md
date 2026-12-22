@@ -7,6 +7,52 @@ Stato: `[ ]` da fare · `[x]` fatto · `[?]` da decidere
 
 ---
 
+## Da fare (riepilogo)
+
+Solo ciò che resta aperto, in ordine di priorità. Il dettaglio è nelle sezioni delle singole azioni.
+
+### Verifiche in sospeso
+- [ ] **Build con UD2 (Azione 0.4) e `OscillatorTick` per evento**: `LOAD"$",8`, Performance Test, cartuccia di
+      allineamento; via SSH controllare PB7 (nessun SYNC a motore spento) e UE3/UD2 durante la lettura.
+
+### Catena di lettura/scrittura in chip (scheda lunga 1540001)
+- [ ] **UD3** — 74LS165, shift register di scrittura (oggi `Head.ud3`): `ud3_socket.go`.
+- [ ] **UC3** — 74LS245, buffer UD2 → VIA2 Port A, disabilitato in scrittura (oggi `VIA2Socket.paLatch`/`writing`).
+- [ ] **UE4A/B, UF6** — 74LS74: estensione a 10 bit di UD2 (oggi nel socket di UD2) e flip-flop di scrittura
+      (un 1 = inversione di flusso).
+- [ ] **UC2** — 74LS133, rilevatore di SYNC (oggi nel socket di UD2).
+- [ ] **UD4** — 9602, monostabile di sincronismo dei bit: azzera UF4 (MR) e ricarica UE7 a ogni flusso letto.
+- [ ] **Porte** UE5 (74LS02), UF3 (74LS10), UC1 (74LS14), UF5 (74LS00): decidere se componenti o righe documentate
+      nei socket (oggi: UF3A/B/C, UC1E, UC5B in `ue3_socket.go`, UE5c/d in `ue7_socket.go`).
+- [ ] **BYTE READY → VIA2 CA1 come segnale vero** (flag IFR bit 1): oggi il latch di Port A è aggiornato
+      direttamente da `Board.SetByteSync`, `VIA2Socket.ReadCA1` restituisce sempre false.
+- [ ] **UC6** — 74LS197, quarzo 16 MHz ÷16 → clock CPU (per ultimo: è il passo base dell'emulazione).
+
+### Azione 0 — Disco a bit (strutturale)
+- [ ] Posizione angolare unica in tick a 16 MHz; traccia a bit; `IDisk` a bit (`ReadBit`/`WriteBit`).
+- [ ] Linea dati dal separatore vero: flussi → UD4 → UF4 MR / UE7, UE5A (sostituisce `Head.DataBit`).
+- [ ] Densità della ROM diversa da quella della traccia: bit duplicati/persi invece di velocità apparente diversa.
+- [ ] Traccia vergine con bit deboli; mezze tracce a bit (lettura combinata, scrittura che influenza N±½).
+- [ ] Indagare il gap da 11 isolato sulla traccia 25 nella formattazione della ROM.
+- [ ] Rimuovere la meccanica `Sync` (non usata dalla board; senza BYTE READY la ROM resterebbe su `BVC *`).
+- [ ] Quando ci saranno domini di clock a frequenze diverse: tornare al fronte singolo in `UE7Socket.OscillatorTick`.
+
+### Altre differenze dall'hardware
+- [ ] **`WriteProtectionState`** (`mechanic/async.go`, `sync.go`): logica invertita dopo la prima lettura ("BUG?");
+      spostare l'inversione nel cablaggio (socket di VIA2, PB4) e far riportare alla meccanica lo stato fisico.
+- [ ] **Motore**: spin-up a gradino (accettabile).
+
+### Manutenzione
+- [ ] `mos6510_rev1/cpu_test.go` non compila (riferimenti obsoleti: `IMos6510PicSocket`, `cpu.banks`, `cpu.stop`…).
+- [ ] Generatore delle reflection (`symphony-generator`) nel repository: oggi le reflection dei chip TTL sono scritte a mano.
+- [ ] `board/README.md` come indice della scheda (sigla → chip → funzione → file → stato) e intestazione uguale
+      per ogni socket.
+- [ ] Rimuovere il dump sempre attivo della testina (`dumpWrite`/`closeDump` in `mechanic/head.go`): crea
+      `track*.gcr` anche durante i test.
+- [ ] Commit di tutto il lavoro verificato (esclusi `src/.DS_Store`, `src/hardware/__MACOSX/`).
+
+---
+
 ## Azione 0 — Modello del disco a BIT (priorità massima, strutturale)
 
 **Perché.** Oggi la traccia è un array di byte GCR e la testina avanza di un byte per tempo-byte.
@@ -36,13 +82,13 @@ mezze tracce indipendenti) che un modello a bit elimina per costruzione.
       a ogni cella di `4 × (16 - d)` tick legge/scrive un bit. Shift register a 10 bit per il SYNC,
       contatore di bit 0–7, latch di lettura, ricarica di PRA in scrittura, impulso BYTE READY
       (interfaccia verso la board invariata: `ConsumeByteReady`, `ReadByte`, `WriteByte`).
-- [ ] **Densità dalla ROM**: `VIA2Socket.SignalPRB` passa PB5–6 alla meccanica (`SetDensity`).
+- [x] **Densità dalla ROM** (fatto con l'Azione 0.1, 74LS193 UE7): `VIA2Socket.SignalPRB` passa PB5–6 alla meccanica (`SetDensity`).
       Leggere a densità diversa da quella di scrittura duplica/salta bit come sull'hardware.
 - [ ] **Interfaccia `IDisk`** a bit: `ReadBit(angle)`, `WriteBit(angle, bit)` (o equivalente);
       rimossi `Rotate`/`Next`/`MicroSecPerByte`. Il motore fornisce solo l'avanzamento dell'angolo.
 - [ ] **Traccia vergine**: zone senza flusso. Fase 1: bit a 0. Fase 2 (opzionale): dopo più di
       ~3 zeri consecutivi il circuito reale genera 1 casuali (bit deboli).
-- [ ] **Mezze tracce** (fase 2): la lettura su N+½ come combinazione delle tracce adiacenti; la
+- [ ] **Mezze tracce a bit** (fase 2; la versione a byte è fatta, vedi Azione 4): la lettura su N+½ come combinazione delle tracce adiacenti; la
       scrittura su N influenza N±½.
 - [ ] **Dump di debug** adattato (ricostruzione dei byte dallo shift register, o bit grezzi).
 - [ ] **Test**: lunghezze in bit per zona, 300 RPM esatti per ogni densità, SYNC a 10 bit anche su
@@ -71,6 +117,14 @@ e vanno verificate prima, per avere una base funzionante da cui misurare il pass
       al ritardo T̅C̅U + 2 NOR, quindi l'impulso di ricarica copre il fronte di salita successivo, che viene
       perso → divisione per **16−d** = 13/14/15/16 (tabella del service manual). Collegato senza ritardo,
       il chip da datasheet dividerebbe per 15−d (verificato nei test del chip).
+- [x] **`OscillatorTick` per evento, non per fronte** (22/12): i 16 fronti del quarzo in un ciclo CPU sono
+      serializzati (nient'altro gira tra l'uno e l'altro), quindi i valori intermedi del contatore non sono
+      osservabili. Nuovo `I74LS193.ClockCPU(n)`: applica n impulsi in un colpo e si ferma subito dopo un cambio di
+      T̅C̅U/T̅C̅D; il socket applica esplicitamente solo la ricarica ritardata (≤ 2 carry per µs). Uscite identiche
+      (test di equivalenza nel chip, divisori 13/14/15/16 nel socket); catena UE7→UF4→UE3→UD2 da 146 a 49 ns per µs.
+      **Provvisorio**: vale finché tutto avanza al passo del ciclo CPU. Quando ci saranno domini di clock a
+      frequenze diverse (multiple tra loro) e il quarzo a 16 MHz sarà un clock vero, si torna al fronte singolo
+      (`SetCPU` per ogni fronte, ancora presente nel chip) pilotato da quel dominio.
 - [x] **VIA2 PB5–PB6 → D0–D1** (`VIA2Socket.SignalPRB`, `IDensityInput`): la densità ora è quella scelta
       dalla ROM, non dedotta dal numero di traccia.
 - [x] **Meccanica**: il tempo-byte arriva dal clock dell'encoder/decoder (`IMechanic.ClockPulse`,
@@ -114,7 +168,7 @@ di bit, azzera anche UE7 tramite UE5c/UE5d).
       e conta 8 celle per byte (lavoro di UE3, prossimo chip). Rimossi `ClockPulse`/`clockPulsesPerByte`.
 - [x] Test: `uf4_socket_test.go` (QB ogni 4 impulsi; catena UE7 → UF4: cella di
       3.25/3.50/3.75/4.00 µs, byte di 26/28/30/32 µs), `TestSignalQOnEveryOutputChange` nel chip.
-- [ ] Verifica utente: Performance Test, cartuccia di allineamento; via SSH `74ls193.1` deve contare.
+- [x] Verifica utente: coperta dalle verifiche dell'Azione 0.3 (allineamento 100%/0, Performance Test PASSED!).
 
 ---
 
@@ -150,6 +204,33 @@ di bit, azzera anche UE7 tramite UE5c/UE5d).
 
 **Nota.** La meccanica `Sync` (senza timing, non usata dalla board) non riceve più impulsi BYTE READY: con
 quella meccanica la ROM resterebbe in attesa su `BVC *`. Conferma ulteriore che va rimossa (Azione 0).
+
+---
+
+## Azione 0.4 — UD2: shift register di lettura 74LS164, con UE4A/B e UC2 (SYNC a livello di bit)
+
+- [x] **Nuovo chip generico `74ls164`** (`src/hardware/ttl74ls164_rev1`, `references.I74LS164`): ingressi seriali
+      A·B, CP sul fronte di salita, M̅R̅ asincrono attivo basso, uscite Q0–Q7 notificate al socket.
+- [x] **Socket `UD2Socket`** (`board/ud2_socket.go`): A ← VCC, B ← dati seriali (UE5A), CP ← UF4 QB, M̅R̅ ← VCC;
+      Q0–Q7 → UC3 → VIA2 Port A e → UC2. Nel socket, fino all'estrazione come chip: UE4A/B (74LS74, estensione a
+      10 bit) e UC2 (74LS133: 8 bit di UD2 + 2 di UE4 + R/W̅) → !BLOCK SYNC → UE3 P̅L̅ e VIA2 PB7.
+- [x] **SYNC a livello di bit**: 10 bit a 1 consecutivi esatti (prima: multipli di 8 per byte `$FF`); rilasciato al
+      primo 0; disabilitato in scrittura da R/W̅ (VIA2 CB2 → `UD2Socket.SetReadWrite`).
+- [x] **Ordine di propagazione sul fronte di QB** (`UF4Socket.SignalQ`): UE3 conta con il SYNC precedente, UD2 fa
+      entrare il bit della cella appena letta (UC2 può cambiare), poi la testina passa alla cella successiva.
+- [x] **Latch di Port A in VIA2** (`VIA2Socket.LatchPortA` su !BYTE SYNC, invariato in scrittura: UC3 disabilitato);
+      PB7 da UC2 invece che dalla meccanica.
+- [x] **Meccanica**: la testina presenta solo la linea dati (`IMechanic.DataBit`: bit del byte sotto la testina,
+      MSB per primo, uno per cella; 0 a motore fermo/in spin-up o in scrittura). Rimossi dalla meccanica
+      rilevamento SYNC (`syncBits`, `HasSync`, `SyncFound`, `SetSyncOutput`), latch (`ReadByte`, `LatchByte`).
+      `ReadWrite` → `ByteTime` (solo scrittura di UD3 e avanzamento).
+- [x] Test: chip (`ttl74ls164_test.go`); `ud2_socket_test.go`: bit MSB per primo, SYNC esattamente al 10° bit a 1,
+      rilascio al primo 0, niente SYNC in scrittura; **catena reale UE7 → UF4 → UE3/UD2** su un flusso con SYNC
+      letto con 8 fasi di partenza diverse: dopo il SYNC i byte agganciati sono esattamente quelli che seguono.
+- [ ] Verifica utente: `LOAD"$",8`, Performance Test, cartuccia di allineamento.
+
+**Cambio di comportamento da verificare.** A motore spento la vecchia `Async.SyncFound` riportava SYNC attivo
+(PB7 = 0); ora, come sull'hardware, a motore fermo non c'è flusso e quindi nessun SYNC (PB7 = 1).
 
 ---
 
@@ -221,9 +302,9 @@ altrimenti il disco mantiene il contenuto vecchio.
       non compila già prima della modifica, per riferimenti obsoleti).
 - [x] Verificata con il Performance Test (PASSED!).
 
-**Compatibilità.** `SetOverflowBranch` e il campionamento in `BVC`/`BVS` restano nella CPU
-(marcati DEPRECATED) solo perché li usa ancora `c1541_board_rev1_backup`; con la board rev1 il
-callback è nil e quel ramo non viene mai eseguito.
+**Compatibilità.** Rimosso del tutto il vecchio campionamento a livello (22/12, dopo l'eliminazione di
+`c1541_board_rev1_backup`): `SetOverflowBranch` (interfaccia `IMos6510`, campo e metodo della CPU), i controlli in
+`BVC`/`BVS` e il relativo test. Il pin SO si pilota solo con `SetOverflow()` (fronte), come sull'hardware.
 
 **Hardware.** BYTE READY è un impulso ogni 8 bit; il fronte su SO imposta il flag V;
 la ROM attende con `BVC *` e azzera con `CLV`.
@@ -241,7 +322,7 @@ subito); in scrittura era vero appena il byte veniva consumato.
 
 - [x] **Densità (PB5–6).** Fatto con l'Azione 0.1 (74LS193).
 - [x] **SYNC in scrittura.** Fatto con l'Azione 3.
-- [ ] **SYNC a livello di byte.** Non considera i bit a 1 finali del byte precedente i `$FF`.
+- [x] **SYNC a livello di byte.** Fatto con l'Azione 0.4 (UD2/UC2: SYNC esattamente al 10° bit a 1).
 - [x] **Layout tracce in `Track.Load`.** Ora identico a quello prodotto dalla routine di
       formattazione della ROM (DOS 2.6, verificata sulla ROM integrata `c1541_roms_rev1/builtin.go`):
   - gap tra settori = `(capacità - n × $166) / n` (ROM `$FBE0`–`$FC24`, `$166` = 358):

@@ -91,9 +91,10 @@ func TestSyncSyncFound(t *testing.T) {
 
 func TestSyncByteReady(t *testing.T) {
 	s := NewSync(nil, nil, "TEST", 0)
-	s.LatchByte() // no-ops in Sync mode
-	s.LoadWriteRegister()
-	s.SetSyncOutput(nil)
+	s.LoadWriteRegister() // no-ops in Sync mode
+	if s.DataBit() {
+		t.Error("DataBit() = true in Sync mode, want false")
+	}
 }
 
 func TestSyncHasDisk(t *testing.T) {

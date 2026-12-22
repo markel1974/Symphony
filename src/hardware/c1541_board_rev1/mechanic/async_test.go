@@ -102,26 +102,22 @@ func TestAsyncHasDisk(t *testing.T) {
 	}
 }
 
-func TestAsyncSyncFound(t *testing.T) {
+func TestAsyncDataBit(t *testing.T) {
 	a := NewAsync(nil, nil, "TEST", 0)
-
-	// Motor off: SyncFound returns true
-	a.motor.SetActive(false)
-	if !a.SyncFound() {
-		t.Error("SyncFound() = false with motor off, want true")
+	d := newStubDisk()
+	d.data = []byte{0xff, 0xff}
+	_ = a.InsertDisk(d)
+	if a.DataBit() {
+		t.Error("DataBit() = true with motor off, want false (no flux)")
 	}
-
-	// Motor on, no sync yet
-	a.motor.SetActive(true)
-	a.head.syncBits = 0
-	if a.SyncFound() {
-		t.Error("SyncFound() = true with no sync, want false")
+	a.SetMotor(true)
+	if a.DataBit() {
+		t.Error("DataBit() = true while spinning up, want false")
 	}
-
-	// Motor on, sync reached
-	a.head.syncBits = syncBits
-	if !a.SyncFound() {
-		t.Error("SyncFound() = false with sync reached, want true")
+	for a.motor.SpinUp() {
+	}
+	if !a.DataBit() {
+		t.Error("DataBit() = false at speed over 0xff, want true")
 	}
 }
 
@@ -241,33 +237,14 @@ func TestAsyncReadWriteByte(t *testing.T) {
 		t.Errorf("head.pra = %#x, want 0x42", a.head.pra)
 	}
 
-	// Read mode
-	a.SetWrite(false)
-	a.head.latch = 0x99
-	v := a.ReadByte()
-	if v != 0x99 {
-		t.Errorf("ReadByte() = %d, want 0x99", v)
-	}
 }
 
-func TestAsyncByteSyncPath(t *testing.T) {
+func TestAsyncLoadWriteRegister(t *testing.T) {
 	a := NewAsync(nil, nil, "TEST", 0)
-	a.head.incoming = 0x42
-	a.LatchByte()
-	if a.ReadByte() != 0x42 {
-		t.Errorf("ReadByte() = %#x after LatchByte, want 0x42", a.ReadByte())
-	}
 	a.WriteByte(0x77)
 	a.LoadWriteRegister()
 	if a.head.ud3 != 0x77 {
 		t.Errorf("ud3 = %#x after LoadWriteRegister, want 0x77", a.head.ud3)
-	}
-	var got []bool
-	a.SetSyncOutput(func(s bool) { got = append(got, s) })
-	a.head.syncBits = 16
-	a.head.updateSync()
-	if len(got) != 1 || !got[0] {
-		t.Errorf("sync output %v, want [true]", got)
 	}
 }
 

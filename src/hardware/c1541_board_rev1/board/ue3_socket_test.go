@@ -36,7 +36,7 @@ func newChain(t *testing.T, d uint8) (*UE7Socket, *UE3Socket, *ue3Probe) {
 	if err := ue3.insert(ttl74ls191_rev1.NewTTL74LS191(nil, nil, "TEST", ue3Instance)); err != nil {
 		t.Fatal(err)
 	}
-	uf4 := NewUF4Socket(nil, "TEST", ue3, p)
+	uf4 := NewUF4Socket(nil, "TEST", ue3, nil, p)
 	if err := uf4.insert(ttl74ls193_rev1.NewTTL74LS193(nil, nil, "TEST", uf4Instance)); err != nil {
 		t.Fatal(err)
 	}

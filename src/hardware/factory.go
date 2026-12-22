@@ -33,6 +33,7 @@ import (
 	_ "github.com/markel1974/symphony/src/hardware/mos6569_vic_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/mos6581_sid_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/quartz_rev1"
+	_ "github.com/markel1974/symphony/src/hardware/ttl74ls164_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/ttl74ls191_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/ttl74ls193_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/z80"

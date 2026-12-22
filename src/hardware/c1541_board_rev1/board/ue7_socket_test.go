@@ -85,7 +85,7 @@ func (r *densityRecorder) SetDensity(d uint8) { r.values = append(r.values, d) }
 // TestVIA2PB5PB6DriveDensity: VIA2 PB5-PB6 are wired to D0-D1 of the divider.
 func TestVIA2PB5PB6DriveDensity(t *testing.T) {
 	rec := &densityRecorder{}
-	v := NewVIA2Socket(nil, "TEST", nil, nil, rec)
+	v := NewVIA2Socket(nil, "TEST", nil, nil, rec, nil)
 	v.SignalPRB(0x60) // PB6=1 PB5=1 -> 3
 	v.SignalPRB(0x40) // PB6=1 PB5=0 -> 2
 	v.SignalPRB(0x40) // no change -> not signalled

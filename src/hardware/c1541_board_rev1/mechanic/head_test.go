@@ -87,14 +87,8 @@ func TestNewHead(t *testing.T) {
 	if head.direction != directionNone {
 		t.Errorf("direction = %d, want directionNone", head.direction)
 	}
-	if head.syncBits != 0 {
-		t.Errorf("syncBits = %d, want 0", head.syncBits)
-	}
-	if head.ud3 != 0 || head.incoming != 0 {
-		t.Errorf("ud3 = %#x incoming = %#x, want 0", head.ud3, head.incoming)
-	}
-	if head.latch != 0 || head.pra != 0 {
-		t.Errorf("latch = %#x pra = %#x, want 0", head.latch, head.pra)
+	if head.ud3 != 0 || head.pra != 0 || head.readLoaded {
+		t.Errorf("ud3 = %#x pra = %#x readLoaded = %v, want 0/0/false", head.ud3, head.pra, head.readLoaded)
 	}
 	if head.vibrationFactor != 1.0 {
 		t.Errorf("vibrationFactor = %f, want 1.0", head.vibrationFactor)
@@ -106,11 +100,10 @@ func TestHeadReset(t *testing.T) {
 
 	// Modify fields to non-default values
 	head.currentPos = 50
-	head.syncBits = 15
 	head.pra = 0x42
-	head.latch = 0x99
 	head.ud3 = 0x11
-	head.incoming = 0x22
+	head.readByte = 0x22
+	head.readLoaded = true
 	head.vibrationFactor = 1.2
 	head.direction = directionInward
 	head.seekTime = 100
@@ -120,11 +113,8 @@ func TestHeadReset(t *testing.T) {
 	if head.currentPos != headMinHalfStep {
 		t.Errorf("after Reset currentPos = %d, want %d", head.currentPos, headMinHalfStep)
 	}
-	if head.syncBits != 0 {
-		t.Errorf("after Reset syncBits = %d, want 0", head.syncBits)
-	}
-	if head.pra != 0 || head.latch != 0 || head.ud3 != 0 || head.incoming != 0 {
-		t.Errorf("after Reset pra=%#x latch=%#x ud3=%#x incoming=%#x, want 0", head.pra, head.latch, head.ud3, head.incoming)
+	if head.pra != 0 || head.ud3 != 0 || head.readLoaded {
+		t.Errorf("after Reset pra=%#x ud3=%#x readLoaded=%v, want 0/0/false", head.pra, head.ud3, head.readLoaded)
 	}
 	if head.vibrationFactor != 1.0 {
 		t.Errorf("after Reset vibrationFactor = %f, want 1.0", head.vibrationFactor)
@@ -145,98 +135,34 @@ func TestHeadDefaultPos(t *testing.T) {
 	}
 }
 
-func TestHeadHasSync(t *testing.T) {
-	head := NewHead(nil, nil, "TEST", 0)
-
-	if head.HasSync() {
-		t.Error("HasSync() should be false when syncBits < syncBits")
-	}
-
-	head.syncBits = syncBits
-	if !head.HasSync() {
-		t.Error("HasSync() should be true when syncBits == syncBits")
-	}
-
-	head.syncBits = syncBits + 5
-	if !head.HasSync() {
-		t.Error("HasSync() should be true when syncBits > syncBits")
-	}
-
-	// SYNC is a read-mode signal: never active in write mode.
-	head.writing = true
-	if head.HasSync() {
-		t.Error("HasSync() should be false in write mode")
-	}
-}
-
-// TestHeadSetWritingModeResetsSync verifies that a mode change restarts the sync detector.
-func TestHeadSetWritingModeResetsSync(t *testing.T) {
-	head := NewHead(nil, nil, "TEST", 0)
-	head.syncBits = 16
-	head.SetWritingMode(true)
-	if head.syncBits != 0 {
-		t.Errorf("syncBits after mode change = %d, want 0", head.syncBits)
-	}
-	head.syncBits = 16
-	head.SetWritingMode(true) // no change
-	if head.syncBits != 16 {
-		t.Errorf("syncBits without mode change = %d, want 16", head.syncBits)
-	}
-}
-
-func TestHeadReadWriteSync(t *testing.T) {
-	head := NewHead(nil, nil, "TEST", 0)
-	var syncLine []bool
-	head.SetSyncOutput(func(s bool) { syncLine = append(syncLine, s) })
-	d := newStubDisk()
-	d.data = []byte{syncByte, syncByte, 0x00}
-
-	// First sync byte: 8 one-bits, below the 10-bit threshold.
-	head.ReadWrite(d)
-	if head.syncBits != 8 || head.HasSync() {
-		t.Errorf("after one sync byte: syncBits = %d HasSync = %v, want 8/false", head.syncBits, head.HasSync())
-	}
-	if head.incoming != syncByte {
-		t.Errorf("incoming = %#x, want 0xff (UD2 always shifts)", head.incoming)
-	}
-
-	// Second sync byte: 16 >= 10, SYNC line asserted.
-	d.pos = 1
-	head.ReadWrite(d)
-	if !head.HasSync() || len(syncLine) != 1 || !syncLine[0] {
-		t.Fatalf("SYNC not asserted after two sync bytes (line %v)", syncLine)
-	}
-
-	// Non-sync byte: SYNC released.
-	d.pos = 2
-	head.ReadWrite(d)
-	if head.syncBits != 0 || head.HasSync() || len(syncLine) != 2 || syncLine[1] {
-		t.Fatalf("SYNC not released after non-sync byte (line %v)", syncLine)
-	}
-	if head.incoming != 0 {
-		t.Errorf("incoming = %#x, want 0", head.incoming)
-	}
-}
-
-// TestHeadLatchByte: the Port A input latch is updated only by BYTE SYNC (LatchByte),
-// never in write mode, and reading it is non-destructive.
-func TestHeadLatchByte(t *testing.T) {
+// TestHeadDataBit: the read data line presents the bits of the byte under the
+// head, MSB first, one per bit cell; the byte is fetched once per byte time.
+func TestHeadDataBit(t *testing.T) {
 	head := NewHead(nil, nil, "TEST", 0)
 	d := newStubDisk()
-	d.data = []byte{0x52}
-	head.ReadWrite(d)
-	if head.ReadByte() != 0 {
-		t.Fatal("latch must not change before BYTE SYNC")
+	d.data = []byte{0x52, 0xff}
+	var got uint8
+	for i := 0; i < 8; i++ {
+		got <<= 1
+		if head.DataBit(d, i) {
+			got |= 1
+		}
 	}
-	head.LatchByte()
-	if head.ReadByte() != 0x52 || head.ReadByte() != 0x52 {
-		t.Fatal("latch must hold UD2 after BYTE SYNC (non-destructive read)")
+	if got != 0x52 {
+		t.Fatalf("bits = %#x, want 0x52", got)
+	}
+	d.data[0] = 0x00 // already fetched: same byte until the next byte time
+	if !head.DataBit(d, 1) {
+		t.Error("byte must be fetched once per byte time")
+	}
+	head.ByteTime(d)
+	d.Rotate()
+	if !head.DataBit(d, 0) {
+		t.Error("after ByteTime the next byte (0xff) must be presented")
 	}
 	head.SetWritingMode(true)
-	head.incoming = 0x99
-	head.LatchByte()
-	if head.ReadByte() != 0x52 {
-		t.Error("latch must not be updated in write mode (UC3 disabled)")
+	if head.DataBit(d, 0) {
+		t.Error("no read data in write mode")
 	}
 }
 
@@ -247,12 +173,12 @@ func TestHeadReadWriteWriteMode(t *testing.T) {
 
 	head.SetWritingMode(true)
 	head.WriteByte(0xAB)
-	head.ReadWrite(d) // UD3 not loaded yet: writes its previous content
+	head.ByteTime(d) // UD3 not loaded yet: writes its previous content
 	if d.data[0] != 0x00 {
 		t.Errorf("disk data[0] = %#x, want 0 (Port A reaches the disk only through UD3)", d.data[0])
 	}
 	head.LoadWriteRegister()
-	head.ReadWrite(d)
+	head.ByteTime(d)
 	if d.data[0] != 0xAB {
 		t.Errorf("disk data[0] = %#x, want 0xab after UD3 load", d.data[0])
 	}
@@ -285,7 +211,7 @@ func TestHeadContinuousWrite(t *testing.T) {
 
 	byteTime := func() { // UF3B reloads UD3 from Port A, then the byte is written
 		head.LoadWriteRegister()
-		head.ReadWrite(d)
+		head.ByteTime(d)
 		d.Rotate()
 	}
 	head.SetWritingMode(true)
@@ -318,25 +244,9 @@ func TestHeadWriteUsesLatchLoadedInReadMode(t *testing.T) {
 	head.WriteByte(0xFF) // read mode
 	head.SetWritingMode(true)
 	head.LoadWriteRegister()
-	head.ReadWrite(d)
+	head.ByteTime(d)
 	if d.data[0] != 0xFF {
 		t.Errorf("disk data[0] = %#x, want 0xff (latch loaded before write mode)", d.data[0])
-	}
-}
-
-func TestHeadReadByte(t *testing.T) {
-	head := NewHead(nil, nil, "TEST", 0)
-
-	if v := head.ReadByte(); v != 0 {
-		t.Errorf("ReadByte() = %d, want 0 initially", v)
-	}
-
-	// Reading the latch is non-destructive (hardware Port A input latch).
-	head.latch = 0xAB
-	for i := 0; i < 2; i++ {
-		if v := head.ReadByte(); v != 0xAB {
-			t.Errorf("ReadByte() #%d = %#x, want 0xab", i, v)
-		}
 	}
 }
 

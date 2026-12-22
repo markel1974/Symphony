@@ -110,18 +110,28 @@ func (s *UE7Socket) SetDensity(d uint8) {
 
 // OscillatorTick advances the 16 MHz crystal by one emulated CPU cycle
 // (masterClockPerCycle periods on the CPU input).
+//
+// The 16 crystal edges of one CPU cycle are serialized: nothing else in the
+// emulation runs between them, so the intermediate values of the counter are
+// not observable. Only the carries matter (at most 2 per µs, 16/13 at d = 3),
+// with their delayed reload. The loop therefore runs per event, not per edge:
+// the chip jumps to the next carry in one call (ClockCPU), the reload edge is
+// applied explicitly, and the remaining edges are applied in one more jump.
+// Equivalent to 16 single edges at the outputs (see the socket tests), at a
+// fraction of the cost.
 func (s *UE7Socket) OscillatorTick() {
-	for i := 0; i < masterClockPerCycle; i++ {
+	for edges := masterClockPerCycle; edges > 0; {
 		if s.loadPending {
 			// Delayed reload pulse (T̅C̅U through UE5c/UE5d) overlaps this rising edge.
 			s.chip.SetPL(false)
 			s.chip.SetCPU(true)
 			s.chip.SetPL(true)
+			s.chip.SetCPU(false)
 			s.loadPending = false
-		} else {
-			s.chip.SetCPU(true)
+			edges--
+			continue
 		}
-		s.chip.SetCPU(false)
+		edges = s.chip.ClockCPU(edges)
 	}
 }
 

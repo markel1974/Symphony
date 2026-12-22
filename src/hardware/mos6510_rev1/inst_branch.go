@@ -366,9 +366,6 @@ func (er *ControlUnit) InstOpBVS(cpu *CPU) {
 		return
 	}
 	cpu.pc++
-	if cpu.overflowBranch != nil && cpu.overflowBranch() {
-		cpu.vFlag = 1
-	}
 	if cpu.vFlag == 0 {
 		cpu.next = er.InstOpINI
 	} else {
@@ -385,9 +382,6 @@ func (er *ControlUnit) InstOpBVC(cpu *CPU) {
 		return
 	}
 	cpu.pc++
-	if cpu.overflowBranch != nil && cpu.overflowBranch() {
-		cpu.vFlag = 1
-	}
 	if cpu.vFlag != 0 {
 		cpu.next = er.InstOpINI
 	} else {
