@@ -196,57 +196,77 @@ func (sp *Sprite) startLine() {
 // lowest-numbered sprite owns the pixel (sprite-sprite collision otherwise).
 //
 //go:nosplit
-func (sp *Sprite) drawRange(latchIndex int, x0 int, x1 int, xPos int, multiColor bool, expandedH bool, color uint8, mm0 uint8, mm1 uint8, behind bool) {
+func (sp *Sprite) drawRange(latchIndex int, x0, x1, xPos int, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) {
 	width := spriteUnexpandedPixels
 	if expandedH {
 		width = spriteExpandedPixels
 	}
+
+	// Shift register exhausted.
 	if sp.started && x0 >= sp.start+width {
-		sp.started = false // all pixels output: shift register empty
+		sp.started = false
 		sp.exhausted = true
 		sp.fromFetch = false
 	}
+
+	// X comparator.
 	if !sp.started {
 		if sp.exhausted && !sp.reloaded {
 			return
 		}
+
 		if xPos < x0 || xPos >= x1 {
 			return
 		}
+
 		sp.started = true
 		sp.start = xPos
+
 		if sp.exhausted {
 			sp.fromFetch = true
 			sp.reloaded = false
 		}
 	}
+
+	// Select the DMA data currently driving the shift register.
 	if sp.fromFetch {
-		latchIndex = sp.latchIndex // the data written by the last fetch
+		latchIndex = sp.latchIndex
 	}
+
 	from, to := x0, x1
+
 	if sp.start > from {
 		from = sp.start
 	}
+
 	if end := sp.start + width; end < to {
 		to = end
 	}
+
 	if from >= to {
 		return
 	}
+
+	// Load the 24-bit sprite shift register.
 	data := uint32(sp.latch[latchIndex+latchData0])<<24 | uint32(sp.latch[latchIndex+latchData1])<<16 | uint32(sp.latch[latchIndex+latchData2])<<8
+
 	for x := from; x < to; x++ {
 		i := x - sp.start
+
 		if expandedH {
 			i >>= 1
 		}
+
+		// Decode the current sprite pixel.
 		var c uint8
+
 		if multiColor {
-			switch (data >> (30 - (i &^ 1))) & 3 { // pixel pair of i
-			case 0b00:
-				continue // transparent
-			case 0b01:
+			switch (data >> (30 - (i &^ 1))) & 3 {
+			case 0:
+				continue
+			case 1:
 				c = mm0
-			case 0b10:
+			case 2:
 				c = color
 			default:
 				c = mm1
@@ -257,13 +277,14 @@ func (sp *Sprite) drawRange(latchIndex int, x0 int, x1 int, xPos int, multiColor
 			}
 			c = color
 		}
+		// Sprite-background collision.
 		if sp.collisions.foregroundAt(x) {
 			sp.collisions.SetSprite2BackgroundPresence(sp.mask)
-			if behind {
-				continue
-			}
 		}
-		if !sp.collisions.SetSprite2SpritePresence(x, sp.mask) {
+		// Sprite-sprite collision and priority arbitration.
+		occupied := sp.collisions.SetSprite2SpritePresence(x, sp.mask)
+		// Pixel visibility.
+		if !behind && !occupied {
 			sp.beam.Draw(x, c)
 		}
 	}

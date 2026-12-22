@@ -210,3 +210,21 @@ func TestBorderColorWriteInCycle(t *testing.T) {
 	h.expectPixels(testLine, 0, 1, 14, "before the write")
 	h.expectPixels(testLine, 1, 32, 1, "after the write")
 }
+
+func TestSpriteCollisionBehindForeground(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.solidForeground(1)
+
+	h.sprite(0, 200, testSpriteY, 2, 0xff)
+	h.sprite(1, 204, testSpriteY, 5, 0xff)
+
+	h.w(0x1b, 0x01) // Sprite 0 behind foreground.
+
+	h.runFrames(1)
+	h.runTo(testLine+1, 41)
+
+	if got := h.r(0x1e); got != 0x03 {
+		t.Fatalf("collision $%02X, want $03", got)
+	}
+}
