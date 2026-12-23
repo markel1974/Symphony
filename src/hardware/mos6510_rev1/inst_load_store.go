@@ -1,10 +1,20 @@
 package mos6510_rev1
 
+// OpLoad represents a load operation tied to a control unit.
+type OpLoad struct {
+	cu *ControlUnit
+}
+
+// NewOpLoad creates an OpLoad bound to the given control unit.
+func NewOpLoad(cu *ControlUnit) *OpLoad {
+	return &OpLoad{cu: cu}
+}
+
 // InstApZER implements T2 of zero-page instructions (loads, stores, ALU ops, NOP zp): reads the zero-page
 // address at PC, PC++, ar = $00xx; the operation runs at T3.
 //
 //go:nosplit
-func (er *ControlUnit) InstApZER(cpu *CPU) {
+func (er *OpLoad) InstApZER(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -17,7 +27,7 @@ func (er *ControlUnit) InstApZER(cpu *CPU) {
 // InstApZERx implements T2 of zp,X (non-RMW): reads the zero-page base address at PC, PC++, ar = base.
 //
 //go:nosplit
-func (er *ControlUnit) InstApZERx(cpu *CPU) {
+func (er *OpLoad) InstApZERx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -31,7 +41,7 @@ func (er *ControlUnit) InstApZERx(cpu *CPU) {
 // (wraps within page 0); the operation runs at T4.
 //
 //go:nosplit
-func (er *ControlUnit) InstApZERx1(cpu *CPU) {
+func (er *OpLoad) InstApZERx1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
 	}
@@ -42,7 +52,7 @@ func (er *ControlUnit) InstApZERx1(cpu *CPU) {
 // InstApZERy implements T2 of zp,Y (LDX/LAX/STX/SAX zp,Y): reads the zero-page base address at PC, PC++, ar = base.
 //
 //go:nosplit
-func (er *ControlUnit) InstApZERy(cpu *CPU) {
+func (er *OpLoad) InstApZERy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -56,7 +66,7 @@ func (er *ControlUnit) InstApZERy(cpu *CPU) {
 // (wraps within page 0); the operation runs at T4.
 //
 //go:nosplit
-func (er *ControlUnit) InstApZERy1(cpu *CPU) {
+func (er *OpLoad) InstApZERy1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
 	}
@@ -67,7 +77,7 @@ func (er *ControlUnit) InstApZERy1(cpu *CPU) {
 // InstApABS implements T2 of absolute (non-RMW) instructions: reads the address low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstApABS(cpu *CPU) {
+func (er *OpLoad) InstApABS(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -81,7 +91,7 @@ func (er *ControlUnit) InstApABS(cpu *CPU) {
 // the operation runs at T4.
 //
 //go:nosplit
-func (er *ControlUnit) InstApABS1(cpu *CPU) {
+func (er *OpLoad) InstApABS1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -95,7 +105,7 @@ func (er *ControlUnit) InstApABS1(cpu *CPU) {
 // at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstApABSx(cpu *CPU) {
+func (er *OpLoad) InstApABSx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -109,7 +119,7 @@ func (er *ControlUnit) InstApABSx(cpu *CPU) {
 // ar = high:(low+X)&$FF (carry not applied); continues to InstApABSx3 if the page was crossed, else InstApABSx2.
 //
 //go:nosplit
-func (er *ControlUnit) InstApABSx1(cpu *CPU) {
+func (er *OpLoad) InstApABSx1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -129,7 +139,7 @@ func (er *ControlUnit) InstApABSx1(cpu *CPU) {
 // the operation runs at T5.
 //
 //go:nosplit
-func (er *ControlUnit) InstApABSx2(cpu *CPU) {
+func (er *OpLoad) InstApABSx2(cpu *CPU) {
 	// No page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -141,7 +151,7 @@ func (er *ControlUnit) InstApABSx2(cpu *CPU) {
 // byte (ar += $100); the operation runs at T5.
 //
 //go:nosplit
-func (er *ControlUnit) InstApABSx3(cpu *CPU) {
+func (er *OpLoad) InstApABSx3(cpu *CPU) {
 	// Page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -154,7 +164,7 @@ func (er *ControlUnit) InstApABSx3(cpu *CPU) {
 // base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstApABSy(cpu *CPU) {
+func (er *OpLoad) InstApABSy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -168,7 +178,7 @@ func (er *ControlUnit) InstApABSy(cpu *CPU) {
 // ar = high:(low+Y)&$FF (carry not applied); continues to InstApABSy3 if the page was crossed, else InstApABSy2.
 //
 //go:nosplit
-func (er *ControlUnit) InstApABSy1(cpu *CPU) {
+func (er *OpLoad) InstApABSy1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -188,7 +198,7 @@ func (er *ControlUnit) InstApABSy1(cpu *CPU) {
 // the operation runs at T5.
 //
 //go:nosplit
-func (er *ControlUnit) InstApABSy2(cpu *CPU) {
+func (er *OpLoad) InstApABSy2(cpu *CPU) {
 	// No page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -200,7 +210,7 @@ func (er *ControlUnit) InstApABSy2(cpu *CPU) {
 // byte (ar += $100); the operation runs at T5.
 //
 //go:nosplit
-func (er *ControlUnit) InstApABSy3(cpu *CPU) {
+func (er *OpLoad) InstApABSy3(cpu *CPU) {
 	// Page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -213,7 +223,7 @@ func (er *ControlUnit) InstApABSy3(cpu *CPU) {
 // PC++, ar2 = pointer.
 //
 //go:nosplit
-func (er *ControlUnit) InstApINDx(cpu *CPU) {
+func (er *OpLoad) InstApINDx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -226,7 +236,7 @@ func (er *ControlUnit) InstApINDx(cpu *CPU) {
 // InstApINDx1 implements T3 of (zp,X): dummy read at the unindexed pointer ar2, then ar2 = (pointer+X) & $FF.
 //
 //go:nosplit
-func (er *ControlUnit) InstApINDx1(cpu *CPU) {
+func (er *OpLoad) InstApINDx1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.ar2); !ok {
 		return
 	}
@@ -237,7 +247,7 @@ func (er *ControlUnit) InstApINDx1(cpu *CPU) {
 // InstApINDx2 implements T4 of (zp,X): reads the effective address low byte from zero page at ar2, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstApINDx2(cpu *CPU) {
+func (er *OpLoad) InstApINDx2(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar2)
 	if !ok {
 		return
@@ -250,7 +260,7 @@ func (er *ControlUnit) InstApINDx2(cpu *CPU) {
 // page 0), ar |= high<<8; the operation runs at T6.
 //
 //go:nosplit
-func (er *ControlUnit) InstApINDx3(cpu *CPU) {
+func (er *OpLoad) InstApINDx3(cpu *CPU) {
 	data, ok := cpu.bus.Read((cpu.ar2 + 1) & 0xff)
 	if !ok {
 		return
@@ -263,7 +273,7 @@ func (er *ControlUnit) InstApINDx3(cpu *CPU) {
 // zero-page pointer at PC, PC++, ar2 = pointer.
 //
 //go:nosplit
-func (er *ControlUnit) InstApINDy(cpu *CPU) {
+func (er *OpLoad) InstApINDy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -276,7 +286,7 @@ func (er *ControlUnit) InstApINDy(cpu *CPU) {
 // InstApINDy1 implements T3 of (zp),Y (fixed timing): reads the base address low byte from zero page at ar2, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstApINDy1(cpu *CPU) {
+func (er *OpLoad) InstApINDy1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar2)
 	if !ok {
 		return
@@ -289,7 +299,7 @@ func (er *ControlUnit) InstApINDy1(cpu *CPU) {
 // ar = high:(low+Y)&$FF (carry not applied); continues to InstApINDy4 if the page was crossed, else InstApINDy3.
 //
 //go:nosplit
-func (er *ControlUnit) InstApINDy2(cpu *CPU) {
+func (er *OpLoad) InstApINDy2(cpu *CPU) {
 	data, ok := cpu.bus.Read((cpu.ar2 + 1) & 0xff)
 	if !ok {
 		return
@@ -308,7 +318,7 @@ func (er *ControlUnit) InstApINDy2(cpu *CPU) {
 // the operation runs at T6.
 //
 //go:nosplit
-func (er *ControlUnit) InstApINDy3(cpu *CPU) {
+func (er *OpLoad) InstApINDy3(cpu *CPU) {
 	// No page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -320,7 +330,7 @@ func (er *ControlUnit) InstApINDy3(cpu *CPU) {
 // byte (ar += $100); the operation runs at T6.
 //
 //go:nosplit
-func (er *ControlUnit) InstApINDy4(cpu *CPU) {
+func (er *OpLoad) InstApINDy4(cpu *CPU) {
 	// Page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -333,7 +343,7 @@ func (er *ControlUnit) InstApINDy4(cpu *CPU) {
 // reads the base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstAeABSx(cpu *CPU) {
+func (er *OpLoad) InstAeABSx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -347,7 +357,7 @@ func (er *ControlUnit) InstAeABSx(cpu *CPU) {
 // If no page was crossed the operation runs at T4 on ar, otherwise continues to InstAeABSx2.
 //
 //go:nosplit
-func (er *ControlUnit) InstAeABSx1(cpu *CPU) {
+func (er *OpLoad) InstAeABSx1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -366,7 +376,7 @@ func (er *ControlUnit) InstAeABSx1(cpu *CPU) {
 // the high byte (ar += $100); the operation runs at T5.
 //
 //go:nosplit
-func (er *ControlUnit) InstAeABSx2(cpu *CPU) {
+func (er *OpLoad) InstAeABSx2(cpu *CPU) {
 	// Page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -379,7 +389,7 @@ func (er *ControlUnit) InstAeABSx2(cpu *CPU) {
 // the base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstAeABSy(cpu *CPU) {
+func (er *OpLoad) InstAeABSy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -393,7 +403,7 @@ func (er *ControlUnit) InstAeABSy(cpu *CPU) {
 // If no page was crossed the operation runs at T4 on ar, otherwise continues to InstAeABSy2.
 //
 //go:nosplit
-func (er *ControlUnit) InstAeABSy1(cpu *CPU) {
+func (er *OpLoad) InstAeABSy1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -412,7 +422,7 @@ func (er *ControlUnit) InstAeABSy1(cpu *CPU) {
 // the high byte (ar += $100); the operation runs at T5.
 //
 //go:nosplit
-func (er *ControlUnit) InstAeABSy2(cpu *CPU) {
+func (er *OpLoad) InstAeABSy2(cpu *CPU) {
 	// Page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -425,7 +435,7 @@ func (er *ControlUnit) InstAeABSy2(cpu *CPU) {
 // zero-page pointer at PC, PC++, ar2 = pointer.
 //
 //go:nosplit
-func (er *ControlUnit) InstAeINDy(cpu *CPU) {
+func (er *OpLoad) InstAeINDy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -438,7 +448,7 @@ func (er *ControlUnit) InstAeINDy(cpu *CPU) {
 // InstAeINDy1 implements T3 of (zp),Y reads: reads the base address low byte from zero page at ar2, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstAeINDy1(cpu *CPU) {
+func (er *OpLoad) InstAeINDy1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar2)
 	if !ok {
 		return
@@ -451,7 +461,7 @@ func (er *ControlUnit) InstAeINDy1(cpu *CPU) {
 // If no page was crossed the operation runs at T5 on ar, otherwise continues to InstAeINDy3.
 //
 //go:nosplit
-func (er *ControlUnit) InstAeINDy2(cpu *CPU) {
+func (er *OpLoad) InstAeINDy2(cpu *CPU) {
 	data, ok := cpu.bus.Read((cpu.ar2 + 1) & 0xff)
 	if !ok {
 		return
@@ -469,7 +479,7 @@ func (er *ControlUnit) InstAeINDy2(cpu *CPU) {
 // the high byte (ar += $100); the operation runs at T6.
 //
 //go:nosplit
-func (er *ControlUnit) InstAeINDy3(cpu *CPU) {
+func (er *OpLoad) InstAeINDy3(cpu *CPU) {
 	// Page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -482,7 +492,7 @@ func (er *ControlUnit) InstAeINDy3(cpu *CPU) {
 // PC++, ar = $00xx; continues to InstOpRMW.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpZER(cpu *CPU) {
+func (er *OpLoad) InstMpZER(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -495,7 +505,7 @@ func (er *ControlUnit) InstMpZER(cpu *CPU) {
 // InstMpZERx implements T2 of zp,X read-modify-write: reads the zero-page base address at PC, PC++, ar = base.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpZERx(cpu *CPU) {
+func (er *OpLoad) InstMpZERx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -509,7 +519,7 @@ func (er *ControlUnit) InstMpZERx(cpu *CPU) {
 // (wraps within page 0); continues to InstOpRMW.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpZERx1(cpu *CPU) {
+func (er *OpLoad) InstMpZERx1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
 	}
@@ -520,7 +530,7 @@ func (er *ControlUnit) InstMpZERx1(cpu *CPU) {
 // InstMpABS implements T2 of absolute read-modify-write: reads the address low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpABS(cpu *CPU) {
+func (er *OpLoad) InstMpABS(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -534,7 +544,7 @@ func (er *ControlUnit) InstMpABS(cpu *CPU) {
 // continues to InstOpRMW.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpABS1(cpu *CPU) {
+func (er *OpLoad) InstMpABS1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -547,7 +557,7 @@ func (er *ControlUnit) InstMpABS1(cpu *CPU) {
 // InstMpABSx implements T2 of abs,X read-modify-write: reads the base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpABSx(cpu *CPU) {
+func (er *OpLoad) InstMpABSx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -561,7 +571,7 @@ func (er *ControlUnit) InstMpABSx(cpu *CPU) {
 // (carry not applied); continues to InstMpABSx3 if the page was crossed, else InstMpABSx2.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpABSx1(cpu *CPU) {
+func (er *OpLoad) InstMpABSx1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -580,7 +590,7 @@ func (er *ControlUnit) InstMpABSx1(cpu *CPU) {
 // address; continues to InstOpRMW.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpABSx2(cpu *CPU) {
+func (er *OpLoad) InstMpABSx2(cpu *CPU) {
 	// No page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -592,7 +602,7 @@ func (er *ControlUnit) InstMpABSx2(cpu *CPU) {
 // high byte (ar += $100); continues to InstOpRMW.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpABSx3(cpu *CPU) {
+func (er *OpLoad) InstMpABSx3(cpu *CPU) {
 	// Page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -605,7 +615,7 @@ func (er *ControlUnit) InstMpABSx3(cpu *CPU) {
 // low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpABSy(cpu *CPU) {
+func (er *OpLoad) InstMpABSy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -619,7 +629,7 @@ func (er *ControlUnit) InstMpABSy(cpu *CPU) {
 // (carry not applied); continues to InstMpABSy3 if the page was crossed, else InstMpABSy2.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpABSy1(cpu *CPU) {
+func (er *OpLoad) InstMpABSy1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -638,7 +648,7 @@ func (er *ControlUnit) InstMpABSy1(cpu *CPU) {
 // address; continues to InstOpRMW.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpABSy2(cpu *CPU) {
+func (er *OpLoad) InstMpABSy2(cpu *CPU) {
 	// No page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -650,7 +660,7 @@ func (er *ControlUnit) InstMpABSy2(cpu *CPU) {
 // high byte (ar += $100); continues to InstOpRMW.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpABSy3(cpu *CPU) {
+func (er *OpLoad) InstMpABSy3(cpu *CPU) {
 	// Page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -663,7 +673,7 @@ func (er *ControlUnit) InstMpABSy3(cpu *CPU) {
 // PC++, ar2 = pointer.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpINDx(cpu *CPU) {
+func (er *OpLoad) InstMpINDx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -676,7 +686,7 @@ func (er *ControlUnit) InstMpINDx(cpu *CPU) {
 // InstMpINDx1 implements T3 of (zp,X) RMW: dummy read at the unindexed pointer ar2, then ar2 = (pointer+X) & $FF.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpINDx1(cpu *CPU) {
+func (er *OpLoad) InstMpINDx1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.ar2); !ok {
 		return
 	}
@@ -687,7 +697,7 @@ func (er *ControlUnit) InstMpINDx1(cpu *CPU) {
 // InstMpINDx2 implements T4 of (zp,X) RMW: reads the effective address low byte from zero page at ar2, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpINDx2(cpu *CPU) {
+func (er *OpLoad) InstMpINDx2(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar2)
 	if !ok {
 		return
@@ -700,7 +710,7 @@ func (er *ControlUnit) InstMpINDx2(cpu *CPU) {
 // within page 0), ar |= high<<8; continues to InstOpRMW.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpINDx3(cpu *CPU) {
+func (er *OpLoad) InstMpINDx3(cpu *CPU) {
 	data, ok := cpu.bus.Read((cpu.ar2 + 1) & 0xff)
 	if !ok {
 		return
@@ -713,7 +723,7 @@ func (er *ControlUnit) InstMpINDx3(cpu *CPU) {
 // PC++, ar2 = pointer.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpINDy(cpu *CPU) {
+func (er *OpLoad) InstMpINDy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -726,7 +736,7 @@ func (er *ControlUnit) InstMpINDy(cpu *CPU) {
 // InstMpINDy1 implements T3 of (zp),Y RMW: reads the base address low byte from zero page at ar2, ar = low.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpINDy1(cpu *CPU) {
+func (er *OpLoad) InstMpINDy1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar2)
 	if !ok {
 		return
@@ -739,7 +749,7 @@ func (er *ControlUnit) InstMpINDy1(cpu *CPU) {
 // (carry not applied); continues to InstMpINDy4 if the page was crossed, else InstMpINDy3.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpINDy2(cpu *CPU) {
+func (er *OpLoad) InstMpINDy2(cpu *CPU) {
 	data, ok := cpu.bus.Read((cpu.ar2 + 1) & 0xff)
 	if !ok {
 		return
@@ -757,7 +767,7 @@ func (er *ControlUnit) InstMpINDy2(cpu *CPU) {
 // address; continues to InstOpRMW.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpINDy3(cpu *CPU) {
+func (er *OpLoad) InstMpINDy3(cpu *CPU) {
 	// No page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -769,7 +779,7 @@ func (er *ControlUnit) InstMpINDy3(cpu *CPU) {
 // high byte (ar += $100); continues to InstOpRMW.
 //
 //go:nosplit
-func (er *ControlUnit) InstMpINDy4(cpu *CPU) {
+func (er *OpLoad) InstMpINDy4(cpu *CPU) {
 	// Page crossed
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
@@ -782,7 +792,7 @@ func (er *ControlUnit) InstMpINDy4(cpu *CPU) {
 // the rmw buffer.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpRMW(cpu *CPU) {
+func (er *OpLoad) InstOpRMW(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -795,7 +805,7 @@ func (er *ControlUnit) InstOpRMW(cpu *CPU) {
 // opcode's operation (opTable) then modifies it and performs the final write.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpRMW1(cpu *CPU) {
+func (er *OpLoad) InstOpRMW1(cpu *CPU) {
 	cpu.bus.Write(cpu.ar, cpu.rmw)
 	cpu.next = cpu.opTable[cpu.op]
 }
@@ -803,7 +813,7 @@ func (er *ControlUnit) InstOpRMW1(cpu *CPU) {
 // InstOpLDA is the last cycle of LDA with a memory operand: reads ar into A and sets N/Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDA(cpu *CPU) {
+func (er *OpLoad) InstOpLDA(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -811,13 +821,13 @@ func (er *ControlUnit) InstOpLDA(cpu *CPU) {
 	cpu.a = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOiLDA is T2 of LDA #imm: reads the immediate at PC, PC++, loads it into A and sets N/Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiLDA(cpu *CPU) {
+func (er *OpLoad) InstOiLDA(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -826,13 +836,13 @@ func (er *ControlUnit) InstOiLDA(cpu *CPU) {
 	cpu.a = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpLDX is the last cycle of LDX with a memory operand: reads ar into X and sets N/Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDX(cpu *CPU) {
+func (er *OpLoad) InstOpLDX(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -840,13 +850,13 @@ func (er *ControlUnit) InstOpLDX(cpu *CPU) {
 	cpu.x = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOiLDX is T2 of LDX #imm: reads the immediate at PC, PC++, loads it into X and sets N/Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiLDX(cpu *CPU) {
+func (er *OpLoad) InstOiLDX(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -855,13 +865,13 @@ func (er *ControlUnit) InstOiLDX(cpu *CPU) {
 	cpu.x = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpLDY is the last cycle of LDY with a memory operand: reads ar into Y and sets N/Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLDY(cpu *CPU) {
+func (er *OpLoad) InstOpLDY(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -869,13 +879,13 @@ func (er *ControlUnit) InstOpLDY(cpu *CPU) {
 	cpu.y = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOiLDY is T2 of LDY #imm: reads the immediate at PC, PC++, loads it into Y and sets N/Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiLDY(cpu *CPU) {
+func (er *OpLoad) InstOiLDY(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -884,7 +894,7 @@ func (er *ControlUnit) InstOiLDY(cpu *CPU) {
 	cpu.y = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // Store
@@ -892,30 +902,30 @@ func (er *ControlUnit) InstOiLDY(cpu *CPU) {
 // InstOpSTA is the last cycle of STA: writes A to ar.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpSTA(cpu *CPU) {
+func (er *OpLoad) InstOpSTA(cpu *CPU) {
 	cpu.bus.Write(cpu.ar, cpu.a)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpSTX is the last cycle of STX: writes X to ar.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpSTX(cpu *CPU) {
+func (er *OpLoad) InstOpSTX(cpu *CPU) {
 	cpu.bus.Write(cpu.ar, cpu.x)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpSTY is the last cycle of STY: writes Y to ar.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpSTY(cpu *CPU) {
+func (er *OpLoad) InstOpSTY(cpu *CPU) {
 	cpu.bus.Write(cpu.ar, cpu.y)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 /*
 //go:nosplit
-func (er *ControlUnit) InstMpZERy(cpu *CPU) {
+func (er *OpLoad) InstMpZERy(cpu *CPU) {
 	data, ok := cpu.read(cpu.pc)
 	if !ok {
 		return
@@ -926,7 +936,7 @@ func (er *ControlUnit) InstMpZERy(cpu *CPU) {
 }
 
 //go:nosplit
-func (er *ControlUnit) InstMpZERy1(cpu *CPU) {
+func (er *OpLoad) InstMpZERy1(cpu *CPU) {
 	data, ok := cpu.read(cpu.ar)
 	if !ok {
 		return

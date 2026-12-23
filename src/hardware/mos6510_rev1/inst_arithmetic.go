@@ -8,54 +8,66 @@ package mos6510_rev1
 // T2 is a dummy read at PC, PC not incremented. RMW InstOp* (INC, DEC, ASL, LSR, ROL, ROR) are the final write cycle: the original
 // value was read into rmw and dummy-written back by the InstMp* addressing mode.
 
+// OpArithmetic provides CPU arithmetic and increment/decrement instruction cycle handlers.
+type OpArithmetic struct {
+	cu *ControlUnit
+}
+
+// NewOpArithmetic creates an arithmetic operation handler bound to the given control unit.
+func NewOpArithmetic(cu *ControlUnit) *OpArithmetic {
+	return &OpArithmetic{
+		cu: cu,
+	}
+}
+
 // InstOpADC is the ADC final cycle: reads the operand at ar and adds it to A with carry (doADC, binary or decimal).
 //
 //go:nosplit
-func (er *ControlUnit) InstOpADC(cpu *CPU) {
+func (er *OpArithmetic) InstOpADC(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
 	}
 	cpu.doADC(data)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOiADC is ADC #imm ($69) T2: reads the operand at PC, PC+1, then doADC.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiADC(cpu *CPU) {
+func (er *OpArithmetic) InstOiADC(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
 	}
 	cpu.pc++
 	cpu.doADC(data)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpSBC is the SBC final cycle: reads the operand at ar and subtracts it from A with borrow (doSBC, binary or decimal).
 //
 //go:nosplit
-func (er *ControlUnit) InstOpSBC(cpu *CPU) {
+func (er *OpArithmetic) InstOpSBC(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
 	}
 	cpu.doSBC(data)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOiSBC is SBC #imm T2 (official $E9 and undocumented $EB): reads the operand at PC, PC+1, then doSBC.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiSBC(cpu *CPU) {
+func (er *OpArithmetic) InstOiSBC(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
 	}
 	cpu.pc++
 	cpu.doSBC(data)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // Increment, decrement
@@ -63,81 +75,81 @@ func (er *ControlUnit) InstOiSBC(cpu *CPU) {
 // InstOpINX is INX ($E8) T2: dummy read at PC; X+1, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpINX(cpu *CPU) {
+func (er *OpArithmetic) InstOpINX(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
 	cpu.x++
 	cpu.nFlag = cpu.x
 	cpu.zFlag = cpu.x
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpDEX is DEX ($CA) T2: dummy read at PC; X-1, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpDEX(cpu *CPU) {
+func (er *OpArithmetic) InstOpDEX(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
 	cpu.x--
 	cpu.nFlag = cpu.x
 	cpu.zFlag = cpu.x
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpINY is INY ($C8) T2: dummy read at PC; Y+1, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpINY(cpu *CPU) {
+func (er *OpArithmetic) InstOpINY(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
 	cpu.y++
 	cpu.nFlag = cpu.y
 	cpu.zFlag = cpu.y
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpDEY is DEY ($88) T2: dummy read at PC; Y-1, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpDEY(cpu *CPU) {
+func (er *OpArithmetic) InstOpDEY(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
 	cpu.y--
 	cpu.nFlag = cpu.y
 	cpu.zFlag = cpu.y
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpINC is the INC final RMW cycle: writes rmw+1 to ar, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpINC(cpu *CPU) {
+func (er *OpArithmetic) InstOpINC(cpu *CPU) {
 	v := cpu.rmw + 1
 	cpu.nFlag = v
 	cpu.zFlag = v
 	cpu.bus.Write(cpu.ar, v)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpDEC is the DEC final RMW cycle: writes rmw-1 to ar, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpDEC(cpu *CPU) {
+func (er *OpArithmetic) InstOpDEC(cpu *CPU) {
 	v := cpu.rmw - 1
 	cpu.nFlag = v
 	cpu.zFlag = v
 	cpu.bus.Write(cpu.ar, v)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpAND is the AND final cycle: reads the operand at ar, A &= operand, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpAND(cpu *CPU) {
+func (er *OpArithmetic) InstOpAND(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -145,13 +157,13 @@ func (er *ControlUnit) InstOpAND(cpu *CPU) {
 	cpu.a &= data
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOiAND is AND #imm ($29) T2: reads the operand at PC, PC+1, A &= operand, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiAND(cpu *CPU) {
+func (er *OpArithmetic) InstOiAND(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -160,13 +172,13 @@ func (er *ControlUnit) InstOiAND(cpu *CPU) {
 	cpu.a &= data
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpORA is the ORA final cycle: reads the operand at ar, A |= operand, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpORA(cpu *CPU) {
+func (er *OpArithmetic) InstOpORA(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -174,14 +186,14 @@ func (er *ControlUnit) InstOpORA(cpu *CPU) {
 	cpu.a |= data
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOiOPA is ORA #imm ($09) T2 ("OPA" is a misspelling of ORA): reads the operand at PC,
 // PC+1, A |= operand, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiOPA(cpu *CPU) {
+func (er *OpArithmetic) InstOiOPA(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -190,13 +202,13 @@ func (er *ControlUnit) InstOiOPA(cpu *CPU) {
 	cpu.a |= data
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpEOR is the EOR final cycle: reads the operand at ar, A ^= operand, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpEOR(cpu *CPU) {
+func (er *OpArithmetic) InstOpEOR(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -204,13 +216,13 @@ func (er *ControlUnit) InstOpEOR(cpu *CPU) {
 	cpu.a ^= data
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOiEOR is EOR #imm ($49) T2: reads the operand at PC, PC+1, A ^= operand, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiEOR(cpu *CPU) {
+func (er *OpArithmetic) InstOiEOR(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -219,14 +231,14 @@ func (er *ControlUnit) InstOiEOR(cpu *CPU) {
 	cpu.a ^= data
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpCMP is the CMP final cycle: reads the operand at ar and computes A - operand (ar is reused as
 // scratch); sets N and Z from the low byte, C = 1 if A >= operand (no borrow).
 //
 //go:nosplit
-func (er *ControlUnit) InstOpCMP(cpu *CPU) {
+func (er *OpArithmetic) InstOpCMP(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -242,13 +254,13 @@ func (er *ControlUnit) InstOpCMP(cpu *CPU) {
 	} else {
 		cpu.cFlag = 0
 	}
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOiCMP is CMP #imm ($C9) T2: reads the operand at PC, PC+1, then compares like InstOpCMP.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiCMP(cpu *CPU) {
+func (er *OpArithmetic) InstOiCMP(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -262,14 +274,14 @@ func (er *ControlUnit) InstOiCMP(cpu *CPU) {
 	} else {
 		cpu.cFlag = 0
 	}
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpCPX is the CPX final cycle (zp/abs): reads the operand at ar and compares X with it
 // (N, Z from X - operand, C = X >= operand; ar is reused as scratch).
 //
 //go:nosplit
-func (er *ControlUnit) InstOpCPX(cpu *CPU) {
+func (er *OpArithmetic) InstOpCPX(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -282,13 +294,13 @@ func (er *ControlUnit) InstOpCPX(cpu *CPU) {
 	} else {
 		cpu.cFlag = 0
 	}
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOiCPX is CPX #imm ($E0) T2: reads the operand at PC, PC+1, then compares like InstOpCPX.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiCPX(cpu *CPU) {
+func (er *OpArithmetic) InstOiCPX(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -302,14 +314,14 @@ func (er *ControlUnit) InstOiCPX(cpu *CPU) {
 	} else {
 		cpu.cFlag = 0
 	}
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpCPY is the CPY final cycle (zp/abs): reads the operand at ar and compares Y with it
 // (N, Z from Y - operand, C = Y >= operand; ar is reused as scratch).
 //
 //go:nosplit
-func (er *ControlUnit) InstOpCPY(cpu *CPU) {
+func (er *OpArithmetic) InstOpCPY(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -322,13 +334,13 @@ func (er *ControlUnit) InstOpCPY(cpu *CPU) {
 	} else {
 		cpu.cFlag = 0
 	}
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOiCPY is CPY #imm ($C0) T2: reads the operand at PC, PC+1, then compares like InstOpCPY.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiCPY(cpu *CPU) {
+func (er *OpArithmetic) InstOiCPY(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -342,7 +354,7 @@ func (er *ControlUnit) InstOiCPY(cpu *CPU) {
 	} else {
 		cpu.cFlag = 0
 	}
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // Bit-test
@@ -351,7 +363,7 @@ func (er *ControlUnit) InstOiCPY(cpu *CPU) {
 // copied from operand bits 7 and 6. A is unchanged.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpBIT(cpu *CPU) {
+func (er *OpArithmetic) InstOpBIT(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -359,25 +371,25 @@ func (er *ControlUnit) InstOpBIT(cpu *CPU) {
 	cpu.zFlag = cpu.a & data
 	cpu.nFlag = data
 	cpu.vFlag = data & 0x40
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpASL is the ASL final RMW cycle: writes rmw<<1 to ar; C = old bit 7, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpASL(cpu *CPU) {
+func (er *OpArithmetic) InstOpASL(cpu *CPU) {
 	cpu.cFlag = cpu.rmw & 0x80
 	v := cpu.rmw << 1
 	cpu.nFlag = v
 	cpu.zFlag = v
 	cpu.bus.Write(cpu.ar, v)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOaASL is ASL A ($0A) T2: dummy read at PC; A <<= 1, C = old bit 7, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOaASL(cpu *CPU) {
+func (er *OpArithmetic) InstOaASL(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -385,25 +397,25 @@ func (er *ControlUnit) InstOaASL(cpu *CPU) {
 	cpu.a <<= 1
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpLSR is the LSR final RMW cycle: writes rmw>>1 to ar; C = old bit 0, N = 0, sets Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLSR(cpu *CPU) {
+func (er *OpArithmetic) InstOpLSR(cpu *CPU) {
 	cpu.cFlag = cpu.rmw & 0x1
 	v := cpu.rmw >> 1
 	cpu.nFlag = v
 	cpu.zFlag = v
 	cpu.bus.Write(cpu.ar, v)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOaLSR is LSR A ($4A) T2: dummy read at PC; A >>= 1, C = old bit 0, N = 0, sets Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOaLSR(cpu *CPU) {
+func (er *OpArithmetic) InstOaLSR(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -411,13 +423,13 @@ func (er *ControlUnit) InstOaLSR(cpu *CPU) {
 	cpu.a >>= 1
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpROL is the ROL final RMW cycle: writes (rmw<<1)|C to ar; C = old bit 7, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpROL(cpu *CPU) {
+func (er *OpArithmetic) InstOpROL(cpu *CPU) {
 	var t uint8
 	if cpu.cFlag != 0 {
 		t = (cpu.rmw << 1) | 0x1
@@ -428,13 +440,13 @@ func (er *ControlUnit) InstOpROL(cpu *CPU) {
 	cpu.zFlag = t
 	cpu.bus.Write(cpu.ar, t)
 	cpu.cFlag = cpu.rmw & 0x80
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOaROL is ROL A ($2A) T2: dummy read at PC; A = (A<<1)|C, C = old bit 7, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOaROL(cpu *CPU) {
+func (er *OpArithmetic) InstOaROL(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -447,13 +459,13 @@ func (er *ControlUnit) InstOaROL(cpu *CPU) {
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
 	cpu.cFlag = data
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOpROR is the ROR final RMW cycle: writes (rmw>>1)|(C<<7) to ar; C = old bit 0, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpROR(cpu *CPU) {
+func (er *OpArithmetic) InstOpROR(cpu *CPU) {
 	var t uint8
 	if cpu.cFlag != 0 {
 		t = (cpu.rmw >> 1) | 0x80
@@ -464,13 +476,13 @@ func (er *ControlUnit) InstOpROR(cpu *CPU) {
 	cpu.zFlag = t
 	cpu.bus.Write(cpu.ar, t)
 	cpu.cFlag = cpu.rmw & 0x1
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }
 
 // InstOaROR is ROR A ($6A) T2: dummy read at PC; A = (A>>1)|(C<<7), C = old bit 0, sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOaROR(cpu *CPU) {
+func (er *OpArithmetic) InstOaROR(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -483,5 +495,5 @@ func (er *ControlUnit) InstOaROR(cpu *CPU) {
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
 	cpu.cFlag = data
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.InstOpINI
 }

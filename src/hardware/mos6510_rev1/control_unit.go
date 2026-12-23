@@ -13,6 +13,11 @@ type ControlUnit struct {
 	*component.BaseComponent
 	opContainer        map[reflect.Value]string
 	opReverseContainer map[string]reflect.Value
+	arithmetic         *OpArithmetic
+	branch             *OpBranch
+	flag               *OpFlag
+	irq                *OpIrq
+	load               *OpLoad
 }
 
 // NewControlUnit creates the control unit, registers its reflection and the names of
@@ -23,6 +28,11 @@ func NewControlUnit(parent references.IComponent, factory references.IComponentF
 		opContainer:        make(map[reflect.Value]string),
 		opReverseContainer: make(map[string]reflect.Value),
 	}
+	er.arithmetic = NewOpArithmetic(er)
+	er.branch = NewOpBranch(er)
+	er.flag = NewOpFlag(er)
+	er.irq = NewOpIrq(er)
+	er.load = NewOpLoad(er)
 
 	er.addOpId(er.InstOpINI, "instOpINI")
 	er.addOpId(er.InstOpHalt, "instOpHalt")
@@ -43,80 +53,80 @@ func NewControlUnit(parent references.IComponent, factory references.IComponentF
 	er.addOpId(er.InstOpNMI4, "instOpNMI4")
 	er.addOpId(er.InstOpNMI5, "instOpNMI5")
 	er.addOpId(er.InstOpNMI6, "instOpNMI6")
-	er.addOpId(er.InstApZER, "instApZER")
-	er.addOpId(er.InstApZERx, "instApZERx")
-	er.addOpId(er.InstApZERx1, "instApZERx1")
-	er.addOpId(er.InstApZERy, "instApZERy")
-	er.addOpId(er.InstApZERy1, "instApZERy1")
-	er.addOpId(er.InstApABS, "instApABS")
-	er.addOpId(er.InstApABS1, "instApABS1")
-	er.addOpId(er.InstApABSx, "instApABSx")
-	er.addOpId(er.InstApABSx1, "instApABSx1")
-	er.addOpId(er.InstApABSx2, "instApABSx2")
-	er.addOpId(er.InstApABSx3, "instApABSx3")
-	er.addOpId(er.InstApABSy, "instApABSy")
-	er.addOpId(er.InstApABSy1, "instApABSy1")
-	er.addOpId(er.InstApABSy2, "instApABSy2")
-	er.addOpId(er.InstApABSy3, "instApABSy3")
-	er.addOpId(er.InstApINDx, "instApINDx")
-	er.addOpId(er.InstApINDx1, "instApINDx1")
-	er.addOpId(er.InstApINDx2, "instApINDx2")
-	er.addOpId(er.InstApINDx3, "instApINDx3")
-	er.addOpId(er.InstApINDy, "instApINDy")
-	er.addOpId(er.InstApINDy1, "instApINDy1")
-	er.addOpId(er.InstApINDy2, "instApINDy2")
-	er.addOpId(er.InstApINDy3, "instApINDy3")
-	er.addOpId(er.InstApINDy4, "instApINDy4")
-	er.addOpId(er.InstAeABSx, "instAeABSx")
-	er.addOpId(er.InstAeABSx1, "instAeABSx1")
-	er.addOpId(er.InstAeABSx2, "instAeABSx2")
-	er.addOpId(er.InstAeABSy, "instAeABSy")
-	er.addOpId(er.InstAeABSy1, "instAeABSy1")
-	er.addOpId(er.InstAeABSy2, "instAeABSy2")
-	er.addOpId(er.InstAeINDy, "instAeINDy")
-	er.addOpId(er.InstAeINDy1, "instAeINDy1")
-	er.addOpId(er.InstAeINDy2, "instAeINDy2")
-	er.addOpId(er.InstAeINDy3, "instAeINDy3")
-	er.addOpId(er.InstMpZER, "instMpZER")
-	er.addOpId(er.InstMpZERx, "instMpZERx")
-	er.addOpId(er.InstMpZERx1, "instMpZERx1")
-	er.addOpId(er.InstMpABS, "instMpABS")
-	er.addOpId(er.InstMpABS1, "instMpABS1")
-	er.addOpId(er.InstMpABSx, "instMpABSx")
-	er.addOpId(er.InstMpABSx1, "instMpABSx1")
-	er.addOpId(er.InstMpABSx2, "instMpABSx2")
-	er.addOpId(er.InstMpABSx3, "instMpABSx3")
-	er.addOpId(er.InstMpABSy, "instMpABSy")
-	er.addOpId(er.InstMpABSy1, "instMpABSy1")
-	er.addOpId(er.InstMpABSy2, "instMpABSy2")
-	er.addOpId(er.InstMpABSy3, "instMpABSy3")
-	er.addOpId(er.InstMpINDx, "instMpINDx")
-	er.addOpId(er.InstMpINDx1, "instMpINDx1")
-	er.addOpId(er.InstMpINDx2, "instMpINDx2")
-	er.addOpId(er.InstMpINDx3, "instMpINDx3")
-	er.addOpId(er.InstMpINDy, "instMpINDy")
-	er.addOpId(er.InstMpINDy1, "instMpINDy1")
-	er.addOpId(er.InstMpINDy2, "instMpINDy2")
-	er.addOpId(er.InstMpINDy3, "instMpINDy3")
-	er.addOpId(er.InstMpINDy4, "instMpINDy4")
-	er.addOpId(er.InstOpRMW, "instOpRMW")
-	er.addOpId(er.InstOpRMW1, "instOpRMW1")
-	er.addOpId(er.InstOpLDA, "instOpLDA")
-	er.addOpId(er.InstOiLDA, "instOiLDA")
-	er.addOpId(er.InstOpLDX, "instOpLDX")
-	er.addOpId(er.InstOiLDX, "instOiLDX")
-	er.addOpId(er.InstOpLDY, "instOpLDY")
-	er.addOpId(er.InstOiLDY, "instOiLDY")
-	er.addOpId(er.InstOpSTA, "instOpSTA")
-	er.addOpId(er.InstOpSTX, "instOpSTX")
-	er.addOpId(er.InstOpSTY, "instOpSTY")
-	er.addOpId(er.InstOpIRQ, "instOpIRQ")
-	er.addOpId(er.InstOpIRQ1, "instOpIRQ1")
-	er.addOpId(er.InstOpIRQ2, "instOpIRQ2")
-	er.addOpId(er.InstOpIRQ3, "instOpIRQ3")
-	er.addOpId(er.InstOpIRQ4, "instOpIRQ4")
-	er.addOpId(er.InstOpIRQ5, "instOpIRQ5")
-	er.addOpId(er.InstOpIRQ6, "instOpIRQ6")
+	er.addOpId(er.load.InstApZER, "instApZER")
+	er.addOpId(er.load.InstApZERx, "instApZERx")
+	er.addOpId(er.load.InstApZERx1, "instApZERx1")
+	er.addOpId(er.load.InstApZERy, "instApZERy")
+	er.addOpId(er.load.InstApZERy1, "instApZERy1")
+	er.addOpId(er.load.InstApABS, "instApABS")
+	er.addOpId(er.load.InstApABS1, "instApABS1")
+	er.addOpId(er.load.InstApABSx, "instApABSx")
+	er.addOpId(er.load.InstApABSx1, "instApABSx1")
+	er.addOpId(er.load.InstApABSx2, "instApABSx2")
+	er.addOpId(er.load.InstApABSx3, "instApABSx3")
+	er.addOpId(er.load.InstApABSy, "instApABSy")
+	er.addOpId(er.load.InstApABSy1, "instApABSy1")
+	er.addOpId(er.load.InstApABSy2, "instApABSy2")
+	er.addOpId(er.load.InstApABSy3, "instApABSy3")
+	er.addOpId(er.load.InstApINDx, "instApINDx")
+	er.addOpId(er.load.InstApINDx1, "instApINDx1")
+	er.addOpId(er.load.InstApINDx2, "instApINDx2")
+	er.addOpId(er.load.InstApINDx3, "instApINDx3")
+	er.addOpId(er.load.InstApINDy, "instApINDy")
+	er.addOpId(er.load.InstApINDy1, "instApINDy1")
+	er.addOpId(er.load.InstApINDy2, "instApINDy2")
+	er.addOpId(er.load.InstApINDy3, "instApINDy3")
+	er.addOpId(er.load.InstApINDy4, "instApINDy4")
+	er.addOpId(er.load.InstAeABSx, "instAeABSx")
+	er.addOpId(er.load.InstAeABSx1, "instAeABSx1")
+	er.addOpId(er.load.InstAeABSx2, "instAeABSx2")
+	er.addOpId(er.load.InstAeABSy, "instAeABSy")
+	er.addOpId(er.load.InstAeABSy1, "instAeABSy1")
+	er.addOpId(er.load.InstAeABSy2, "instAeABSy2")
+	er.addOpId(er.load.InstAeINDy, "instAeINDy")
+	er.addOpId(er.load.InstAeINDy1, "instAeINDy1")
+	er.addOpId(er.load.InstAeINDy2, "instAeINDy2")
+	er.addOpId(er.load.InstAeINDy3, "instAeINDy3")
+	er.addOpId(er.load.InstMpZER, "instMpZER")
+	er.addOpId(er.load.InstMpZERx, "instMpZERx")
+	er.addOpId(er.load.InstMpZERx1, "instMpZERx1")
+	er.addOpId(er.load.InstMpABS, "instMpABS")
+	er.addOpId(er.load.InstMpABS1, "instMpABS1")
+	er.addOpId(er.load.InstMpABSx, "instMpABSx")
+	er.addOpId(er.load.InstMpABSx1, "instMpABSx1")
+	er.addOpId(er.load.InstMpABSx2, "instMpABSx2")
+	er.addOpId(er.load.InstMpABSx3, "instMpABSx3")
+	er.addOpId(er.load.InstMpABSy, "instMpABSy")
+	er.addOpId(er.load.InstMpABSy1, "instMpABSy1")
+	er.addOpId(er.load.InstMpABSy2, "instMpABSy2")
+	er.addOpId(er.load.InstMpABSy3, "instMpABSy3")
+	er.addOpId(er.load.InstMpINDx, "instMpINDx")
+	er.addOpId(er.load.InstMpINDx1, "instMpINDx1")
+	er.addOpId(er.load.InstMpINDx2, "instMpINDx2")
+	er.addOpId(er.load.InstMpINDx3, "instMpINDx3")
+	er.addOpId(er.load.InstMpINDy, "instMpINDy")
+	er.addOpId(er.load.InstMpINDy1, "instMpINDy1")
+	er.addOpId(er.load.InstMpINDy2, "instMpINDy2")
+	er.addOpId(er.load.InstMpINDy3, "instMpINDy3")
+	er.addOpId(er.load.InstMpINDy4, "instMpINDy4")
+	er.addOpId(er.load.InstOpRMW, "instOpRMW")
+	er.addOpId(er.load.InstOpRMW1, "instOpRMW1")
+	er.addOpId(er.load.InstOpLDA, "instOpLDA")
+	er.addOpId(er.load.InstOiLDA, "instOiLDA")
+	er.addOpId(er.load.InstOpLDX, "instOpLDX")
+	er.addOpId(er.load.InstOiLDX, "instOiLDX")
+	er.addOpId(er.load.InstOpLDY, "instOpLDY")
+	er.addOpId(er.load.InstOiLDY, "instOiLDY")
+	er.addOpId(er.load.InstOpSTA, "instOpSTA")
+	er.addOpId(er.load.InstOpSTX, "instOpSTX")
+	er.addOpId(er.load.InstOpSTY, "instOpSTY")
+	er.addOpId(er.irq.InstOpIRQ, "instOpIRQ")
+	er.addOpId(er.irq.InstOpIRQ1, "instOpIRQ1")
+	er.addOpId(er.irq.InstOpIRQ2, "instOpIRQ2")
+	er.addOpId(er.irq.InstOpIRQ3, "instOpIRQ3")
+	er.addOpId(er.irq.InstOpIRQ4, "instOpIRQ4")
+	er.addOpId(er.irq.InstOpIRQ5, "instOpIRQ5")
+	er.addOpId(er.irq.InstOpIRQ6, "instOpIRQ6")
 	er.addOpId(er.InstOiNOP, "instOiNOP")
 	er.addOpId(er.InstOaNOP, "instOaNOP")
 	er.addOpId(er.InstOpLAX, "instOpLAX")
@@ -149,83 +159,83 @@ func NewControlUnit(parent references.IComponent, factory references.IComponentF
 	er.addOpId(er.InstOpTYA, "instOpTYA")
 	er.addOpId(er.InstOpTSX, "instOpTSX")
 	er.addOpId(er.InstOpTXS, "instOpTXS")
-	er.addOpId(er.InstOpSEC, "instOpSEC")
-	er.addOpId(er.InstOpCLC, "instOpCLC")
-	er.addOpId(er.InstOpSED, "instOpSED")
-	er.addOpId(er.InstOpCLD, "instOpCLD")
-	er.addOpId(er.InstOpSEI, "instOpSEI")
-	er.addOpId(er.InstOpCLI, "instOpCLI")
-	er.addOpId(er.InstOpCLV, "instOpCLV")
-	er.addOpId(er.InstOpNOP, "instOpNOP")
-	er.addOpId(er.InstOpADC, "instOpADC")
-	er.addOpId(er.InstOiADC, "instOiADC")
-	er.addOpId(er.InstOpSBC, "instOpSBC")
-	er.addOpId(er.InstOiSBC, "instOiSBC")
-	er.addOpId(er.InstOpINX, "instOpINX")
-	er.addOpId(er.InstOpDEX, "instOpDEX")
-	er.addOpId(er.InstOpINY, "instOpINY")
-	er.addOpId(er.InstOpDEY, "instOpDEY")
-	er.addOpId(er.InstOpINC, "instOpINC")
-	er.addOpId(er.InstOpDEC, "instOpDEC")
-	er.addOpId(er.InstOpAND, "instOpAND")
-	er.addOpId(er.InstOiAND, "instOiAND")
-	er.addOpId(er.InstOpORA, "instOpORA")
-	er.addOpId(er.InstOiOPA, "instOiOPA")
-	er.addOpId(er.InstOpEOR, "instOpEOR")
-	er.addOpId(er.InstOiEOR, "instOiEOR")
-	er.addOpId(er.InstOpCMP, "instOpCMP")
-	er.addOpId(er.InstOiCMP, "instOiCMP")
-	er.addOpId(er.InstOpCPX, "instOpCPX")
-	er.addOpId(er.InstOiCPX, "instOiCPX")
-	er.addOpId(er.InstOpCPY, "instOpCPY")
-	er.addOpId(er.InstOiCPY, "instOiCPY")
-	er.addOpId(er.InstOpBIT, "instOpBIT")
-	er.addOpId(er.InstOpASL, "instOpASL")
-	er.addOpId(er.InstOaASL, "instOaASL")
-	er.addOpId(er.InstOpLSR, "instOpLSR")
-	er.addOpId(er.InstOaLSR, "instOaLSR")
-	er.addOpId(er.InstOpROL, "instOpROL")
-	er.addOpId(er.InstOaROL, "instOaROL")
-	er.addOpId(er.InstOpROR, "instOpROR")
-	er.addOpId(er.InstOaROR, "instOaROR")
-	er.addOpId(er.InstOpJMP, "instOpJMP")
-	er.addOpId(er.InstOpJMP1, "instOpJMP1")
-	er.addOpId(er.InstOiJMP, "instOiJMP")
-	er.addOpId(er.InstOiJMP1, "instOiJMP1")
-	er.addOpId(er.InstOpJSR, "instOpJSR")
-	er.addOpId(er.InstOpJSR1, "instOpJSR1")
-	er.addOpId(er.InstOpJSR2, "instOpJSR2")
-	er.addOpId(er.InstOpJSR3, "instOpJSR3")
-	er.addOpId(er.InstOpJSR4, "instOpJSR4")
-	er.addOpId(er.InstOpRTS, "instOpRTS")
-	er.addOpId(er.InstOpRTS1, "instOpRTS1")
-	er.addOpId(er.InstOpRTS2, "instOpRTS2")
-	er.addOpId(er.InstOpRTS3, "instOpRTS3")
-	er.addOpId(er.InstOpRTS4, "instOpRTS4")
-	er.addOpId(er.InstOpRTI, "instOpRTI")
-	er.addOpId(er.InstOpRTI1, "instOpRTI1")
-	er.addOpId(er.InstOpRTI2, "instOpRTI2")
-	er.addOpId(er.InstOpRTI3, "instOpRTI3")
-	er.addOpId(er.InstOpRTI4, "instOpRTI4")
-	er.addOpId(er.InstOpBRK, "instOpBRK")
-	er.addOpId(er.InstOpBRK1, "instOpBRK1")
-	er.addOpId(er.InstOpBRK2, "instOpBRK2")
-	er.addOpId(er.InstOpBRK3, "instOpBRK3")
-	er.addOpId(er.InstOpBRK4, "instOpBRK4")
-	er.addOpId(er.InstOpBRK5, "instOpBRK5")
-	er.addOpId(er.InstOpBCS, "instOpBCS")
-	er.addOpId(er.InstOpBCC, "instOpBCC")
-	er.addOpId(er.InstOpBEQ, "instOpBEQ")
-	er.addOpId(er.InstOpBNE, "instOpBNE")
-	er.addOpId(er.InstOpBVS, "instOpBVS")
-	er.addOpId(er.InstOpBVC, "instOpBVC")
-	er.addOpId(er.InstOpBMI, "instOpBMI")
-	er.addOpId(er.InstOpBPL, "instOpBPL")
-	er.addOpId(er.InstOpBRAnp, "instOpBRAnp")
-	er.addOpId(er.InstOpBRAbp, "instOpBRAbp")
-	er.addOpId(er.InstOpBRAbp1, "instOpBRAbp1")
-	er.addOpId(er.InstOpBRAfp, "instOpBRAfp")
-	er.addOpId(er.InstOpBRAfp1, "instOpBRAfp1")
+	er.addOpId(er.flag.InstOpSEC, "instOpSEC")
+	er.addOpId(er.flag.InstOpCLC, "instOpCLC")
+	er.addOpId(er.flag.InstOpSED, "instOpSED")
+	er.addOpId(er.flag.InstOpCLD, "instOpCLD")
+	er.addOpId(er.flag.InstOpSEI, "instOpSEI")
+	er.addOpId(er.flag.InstOpCLI, "instOpCLI")
+	er.addOpId(er.flag.InstOpCLV, "instOpCLV")
+	er.addOpId(er.flag.InstOpNOP, "instOpNOP")
+	er.addOpId(er.arithmetic.InstOpADC, "instOpADC")
+	er.addOpId(er.arithmetic.InstOiADC, "instOiADC")
+	er.addOpId(er.arithmetic.InstOpSBC, "instOpSBC")
+	er.addOpId(er.arithmetic.InstOiSBC, "instOiSBC")
+	er.addOpId(er.arithmetic.InstOpINX, "instOpINX")
+	er.addOpId(er.arithmetic.InstOpDEX, "instOpDEX")
+	er.addOpId(er.arithmetic.InstOpINY, "instOpINY")
+	er.addOpId(er.arithmetic.InstOpDEY, "instOpDEY")
+	er.addOpId(er.arithmetic.InstOpINC, "instOpINC")
+	er.addOpId(er.arithmetic.InstOpDEC, "instOpDEC")
+	er.addOpId(er.arithmetic.InstOpAND, "instOpAND")
+	er.addOpId(er.arithmetic.InstOiAND, "instOiAND")
+	er.addOpId(er.arithmetic.InstOpORA, "instOpORA")
+	er.addOpId(er.arithmetic.InstOiOPA, "instOiOPA")
+	er.addOpId(er.arithmetic.InstOpEOR, "instOpEOR")
+	er.addOpId(er.arithmetic.InstOiEOR, "instOiEOR")
+	er.addOpId(er.arithmetic.InstOpCMP, "instOpCMP")
+	er.addOpId(er.arithmetic.InstOiCMP, "instOiCMP")
+	er.addOpId(er.arithmetic.InstOpCPX, "instOpCPX")
+	er.addOpId(er.arithmetic.InstOiCPX, "instOiCPX")
+	er.addOpId(er.arithmetic.InstOpCPY, "instOpCPY")
+	er.addOpId(er.arithmetic.InstOiCPY, "instOiCPY")
+	er.addOpId(er.arithmetic.InstOpBIT, "instOpBIT")
+	er.addOpId(er.arithmetic.InstOpASL, "instOpASL")
+	er.addOpId(er.arithmetic.InstOaASL, "instOaASL")
+	er.addOpId(er.arithmetic.InstOpLSR, "instOpLSR")
+	er.addOpId(er.arithmetic.InstOaLSR, "instOaLSR")
+	er.addOpId(er.arithmetic.InstOpROL, "instOpROL")
+	er.addOpId(er.arithmetic.InstOaROL, "instOaROL")
+	er.addOpId(er.arithmetic.InstOpROR, "instOpROR")
+	er.addOpId(er.arithmetic.InstOaROR, "instOaROR")
+	er.addOpId(er.branch.InstOpJMP, "instOpJMP")
+	er.addOpId(er.branch.InstOpJMP1, "instOpJMP1")
+	er.addOpId(er.branch.InstOiJMP, "instOiJMP")
+	er.addOpId(er.branch.InstOiJMP1, "instOiJMP1")
+	er.addOpId(er.branch.InstOpJSR, "instOpJSR")
+	er.addOpId(er.branch.InstOpJSR1, "instOpJSR1")
+	er.addOpId(er.branch.InstOpJSR2, "instOpJSR2")
+	er.addOpId(er.branch.InstOpJSR3, "instOpJSR3")
+	er.addOpId(er.branch.InstOpJSR4, "instOpJSR4")
+	er.addOpId(er.branch.InstOpRTS, "instOpRTS")
+	er.addOpId(er.branch.InstOpRTS1, "instOpRTS1")
+	er.addOpId(er.branch.InstOpRTS2, "instOpRTS2")
+	er.addOpId(er.branch.InstOpRTS3, "instOpRTS3")
+	er.addOpId(er.branch.InstOpRTS4, "instOpRTS4")
+	er.addOpId(er.branch.InstOpRTI, "instOpRTI")
+	er.addOpId(er.branch.InstOpRTI1, "instOpRTI1")
+	er.addOpId(er.branch.InstOpRTI2, "instOpRTI2")
+	er.addOpId(er.branch.InstOpRTI3, "instOpRTI3")
+	er.addOpId(er.branch.InstOpRTI4, "instOpRTI4")
+	er.addOpId(er.branch.InstOpBRK, "instOpBRK")
+	er.addOpId(er.branch.InstOpBRK1, "instOpBRK1")
+	er.addOpId(er.branch.InstOpBRK2, "instOpBRK2")
+	er.addOpId(er.branch.InstOpBRK3, "instOpBRK3")
+	er.addOpId(er.branch.InstOpBRK4, "instOpBRK4")
+	er.addOpId(er.branch.InstOpBRK5, "instOpBRK5")
+	er.addOpId(er.branch.InstOpBCS, "instOpBCS")
+	er.addOpId(er.branch.InstOpBCC, "instOpBCC")
+	er.addOpId(er.branch.InstOpBEQ, "instOpBEQ")
+	er.addOpId(er.branch.InstOpBNE, "instOpBNE")
+	er.addOpId(er.branch.InstOpBVS, "instOpBVS")
+	er.addOpId(er.branch.InstOpBVC, "instOpBVC")
+	er.addOpId(er.branch.InstOpBMI, "instOpBMI")
+	er.addOpId(er.branch.InstOpBPL, "instOpBPL")
+	er.addOpId(er.branch.InstOpBRAnp, "instOpBRAnp")
+	er.addOpId(er.branch.InstOpBRAbp, "instOpBRAbp")
+	er.addOpId(er.branch.InstOpBRAbp1, "instOpBRAbp1")
+	er.addOpId(er.branch.InstOpBRAfp, "instOpBRAfp")
+	er.addOpId(er.branch.InstOpBRAfp1, "instOpBRAfp1")
 
 	er.BaseComponent.Register(factory, parent, "control", instance, er, references.IdInternalComponent(label, instance, "ControlUnit"))
 
@@ -277,60 +287,64 @@ func (er *ControlUnit) GetInstOpNMI() func(cpu *CPU) {
 
 // GetInstOpIRQ returns the first micro-op of the IRQ sequence.
 func (er *ControlUnit) GetInstOpIRQ() func(cpu *CPU) {
-	return er.InstOpIRQ
+	return er.irq.InstOpIRQ
 }
 
 // GetInstOpBRAbp returns the taken-branch continuation for a backward page crossing.
 func (er *ControlUnit) GetInstOpBRAbp() func(cpu *CPU) {
-	return er.InstOpBRAbp
+	return er.branch.InstOpBRAbp
 }
 
 // GetInstOpBRAfp returns the taken-branch continuation for a forward page crossing.
 func (er *ControlUnit) GetInstOpBRAfp() func(cpu *CPU) {
-	return er.InstOpBRAfp
+	return er.branch.InstOpBRAfp
 }
 
 // GetInstOpBRAnp returns the taken-branch continuation without page crossing.
 func (er *ControlUnit) GetInstOpBRAnp() func(cpu *CPU) {
-	return er.InstOpBRAnp
+	return er.branch.InstOpBRAnp
 }
 
 // CreateModeTable returns the 256 micro-ops entered after the opcode fetch: the first
 // step of the addressing mode, or the operation itself for implied/immediate opcodes.
 func (er *ControlUnit) CreateModeTable() []func(*CPU) {
+	bra := er.branch
+	loa := er.load
+	ari := er.arithmetic
+	fla := er.flag
 	modeTable := []func(*CPU){
-		er.InstOpBRK, er.InstApINDx, er.InstOpJAM, er.InstMpINDx, er.InstApZER, er.InstApZER, er.InstMpZER, er.InstMpZER, // 00
-		er.InstOpPHP, er.InstOiOPA, er.InstOaASL, er.InstOiANC, er.InstApABS, er.InstApABS, er.InstMpABS, er.InstMpABS,
-		er.InstOpBPL, er.InstAeINDy, er.InstOpJAM, er.InstMpINDy, er.InstApZERx, er.InstApZERx, er.InstMpZERx, er.InstMpZERx, // 10
-		er.InstOpCLC, er.InstAeABSy, er.InstOpNOP, er.InstMpABSy, er.InstAeABSx, er.InstAeABSx, er.InstMpABSx, er.InstMpABSx,
-		er.InstOpJSR, er.InstApINDx, er.InstOpJAM, er.InstMpINDx, er.InstApZER, er.InstApZER, er.InstMpZER, er.InstMpZER, // 20
-		er.InstOpPLP, er.InstOiAND, er.InstOaROL, er.InstOiANC, er.InstApABS, er.InstApABS, er.InstMpABS, er.InstMpABS,
-		er.InstOpBMI, er.InstAeINDy, er.InstOpJAM, er.InstMpINDy, er.InstApZERx, er.InstApZERx, er.InstMpZERx, er.InstMpZERx, // 30
-		er.InstOpSEC, er.InstAeABSy, er.InstOpNOP, er.InstMpABSy, er.InstAeABSx, er.InstAeABSx, er.InstMpABSx, er.InstMpABSx,
-		er.InstOpRTI, er.InstApINDx, er.InstOpJAM, er.InstMpINDx, er.InstApZER, er.InstApZER, er.InstMpZER, er.InstMpZER, // 40
-		er.InstOpPHA, er.InstOiEOR, er.InstOaLSR, er.InstOiASR, er.InstOpJMP, er.InstApABS, er.InstMpABS, er.InstMpABS,
-		er.InstOpBVC, er.InstAeINDy, er.InstOpJAM, er.InstMpINDy, er.InstApZERx, er.InstApZERx, er.InstMpZERx, er.InstMpZERx, // 50
-		er.InstOpCLI, er.InstAeABSy, er.InstOpNOP, er.InstMpABSy, er.InstAeABSx, er.InstAeABSx, er.InstMpABSx, er.InstMpABSx,
-		er.InstOpRTS, er.InstApINDx, er.InstOpJAM, er.InstMpINDx, er.InstApZER, er.InstApZER, er.InstMpZER, er.InstMpZER, // 60
-		er.InstOpPLA, er.InstOiADC, er.InstOaROR, er.InstOiARR, er.InstApABS, er.InstApABS, er.InstMpABS, er.InstMpABS,
-		er.InstOpBVS, er.InstAeINDy, er.InstOpJAM, er.InstMpINDy, er.InstApZERx, er.InstApZERx, er.InstMpZERx, er.InstMpZERx, // 70
-		er.InstOpSEI, er.InstAeABSy, er.InstOpNOP, er.InstMpABSy, er.InstAeABSx, er.InstAeABSx, er.InstMpABSx, er.InstMpABSx,
-		er.InstOiNOP, er.InstApINDx, er.InstOiNOP, er.InstApINDx, er.InstApZER, er.InstApZER, er.InstApZER, er.InstApZER, // 80
-		er.InstOpDEY, er.InstOiNOP, er.InstOpTXA, er.InstOiANE, er.InstApABS, er.InstApABS, er.InstApABS, er.InstApABS,
-		er.InstOpBCC, er.InstApINDy, er.InstOpJAM, er.InstApINDy, er.InstApZERx, er.InstApZERx, er.InstApZERy, er.InstApZERy, // 90
-		er.InstOpTYA, er.InstApABSy, er.InstOpTXS, er.InstApABSy, er.InstApABSx, er.InstApABSx, er.InstApABSy, er.InstApABSy,
-		er.InstOiLDY, er.InstApINDx, er.InstOiLDX, er.InstApINDx, er.InstApZER, er.InstApZER, er.InstApZER, er.InstApZER, // a0
-		er.InstOpTAY, er.InstOiLDA, er.InstOpTAX, er.InstOiLXA, er.InstApABS, er.InstApABS, er.InstApABS, er.InstApABS,
-		er.InstOpBCS, er.InstAeINDy, er.InstOpJAM, er.InstAeINDy, er.InstApZERx, er.InstApZERx, er.InstApZERy, er.InstApZERy, // b0
-		er.InstOpCLV, er.InstAeABSy, er.InstOpTSX, er.InstAeABSy, er.InstAeABSx, er.InstAeABSx, er.InstAeABSy, er.InstAeABSy,
-		er.InstOiCPY, er.InstApINDx, er.InstOiNOP, er.InstMpINDx, er.InstApZER, er.InstApZER, er.InstMpZER, er.InstMpZER, // c0
-		er.InstOpINY, er.InstOiCMP, er.InstOpDEX, er.InstOiSBX, er.InstApABS, er.InstApABS, er.InstMpABS, er.InstMpABS,
-		er.InstOpBNE, er.InstAeINDy, er.InstOpJAM, er.InstMpINDy, er.InstApZERx, er.InstApZERx, er.InstMpZERx, er.InstMpZERx, // d0
-		er.InstOpCLD, er.InstAeABSy, er.InstOpNOP, er.InstMpABSy, er.InstAeABSx, er.InstAeABSx, er.InstMpABSx, er.InstMpABSx,
-		er.InstOiCPX, er.InstApINDx, er.InstOiNOP, er.InstMpINDx, er.InstApZER, er.InstApZER, er.InstMpZER, er.InstMpZER, // e0
-		er.InstOpINX, er.InstOiSBC, er.InstOpNOP, er.InstOiSBC, er.InstApABS, er.InstApABS, er.InstMpABS, er.InstMpABS,
-		er.InstOpBEQ, er.InstAeINDy, er.InstOpJAM, er.InstMpINDy, er.InstApZERx, er.InstApZERx, er.InstMpZERx, er.InstMpZERx, // f0
-		er.InstOpSED, er.InstAeABSy, er.InstOpNOP, er.InstMpABSy, er.InstAeABSx, er.InstAeABSx, er.InstMpABSx, er.InstMpABSx,
+		bra.InstOpBRK, loa.InstApINDx, er.InstOpJAM, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // 00
+		er.InstOpPHP, ari.InstOiOPA, ari.InstOaASL, er.InstOiANC, loa.InstApABS, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
+		bra.InstOpBPL, loa.InstAeINDy, er.InstOpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // 10
+		fla.InstOpCLC, loa.InstAeABSy, fla.InstOpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
+		bra.InstOpJSR, loa.InstApINDx, er.InstOpJAM, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // 20
+		er.InstOpPLP, ari.InstOiAND, ari.InstOaROL, er.InstOiANC, loa.InstApABS, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
+		bra.InstOpBMI, loa.InstAeINDy, er.InstOpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // 30
+		fla.InstOpSEC, loa.InstAeABSy, fla.InstOpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
+		bra.InstOpRTI, loa.InstApINDx, er.InstOpJAM, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // 40
+		er.InstOpPHA, ari.InstOiEOR, ari.InstOaLSR, er.InstOiASR, bra.InstOpJMP, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
+		bra.InstOpBVC, loa.InstAeINDy, er.InstOpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // 50
+		fla.InstOpCLI, loa.InstAeABSy, fla.InstOpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
+		bra.InstOpRTS, loa.InstApINDx, er.InstOpJAM, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // 60
+		er.InstOpPLA, ari.InstOiADC, ari.InstOaROR, er.InstOiARR, loa.InstApABS, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
+		bra.InstOpBVS, loa.InstAeINDy, er.InstOpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // 70
+		fla.InstOpSEI, loa.InstAeABSy, fla.InstOpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
+		er.InstOiNOP, loa.InstApINDx, er.InstOiNOP, loa.InstApINDx, loa.InstApZER, loa.InstApZER, loa.InstApZER, loa.InstApZER, // 80
+		ari.InstOpDEY, er.InstOiNOP, er.InstOpTXA, er.InstOiANE, loa.InstApABS, loa.InstApABS, loa.InstApABS, loa.InstApABS,
+		bra.InstOpBCC, loa.InstApINDy, er.InstOpJAM, loa.InstApINDy, loa.InstApZERx, loa.InstApZERx, loa.InstApZERy, loa.InstApZERy, // 90
+		er.InstOpTYA, loa.InstApABSy, er.InstOpTXS, loa.InstApABSy, loa.InstApABSx, loa.InstApABSx, loa.InstApABSy, loa.InstApABSy,
+		loa.InstOiLDY, loa.InstApINDx, loa.InstOiLDX, loa.InstApINDx, loa.InstApZER, loa.InstApZER, loa.InstApZER, loa.InstApZER, // a0
+		er.InstOpTAY, loa.InstOiLDA, er.InstOpTAX, er.InstOiLXA, loa.InstApABS, loa.InstApABS, loa.InstApABS, loa.InstApABS,
+		bra.InstOpBCS, loa.InstAeINDy, er.InstOpJAM, loa.InstAeINDy, loa.InstApZERx, loa.InstApZERx, loa.InstApZERy, loa.InstApZERy, // b0
+		fla.InstOpCLV, loa.InstAeABSy, er.InstOpTSX, loa.InstAeABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstAeABSy, loa.InstAeABSy,
+		ari.InstOiCPY, loa.InstApINDx, er.InstOiNOP, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // c0
+		ari.InstOpINY, ari.InstOiCMP, ari.InstOpDEX, er.InstOiSBX, loa.InstApABS, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
+		bra.InstOpBNE, loa.InstAeINDy, er.InstOpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // d0
+		fla.InstOpCLD, loa.InstAeABSy, fla.InstOpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
+		ari.InstOiCPX, loa.InstApINDx, er.InstOiNOP, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // e0
+		ari.InstOpINX, ari.InstOiSBC, fla.InstOpNOP, ari.InstOiSBC, loa.InstApABS, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
+		bra.InstOpBEQ, loa.InstAeINDy, er.InstOpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // f0
+		fla.InstOpSED, loa.InstAeABSy, fla.InstOpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
 	}
 	return modeTable
 }
@@ -339,39 +353,42 @@ func (er *ControlUnit) CreateModeTable() []func(*CPU) {
 // the effective address is ready. Opcodes completed by their mode-table micro-op
 // (implied, immediate, branches, JAM) never reach this table.
 func (er *ControlUnit) CreateOpTable() []func(cpu *CPU) {
+	bra := er.branch
+	loa := er.load
+	ari := er.arithmetic
 	opTable := []func(*CPU){
-		er.InstOpJAM, er.InstOpORA, er.InstOpJAM, er.InstOpSLO, er.InstOaNOP, er.InstOpORA, er.InstOpASL, er.InstOpSLO, // 00
-		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOaNOP, er.InstOpORA, er.InstOpASL, er.InstOpSLO,
-		er.InstOpJAM, er.InstOpORA, er.InstOpJAM, er.InstOpSLO, er.InstOaNOP, er.InstOpORA, er.InstOpASL, er.InstOpSLO, // 10
-		er.InstOpJAM, er.InstOpORA, er.InstOpJAM, er.InstOpSLO, er.InstOaNOP, er.InstOpORA, er.InstOpASL, er.InstOpSLO,
-		er.InstOpJAM, er.InstOpAND, er.InstOpJAM, er.InstOpRLA, er.InstOpBIT, er.InstOpAND, er.InstOpROL, er.InstOpRLA, // 20
-		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpBIT, er.InstOpAND, er.InstOpROL, er.InstOpRLA,
-		er.InstOpJAM, er.InstOpAND, er.InstOpJAM, er.InstOpRLA, er.InstOaNOP, er.InstOpAND, er.InstOpROL, er.InstOpRLA, // 30
-		er.InstOpJAM, er.InstOpAND, er.InstOpJAM, er.InstOpRLA, er.InstOaNOP, er.InstOpAND, er.InstOpROL, er.InstOpRLA,
-		er.InstOpJAM, er.InstOpEOR, er.InstOpJAM, er.InstOpSRE, er.InstOaNOP, er.InstOpEOR, er.InstOpLSR, er.InstOpSRE, // 40
-		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpEOR, er.InstOpLSR, er.InstOpSRE,
-		er.InstOpJAM, er.InstOpEOR, er.InstOpJAM, er.InstOpSRE, er.InstOaNOP, er.InstOpEOR, er.InstOpLSR, er.InstOpSRE, // 50
-		er.InstOpJAM, er.InstOpEOR, er.InstOpJAM, er.InstOpSRE, er.InstOaNOP, er.InstOpEOR, er.InstOpLSR, er.InstOpSRE,
-		er.InstOpJAM, er.InstOpADC, er.InstOpJAM, er.InstOpRRA, er.InstOaNOP, er.InstOpADC, er.InstOpROR, er.InstOpRRA, // 60
-		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOiJMP, er.InstOpADC, er.InstOpROR, er.InstOpRRA,
-		er.InstOpJAM, er.InstOpADC, er.InstOpJAM, er.InstOpRRA, er.InstOaNOP, er.InstOpADC, er.InstOpROR, er.InstOpRRA, // 70
-		er.InstOpJAM, er.InstOpADC, er.InstOpJAM, er.InstOpRRA, er.InstOaNOP, er.InstOpADC, er.InstOpROR, er.InstOpRRA,
-		er.InstOpJAM, er.InstOpSTA, er.InstOpJAM, er.InstOpSAX, er.InstOpSTY, er.InstOpSTA, er.InstOpSTX, er.InstOpSAX, // 80
-		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpSTY, er.InstOpSTA, er.InstOpSTX, er.InstOpSAX,
-		er.InstOpJAM, er.InstOpSTA, er.InstOpJAM, er.InstOpSHA, er.InstOpSTY, er.InstOpSTA, er.InstOpSTX, er.InstOpSAX, // 90
-		er.InstOpJAM, er.InstOpSTA, er.InstOpJAM, er.InstOpSHS, er.InstOpSHY, er.InstOpSTA, er.InstOpSHX, er.InstOpSHA,
-		er.InstOpJAM, er.InstOpLDA, er.InstOpJAM, er.InstOpLAX, er.InstOpLDY, er.InstOpLDA, er.InstOpLDX, er.InstOpLAX, // a0
-		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpLDY, er.InstOpLDA, er.InstOpLDX, er.InstOpLAX,
-		er.InstOpJAM, er.InstOpLDA, er.InstOpJAM, er.InstOpLAX, er.InstOpLDY, er.InstOpLDA, er.InstOpLDX, er.InstOpLAX, // b0
-		er.InstOpJAM, er.InstOpLDA, er.InstOpJAM, er.InstOpLAS, er.InstOpLDY, er.InstOpLDA, er.InstOpLDX, er.InstOpLAX,
-		er.InstOpJAM, er.InstOpCMP, er.InstOpJAM, er.InstOpDCP, er.InstOpCPY, er.InstOpCMP, er.InstOpDEC, er.InstOpDCP, // c0
-		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpCPY, er.InstOpCMP, er.InstOpDEC, er.InstOpDCP,
-		er.InstOpJAM, er.InstOpCMP, er.InstOpJAM, er.InstOpDCP, er.InstOaNOP, er.InstOpCMP, er.InstOpDEC, er.InstOpDCP, // d0
-		er.InstOpJAM, er.InstOpCMP, er.InstOpJAM, er.InstOpDCP, er.InstOaNOP, er.InstOpCMP, er.InstOpDEC, er.InstOpDCP,
-		er.InstOpJAM, er.InstOpSBC, er.InstOpJAM, er.InstOpISB, er.InstOpCPX, er.InstOpSBC, er.InstOpINC, er.InstOpISB, // e0
-		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpCPX, er.InstOpSBC, er.InstOpINC, er.InstOpISB,
-		er.InstOpJAM, er.InstOpSBC, er.InstOpJAM, er.InstOpISB, er.InstOaNOP, er.InstOpSBC, er.InstOpINC, er.InstOpISB, // f0
-		er.InstOpJAM, er.InstOpSBC, er.InstOpJAM, er.InstOpISB, er.InstOaNOP, er.InstOpSBC, er.InstOpINC, er.InstOpISB,
+		er.InstOpJAM, ari.InstOpORA, er.InstOpJAM, er.InstOpSLO, er.InstOaNOP, ari.InstOpORA, ari.InstOpASL, er.InstOpSLO, // 00
+		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOaNOP, ari.InstOpORA, ari.InstOpASL, er.InstOpSLO,
+		er.InstOpJAM, ari.InstOpORA, er.InstOpJAM, er.InstOpSLO, er.InstOaNOP, ari.InstOpORA, ari.InstOpASL, er.InstOpSLO, // 10
+		er.InstOpJAM, ari.InstOpORA, er.InstOpJAM, er.InstOpSLO, er.InstOaNOP, ari.InstOpORA, ari.InstOpASL, er.InstOpSLO,
+		er.InstOpJAM, ari.InstOpAND, er.InstOpJAM, er.InstOpRLA, ari.InstOpBIT, ari.InstOpAND, ari.InstOpROL, er.InstOpRLA, // 20
+		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, ari.InstOpBIT, ari.InstOpAND, ari.InstOpROL, er.InstOpRLA,
+		er.InstOpJAM, ari.InstOpAND, er.InstOpJAM, er.InstOpRLA, er.InstOaNOP, ari.InstOpAND, ari.InstOpROL, er.InstOpRLA, // 30
+		er.InstOpJAM, ari.InstOpAND, er.InstOpJAM, er.InstOpRLA, er.InstOaNOP, ari.InstOpAND, ari.InstOpROL, er.InstOpRLA,
+		er.InstOpJAM, ari.InstOpEOR, er.InstOpJAM, er.InstOpSRE, er.InstOaNOP, ari.InstOpEOR, ari.InstOpLSR, er.InstOpSRE, // 40
+		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, ari.InstOpEOR, ari.InstOpLSR, er.InstOpSRE,
+		er.InstOpJAM, ari.InstOpEOR, er.InstOpJAM, er.InstOpSRE, er.InstOaNOP, ari.InstOpEOR, ari.InstOpLSR, er.InstOpSRE, // 50
+		er.InstOpJAM, ari.InstOpEOR, er.InstOpJAM, er.InstOpSRE, er.InstOaNOP, ari.InstOpEOR, ari.InstOpLSR, er.InstOpSRE,
+		er.InstOpJAM, ari.InstOpADC, er.InstOpJAM, er.InstOpRRA, er.InstOaNOP, ari.InstOpADC, ari.InstOpROR, er.InstOpRRA, // 60
+		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, bra.InstOiJMP, ari.InstOpADC, ari.InstOpROR, er.InstOpRRA,
+		er.InstOpJAM, ari.InstOpADC, er.InstOpJAM, er.InstOpRRA, er.InstOaNOP, ari.InstOpADC, ari.InstOpROR, er.InstOpRRA, // 70
+		er.InstOpJAM, ari.InstOpADC, er.InstOpJAM, er.InstOpRRA, er.InstOaNOP, ari.InstOpADC, ari.InstOpROR, er.InstOpRRA,
+		er.InstOpJAM, loa.InstOpSTA, er.InstOpJAM, er.InstOpSAX, loa.InstOpSTY, loa.InstOpSTA, loa.InstOpSTX, er.InstOpSAX, // 80
+		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, loa.InstOpSTY, loa.InstOpSTA, loa.InstOpSTX, er.InstOpSAX,
+		er.InstOpJAM, loa.InstOpSTA, er.InstOpJAM, er.InstOpSHA, loa.InstOpSTY, loa.InstOpSTA, loa.InstOpSTX, er.InstOpSAX, // 90
+		er.InstOpJAM, loa.InstOpSTA, er.InstOpJAM, er.InstOpSHS, er.InstOpSHY, loa.InstOpSTA, er.InstOpSHX, er.InstOpSHA,
+		er.InstOpJAM, loa.InstOpLDA, er.InstOpJAM, er.InstOpLAX, loa.InstOpLDY, loa.InstOpLDA, loa.InstOpLDX, er.InstOpLAX, // a0
+		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, loa.InstOpLDY, loa.InstOpLDA, loa.InstOpLDX, er.InstOpLAX,
+		er.InstOpJAM, loa.InstOpLDA, er.InstOpJAM, er.InstOpLAX, loa.InstOpLDY, loa.InstOpLDA, loa.InstOpLDX, er.InstOpLAX, // b0
+		er.InstOpJAM, loa.InstOpLDA, er.InstOpJAM, er.InstOpLAS, loa.InstOpLDY, loa.InstOpLDA, loa.InstOpLDX, er.InstOpLAX,
+		er.InstOpJAM, ari.InstOpCMP, er.InstOpJAM, er.InstOpDCP, ari.InstOpCPY, ari.InstOpCMP, ari.InstOpDEC, er.InstOpDCP, // c0
+		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, ari.InstOpCPY, ari.InstOpCMP, ari.InstOpDEC, er.InstOpDCP,
+		er.InstOpJAM, ari.InstOpCMP, er.InstOpJAM, er.InstOpDCP, er.InstOaNOP, ari.InstOpCMP, ari.InstOpDEC, er.InstOpDCP, // d0
+		er.InstOpJAM, ari.InstOpCMP, er.InstOpJAM, er.InstOpDCP, er.InstOaNOP, ari.InstOpCMP, ari.InstOpDEC, er.InstOpDCP,
+		er.InstOpJAM, ari.InstOpSBC, er.InstOpJAM, er.InstOpISB, ari.InstOpCPX, ari.InstOpSBC, ari.InstOpINC, er.InstOpISB, // e0
+		er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, er.InstOpJAM, ari.InstOpCPX, ari.InstOpSBC, ari.InstOpINC, er.InstOpISB,
+		er.InstOpJAM, ari.InstOpSBC, er.InstOpJAM, er.InstOpISB, er.InstOaNOP, ari.InstOpSBC, ari.InstOpINC, er.InstOpISB, // f0
+		er.InstOpJAM, ari.InstOpSBC, er.InstOpJAM, er.InstOpISB, er.InstOaNOP, ari.InstOpSBC, ari.InstOpINC, er.InstOpISB,
 	}
 	return opTable
 }
