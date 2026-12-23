@@ -55,8 +55,6 @@ func createShell(target references.IComponent) error {
 	const secure = true
 	const pass = "p"
 
-	//target.GetText()
-
 	run := func(proc interfaces.IUserProcess, args []string) error {
 		return nil
 	}

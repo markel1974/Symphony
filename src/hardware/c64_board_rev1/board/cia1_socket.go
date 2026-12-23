@@ -14,6 +14,14 @@ const (
 	defaultKeyState = 0xff
 )
 
+// keyHoldFrames is the number of VBlank frames an injected key press is held
+// down before its matching release is applied. The C64 KERNAL samples the
+// keyboard matrix once per frame from its IRQ handler; a press and release pair
+// pushed back-to-back (e.g. by KeyboardSetCommand) would otherwise be consumed
+// within a single poll and never observed as pressed. Holding each press for
+// several frames guarantees the KERNAL sees it.
+const keyHoldFrames = 6
+
 // CIA1SocketConnection is an interface for handling external interactions like IRQ triggers for CIA-1 components.
 // IRQTrigger simulates an Interrupt Request (IRQ) activation for the given event identifier.
 // IRQClearTrigger simulates clearing an IRQ activation for the provided event identifier.
@@ -48,6 +56,8 @@ type CIA1Socket struct {
 	joy1State                 uint8   // Joystick 1
 	joy2State                 uint8   // Joystick 2
 	hwId                      string
+	typeHoldFrames            uint32 // frames remaining to hold the currently-typed command key (0 = idle)
+	typeHoldValue             uint32 // raw event value of the key currently being held
 	selfReadDDRB              func() uint8
 	selfReadPRB               func() uint8
 	connectionIRQTrigger      func(uint32)
@@ -58,6 +68,7 @@ type CIA1Socket struct {
 	joy1Poll                  func() (uint8, bool)
 	joy2Poll                  func() (uint8, bool)
 	keysPoll                  func() (uint32, bool)
+	keysPollCommand           func() (uint32, bool)
 	vicLightPenTrigger        func()
 }
 
@@ -123,6 +134,7 @@ func (w *CIA1Socket) Wire() error {
 	w.joy1Poll = w.joy1Ref.Poll
 	w.joy2Poll = w.joy2Ref.Poll
 	w.keysPoll = w.keysRef.Poll
+	w.keysPollCommand = w.keysRef.PollCommand
 	w.vicLightPenTrigger = w.vicRef.LightPenTrigger
 	return nil
 }
@@ -142,6 +154,8 @@ func (w *CIA1Socket) Reset() {
 	w.joy1State = defaultJoyState
 	w.joy2State = defaultJoyState
 	w.prevLPState = defaultLPState
+	w.typeHoldFrames = 0
+	w.typeHoldValue = 0
 }
 
 // ReadPortA reads data from port A by combining the given parameters with internal joystick states and matrices.
@@ -233,27 +247,98 @@ func (w *CIA1Socket) pollJoy2() {
 	}
 }
 
-// pollKeyboard updates the keyMatrix and revMatrix based on the state of the keyboard, handling key presses and releases.
+// pollKeyboard drains the physical keyboard FIFO and applies events directly to
+// the key matrices (original behavior: press and release are applied as they
+// arrive, so held keys and typing speed are unaffected). Injected command
+// events (SetCommand) are kept in a separate queue and typed sequentially by
+// VBlank (see typeNextKey), with each press held for keyHoldFrames frames so
+// the C64 KERNAL keyboard scan — which samples the matrix once per frame — can
+// observe it.
 func (w *CIA1Socket) pollKeyboard() {
-	if v, ok := w.keysPoll(); ok {
-		pressed := (v & 0x20000) != 0
-		shifted := (v & 0x10000) != 0
-		keyM := uint8(v & 0xff)
-		revM := uint8((v >> 8) & 0xff)
-		if pressed {
-			if shifted {
-				w.keyMatrix[6] &= 0xef
-				w.revMatrix[4] &= 0xbf
-			}
-			w.keyMatrix[keyM] &= ^(1 << revM)
-			w.revMatrix[revM] &= ^(1 << keyM)
-		} else {
-			if shifted {
-				w.keyMatrix[6] |= 0x10
-				w.revMatrix[4] |= 0x40
-			}
-			w.keyMatrix[keyM] |= 1 << revM
-			w.revMatrix[revM] |= 1 << keyM
+	for {
+		v, ok := w.keysPoll()
+		if !ok {
+			break
 		}
+		w.applyKeyMatrix(v)
+	}
+}
+
+// applyKeyMatrix applies a single key event (press or release) to the key and
+// reverse matrices. shifted indicates whether the shift key modifier is part of
+// the event. keyM and revM are the matrix coordinates (must be < 8).
+func (w *CIA1Socket) applyKeyMatrix(v uint32) {
+	pressed := (v & 0x20000) != 0
+	shifted := (v & 0x10000) != 0
+	keyM := uint8(v & 0xff)
+	revM := uint8((v >> 8) & 0xff)
+	if keyM >= 8 || revM >= 8 {
+		return
+	}
+	if pressed {
+		if shifted {
+			w.keyMatrix[6] &= 0xef
+			w.revMatrix[4] &= 0xbf
+		}
+		w.keyMatrix[keyM] &= ^(1 << revM)
+		w.revMatrix[revM] &= ^(1 << keyM)
+	} else {
+		if shifted {
+			w.keyMatrix[6] |= 0x10
+			w.revMatrix[4] |= 0x40
+		}
+		w.keyMatrix[keyM] |= 1 << revM
+		w.revMatrix[revM] |= 1 << keyM
+	}
+}
+
+// typeNextKey pulls the next command event from the keyboard's command queue
+// and, if it is a press, applies it to the matrix and starts a hold countdown.
+// Release events are consumed without being applied here — the actual release
+// is applied by typeRelease when the hold expires, so the press is visible
+// across multiple frames and multi-character commands are typed sequentially.
+func (w *CIA1Socket) typeNextKey() {
+	for {
+		v, ok := w.keysPollCommand()
+		if !ok {
+			return
+		}
+		pressed := (v & 0x20000) != 0
+		if pressed {
+			// Apply the press and hold it for keyHoldFrames frames.
+			w.applyKeyMatrix(v)
+			w.typeHoldValue = v
+			w.typeHoldFrames = keyHoldFrames
+			return
+		}
+		// A release event with no preceding held press: skip it (shouldn't
+		// normally happen, but avoids applying a stray release).
+	}
+}
+
+// typeRelease applies the deferred release for the currently held key and
+// resumes typing the next queued command event.
+func (w *CIA1Socket) typeRelease() {
+	// Clear the pressed bit to build the release event, then apply it.
+	release := w.typeHoldValue & ^uint32(0x20000)
+	w.applyKeyMatrix(release)
+	w.typeHoldValue = 0
+	w.typeNextKey()
+}
+
+// VBlank is called once per frame by the board's VBlankTrigger. It drives the
+// sequential command key-typing state machine: while an injected key is held it
+// counts down; when the hold expires it releases the key and types the next
+// queued command event. Physical keys are unaffected (applied directly in
+// pollKeyboard).
+func (w *CIA1Socket) VBlank() {
+	if w.typeHoldFrames == 0 {
+		// Idle: if command events are queued, start typing.
+		w.typeNextKey()
+		return
+	}
+	w.typeHoldFrames--
+	if w.typeHoldFrames == 0 {
+		w.typeRelease()
 	}
 }

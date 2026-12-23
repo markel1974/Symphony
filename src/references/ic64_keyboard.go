@@ -28,6 +28,12 @@ type IC64Keyboard interface {
 
 	Poll() (uint32, bool)
 
+	// PollCommand retrieves the next injected command key event (from SetCommand),
+	// distinct from physical key events returned by Poll. It is used by the CIA
+	// socket to type injected commands (e.g. clipboard paste, PRG autostart)
+	// sequentially with per-key holds, without interfering with physical input.
+	PollCommand() (uint32, bool)
+
 	SetCommand(cmd string)
 }
 

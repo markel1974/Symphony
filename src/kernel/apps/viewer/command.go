@@ -14,7 +14,7 @@ func CreateCommand(container IView) interfaces.ICommand {
 		container.KeyboardSetCommand(data)
 		return nil
 	}
-	root := process.NewCommand("print", interfaces.CommandTypeFile, nil, true, run)
+	root := process.NewCommand("command", interfaces.CommandTypeFile, nil, false, run)
 	root.SetHelp("Command", "Command")
 	return root
 }

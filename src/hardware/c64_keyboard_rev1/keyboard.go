@@ -14,11 +14,12 @@ func matrix(a int, b int) int {
 // Keyboard represents an abstraction for handling virtual and ASCII keyboard states and input storage.
 type Keyboard struct {
 	*component.BaseComponent
-	reflect *KeyboardReflect
-	storage *fifo.CircularQueue
-	virtual *Virtual
-	ascii   *Ascii
-	enabled int
+	reflect    *KeyboardReflect
+	storage    *fifo.CircularQueue
+	cmdStorage *fifo.CircularQueue
+	virtual    *Virtual
+	ascii      *Ascii
+	enabled    int
 }
 
 // NewKeyboard initializes and returns a new Keyboard instance with default settings and a reset state.
@@ -26,6 +27,7 @@ func NewKeyboard(parent references.IComponent, factory references.IComponentFact
 	k := &Keyboard{
 		BaseComponent: component.NewBaseComponent(),
 		storage:       nil,
+		cmdStorage:    nil,
 		virtual:       NewVirtual(),
 		ascii:         NewAscii(),
 	}
@@ -53,6 +55,7 @@ func (k *Keyboard) Internal() bool {
 // Reset reinitializes the Keyboard by resetting its storage, virtual key states, and ASCII translations.
 func (k *Keyboard) Reset() {
 	k.storage = fifo.NewCircularQueue(16384)
+	k.cmdStorage = fifo.NewCircularQueue(16384)
 	k.virtual.Reset()
 	k.ascii.Reset()
 }
@@ -106,16 +109,31 @@ func (k *Keyboard) Poll() (uint32, bool) {
 	return uint32(key), true
 }
 
-// SetCommand processes a given string command, converting each character to corresponding key codes and storing them.
+// PollCommand retrieves the next injected command key event from the command
+// storage as a uint32 and indicates if an event was available. Command events
+// (pushed by SetCommand) are kept separate from physical key events (pushed by
+// SetKey and returned by Poll) so the CIA socket can type injected commands
+// sequentially with per-key holds without interfering with physical input.
+func (k *Keyboard) PollCommand() (uint32, bool) {
+	if k.cmdStorage.IsEmpty() {
+		return 0, false
+	}
+	key, ok := k.cmdStorage.Pop()
+	if !ok {
+		return 0, false
+	}
+	return uint32(key), true
+}
+
+// SetCommand processes a given string command, converting each character to
+// corresponding key codes and storing them in the command queue (separate from
+// the physical key queue polled by Poll).
 func (k *Keyboard) SetCommand(cmd string) {
 	for _, c := range cmd {
 		v := k.ascii.FromAscii(uint8(c))
-		p1 := keyCodeToC64(uint8(v.r1), v.shifted, true)
-		if !k.storage.Push(int(p1)) {
-			return
-		}
-		p2 := keyCodeToC64(uint8(v.r1), v.shifted, false)
-		if !k.storage.Push(int(p2)) {
+		pressed := keyCodeToC64(uint8(v.r1), v.shifted, true)
+		released := keyCodeToC64(uint8(v.r1), v.shifted, false)
+		if !k.cmdStorage.Push(int(pressed)) || !k.cmdStorage.Push(int(released)) {
 			return
 		}
 	}
