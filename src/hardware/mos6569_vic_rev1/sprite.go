@@ -262,6 +262,35 @@ func (sp *Sprite) drawRange(latchIndex int, x0, x1, xPos int, multiColor, expand
 		}
 	}
 
+	// X comparator.
+	if !sp.started {
+		reloadedNow := sp.reloadedInCycle
+		sp.reloadedInCycle = false
+		if sp.exhausted && !sp.reloaded {
+			return false
+		}
+
+		minX := x0
+		if sp.exhausted && reloadedNow {
+			// When DMA finishes fetching byte 2 in Phi2 of this cycle, the
+			// refilled shift register becomes eligible on the last pixel (x0+7)
+			// of this cycle (e.g. Sprite 0 at X=367 / beam x=375 in cycle 59).
+			minX = x0 + 7
+		}
+
+		if xPos < minX || xPos >= x1 {
+			return false
+		}
+
+		sp.started = true
+		sp.start = xPos
+
+		if sp.exhausted {
+			sp.fromFetch = true
+			sp.reloaded = false
+		}
+	}
+
 	// Select the DMA data currently driving the shift register.
 	if sp.fromFetch {
 		latchIndex = sp.latchIndex
