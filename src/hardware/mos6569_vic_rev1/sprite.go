@@ -112,6 +112,20 @@ func (sp *Sprite) Internal() bool {
 
 // Reset reinitializes the sprite's internal state, counters, and data to their default configuration.
 func (sp *Sprite) Reset() {
+	sp.started = false
+	sp.exhausted = false
+	sp.reloaded = false
+	sp.reloadedInCycle = false
+	sp.fromFetch = false
+	sp.start = 0
+	sp.counter = dataCounterLastByte
+	sp.ptr = 0
+	sp.counterBase = 0
+	sp.counterIncrement = 0
+	sp.latchIndex = LatchIndex0
+	for i := range sp.latch {
+		sp.latch[i] = 0
+	}
 }
 
 func (sp *Sprite) SetLatchIndex(index int) {
