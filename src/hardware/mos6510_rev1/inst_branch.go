@@ -41,10 +41,10 @@ func (er *OpBranch) microOpJMP1(cpu *CPU) {
 
 // JMP indirect ($6C), 5 cycles: InstApABS (T2-T3) fetches the pointer into ar, then:
 
-// InstOiJMP is JMP (ind) T4: reads the target low byte at the pointer address ar into PC.
+// OiJMP is JMP (ind) T4: reads the target low byte at the pointer address ar into PC.
 //
 //go:nosplit
-func (er *OpBranch) InstOiJMP(cpu *CPU) {
+func (er *OpBranch) OiJMP(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return

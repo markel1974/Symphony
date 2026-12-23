@@ -136,38 +136,38 @@ func (er *ControlUnit) CreateModeTable() []func(*CPU) {
 	tra := er.transfer
 	und := er.undocumented
 	modeTable := []func(*CPU){
-		bra.OpBRK, loa.InstApINDx, und.OpJAM, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // 00
-		sta.OpPHP, ari.InstOiOPA, ari.InstOaASL, und.InstOiANC, loa.InstApABS, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
-		bra.OpBPL, loa.InstAeINDy, und.OpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // 10
-		fla.OpCLC, loa.InstAeABSy, fla.OpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
-		bra.OpJSR, loa.InstApINDx, und.OpJAM, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // 20
-		sta.OpPLP, ari.InstOiAND, ari.InstOaROL, und.InstOiANC, loa.InstApABS, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
-		bra.OpBMI, loa.InstAeINDy, und.OpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // 30
-		fla.OpSEC, loa.InstAeABSy, fla.OpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
-		bra.OpRTI, loa.InstApINDx, und.OpJAM, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // 40
-		sta.OpPHA, ari.InstOiEOR, ari.InstOaLSR, und.InstOiASR, bra.OpJMP, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
-		bra.OpBVC, loa.InstAeINDy, und.OpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // 50
-		fla.OpCLI, loa.InstAeABSy, fla.OpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
-		bra.OpRTS, loa.InstApINDx, und.OpJAM, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // 60
-		sta.OpPLA, ari.InstOiADC, ari.InstOaROR, und.InstOiARR, loa.InstApABS, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
-		bra.OpBVS, loa.InstAeINDy, und.OpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // 70
-		fla.OpSEI, loa.InstAeABSy, fla.OpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
-		und.InstOiNOP, loa.InstApINDx, und.InstOiNOP, loa.InstApINDx, loa.InstApZER, loa.InstApZER, loa.InstApZER, loa.InstApZER, // 80
-		ari.OpDEY, und.InstOiNOP, tra.OpTXA, und.InstOiANE, loa.InstApABS, loa.InstApABS, loa.InstApABS, loa.InstApABS,
-		bra.OpBCC, loa.InstApINDy, und.OpJAM, loa.InstApINDy, loa.InstApZERx, loa.InstApZERx, loa.InstApZERy, loa.InstApZERy, // 90
-		tra.OpTYA, loa.InstApABSy, tra.OpTXS, loa.InstApABSy, loa.InstApABSx, loa.InstApABSx, loa.InstApABSy, loa.InstApABSy,
-		loa.InstOiLDY, loa.InstApINDx, loa.InstOiLDX, loa.InstApINDx, loa.InstApZER, loa.InstApZER, loa.InstApZER, loa.InstApZER, // a0
-		tra.OpTAY, loa.InstOiLDA, tra.OpTAX, und.InstOiLXA, loa.InstApABS, loa.InstApABS, loa.InstApABS, loa.InstApABS,
-		bra.OpBCS, loa.InstAeINDy, und.OpJAM, loa.InstAeINDy, loa.InstApZERx, loa.InstApZERx, loa.InstApZERy, loa.InstApZERy, // b0
-		fla.OpCLV, loa.InstAeABSy, tra.OpTSX, loa.InstAeABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstAeABSy, loa.InstAeABSy,
-		ari.InstOiCPY, loa.InstApINDx, und.InstOiNOP, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // c0
-		ari.OpINY, ari.InstOiCMP, ari.OpDEX, und.InstOiSBX, loa.InstApABS, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
-		bra.OpBNE, loa.InstAeINDy, und.OpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // d0
-		fla.OpCLD, loa.InstAeABSy, fla.OpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
-		ari.InstOiCPX, loa.InstApINDx, und.InstOiNOP, loa.InstMpINDx, loa.InstApZER, loa.InstApZER, loa.InstMpZER, loa.InstMpZER, // e0
-		ari.OpINX, ari.InstOiSBC, fla.OpNOP, ari.InstOiSBC, loa.InstApABS, loa.InstApABS, loa.InstMpABS, loa.InstMpABS,
-		bra.OpBEQ, loa.InstAeINDy, und.OpJAM, loa.InstMpINDy, loa.InstApZERx, loa.InstApZERx, loa.InstMpZERx, loa.InstMpZERx, // f0
-		fla.OpSED, loa.InstAeABSy, fla.OpNOP, loa.InstMpABSy, loa.InstAeABSx, loa.InstAeABSx, loa.InstMpABSx, loa.InstMpABSx,
+		bra.OpBRK, loa.ApINDx, und.OpJAM, loa.MpINDx, loa.ApZER, loa.ApZER, loa.MpZER, loa.MpZER, // 00
+		sta.OpPHP, ari.OiOPA, ari.OaASL, und.OiANC, loa.ApABS, loa.ApABS, loa.MpABS, loa.MpABS,
+		bra.OpBPL, loa.AeINDy, und.OpJAM, loa.MpINDy, loa.ApZERx, loa.ApZERx, loa.MpZERx, loa.MpZERx, // 10
+		fla.OpCLC, loa.AeABSy, fla.OpNOP, loa.MpABSy, loa.AeABSx, loa.AeABSx, loa.MpABSx, loa.MpABSx,
+		bra.OpJSR, loa.ApINDx, und.OpJAM, loa.MpINDx, loa.ApZER, loa.ApZER, loa.MpZER, loa.MpZER, // 20
+		sta.OpPLP, ari.OiAND, ari.OaROL, und.OiANC, loa.ApABS, loa.ApABS, loa.MpABS, loa.MpABS,
+		bra.OpBMI, loa.AeINDy, und.OpJAM, loa.MpINDy, loa.ApZERx, loa.ApZERx, loa.MpZERx, loa.MpZERx, // 30
+		fla.OpSEC, loa.AeABSy, fla.OpNOP, loa.MpABSy, loa.AeABSx, loa.AeABSx, loa.MpABSx, loa.MpABSx,
+		bra.OpRTI, loa.ApINDx, und.OpJAM, loa.MpINDx, loa.ApZER, loa.ApZER, loa.MpZER, loa.MpZER, // 40
+		sta.OpPHA, ari.OiEOR, ari.OaLSR, und.OiASR, bra.OpJMP, loa.ApABS, loa.MpABS, loa.MpABS,
+		bra.OpBVC, loa.AeINDy, und.OpJAM, loa.MpINDy, loa.ApZERx, loa.ApZERx, loa.MpZERx, loa.MpZERx, // 50
+		fla.OpCLI, loa.AeABSy, fla.OpNOP, loa.MpABSy, loa.AeABSx, loa.AeABSx, loa.MpABSx, loa.MpABSx,
+		bra.OpRTS, loa.ApINDx, und.OpJAM, loa.MpINDx, loa.ApZER, loa.ApZER, loa.MpZER, loa.MpZER, // 60
+		sta.OpPLA, ari.OiADC, ari.OaROR, und.OiARR, loa.ApABS, loa.ApABS, loa.MpABS, loa.MpABS,
+		bra.OpBVS, loa.AeINDy, und.OpJAM, loa.MpINDy, loa.ApZERx, loa.ApZERx, loa.MpZERx, loa.MpZERx, // 70
+		fla.OpSEI, loa.AeABSy, fla.OpNOP, loa.MpABSy, loa.AeABSx, loa.AeABSx, loa.MpABSx, loa.MpABSx,
+		und.OiNOP, loa.ApINDx, und.OiNOP, loa.ApINDx, loa.ApZER, loa.ApZER, loa.ApZER, loa.ApZER, // 80
+		ari.OpDEY, und.OiNOP, tra.OpTXA, und.OiANE, loa.ApABS, loa.ApABS, loa.ApABS, loa.ApABS,
+		bra.OpBCC, loa.ApINDy, und.OpJAM, loa.ApINDy, loa.ApZERx, loa.ApZERx, loa.ApZERy, loa.ApZERy, // 90
+		tra.OpTYA, loa.ApABSy, tra.OpTXS, loa.ApABSy, loa.ApABSx, loa.ApABSx, loa.ApABSy, loa.ApABSy,
+		loa.OiLDY, loa.ApINDx, loa.OiLDX, loa.ApINDx, loa.ApZER, loa.ApZER, loa.ApZER, loa.ApZER, // a0
+		tra.OpTAY, loa.OiLDA, tra.OpTAX, und.OiLXA, loa.ApABS, loa.ApABS, loa.ApABS, loa.ApABS,
+		bra.OpBCS, loa.AeINDy, und.OpJAM, loa.AeINDy, loa.ApZERx, loa.ApZERx, loa.ApZERy, loa.ApZERy, // b0
+		fla.OpCLV, loa.AeABSy, tra.OpTSX, loa.AeABSy, loa.AeABSx, loa.AeABSx, loa.AeABSy, loa.AeABSy,
+		ari.OiCPY, loa.ApINDx, und.OiNOP, loa.MpINDx, loa.ApZER, loa.ApZER, loa.MpZER, loa.MpZER, // c0
+		ari.OpINY, ari.OiCMP, ari.OpDEX, und.OiSBX, loa.ApABS, loa.ApABS, loa.MpABS, loa.MpABS,
+		bra.OpBNE, loa.AeINDy, und.OpJAM, loa.MpINDy, loa.ApZERx, loa.ApZERx, loa.MpZERx, loa.MpZERx, // d0
+		fla.OpCLD, loa.AeABSy, fla.OpNOP, loa.MpABSy, loa.AeABSx, loa.AeABSx, loa.MpABSx, loa.MpABSx,
+		ari.OiCPX, loa.ApINDx, und.OiNOP, loa.MpINDx, loa.ApZER, loa.ApZER, loa.MpZER, loa.MpZER, // e0
+		ari.OpINX, ari.OiSBC, fla.OpNOP, ari.OiSBC, loa.ApABS, loa.ApABS, loa.MpABS, loa.MpABS,
+		bra.OpBEQ, loa.AeINDy, und.OpJAM, loa.MpINDy, loa.ApZERx, loa.ApZERx, loa.MpZERx, loa.MpZERx, // f0
+		fla.OpSED, loa.AeABSy, fla.OpNOP, loa.MpABSy, loa.AeABSx, loa.AeABSx, loa.MpABSx, loa.MpABSx,
 	}
 	return modeTable
 }
@@ -181,22 +181,22 @@ func (er *ControlUnit) CreateOpTable() []func(cpu *CPU) {
 	ari := er.arithmetic
 	und := er.undocumented
 	opTable := []func(*CPU){
-		und.OpJAM, ari.OpORA, und.OpJAM, und.OpSLO, und.InstOaNOP, ari.OpORA, ari.OpASL, und.OpSLO, // 00
-		und.OpJAM, und.OpJAM, und.OpJAM, und.OpJAM, und.InstOaNOP, ari.OpORA, ari.OpASL, und.OpSLO,
-		und.OpJAM, ari.OpORA, und.OpJAM, und.OpSLO, und.InstOaNOP, ari.OpORA, ari.OpASL, und.OpSLO, // 10
-		und.OpJAM, ari.OpORA, und.OpJAM, und.OpSLO, und.InstOaNOP, ari.OpORA, ari.OpASL, und.OpSLO,
+		und.OpJAM, ari.OpORA, und.OpJAM, und.OpSLO, und.OaNOP, ari.OpORA, ari.OpASL, und.OpSLO, // 00
+		und.OpJAM, und.OpJAM, und.OpJAM, und.OpJAM, und.OaNOP, ari.OpORA, ari.OpASL, und.OpSLO,
+		und.OpJAM, ari.OpORA, und.OpJAM, und.OpSLO, und.OaNOP, ari.OpORA, ari.OpASL, und.OpSLO, // 10
+		und.OpJAM, ari.OpORA, und.OpJAM, und.OpSLO, und.OaNOP, ari.OpORA, ari.OpASL, und.OpSLO,
 		und.OpJAM, ari.OpAND, und.OpJAM, und.OpRLA, ari.OpBIT, ari.OpAND, ari.OpROL, und.OpRLA, // 20
 		und.OpJAM, und.OpJAM, und.OpJAM, und.OpJAM, ari.OpBIT, ari.OpAND, ari.OpROL, und.OpRLA,
-		und.OpJAM, ari.OpAND, und.OpJAM, und.OpRLA, und.InstOaNOP, ari.OpAND, ari.OpROL, und.OpRLA, // 30
-		und.OpJAM, ari.OpAND, und.OpJAM, und.OpRLA, und.InstOaNOP, ari.OpAND, ari.OpROL, und.OpRLA,
-		und.OpJAM, ari.OpEOR, und.OpJAM, und.OpSRE, und.InstOaNOP, ari.OpEOR, ari.OpLSR, und.OpSRE, // 40
+		und.OpJAM, ari.OpAND, und.OpJAM, und.OpRLA, und.OaNOP, ari.OpAND, ari.OpROL, und.OpRLA, // 30
+		und.OpJAM, ari.OpAND, und.OpJAM, und.OpRLA, und.OaNOP, ari.OpAND, ari.OpROL, und.OpRLA,
+		und.OpJAM, ari.OpEOR, und.OpJAM, und.OpSRE, und.OaNOP, ari.OpEOR, ari.OpLSR, und.OpSRE, // 40
 		und.OpJAM, und.OpJAM, und.OpJAM, und.OpJAM, und.OpJAM, ari.OpEOR, ari.OpLSR, und.OpSRE,
-		und.OpJAM, ari.OpEOR, und.OpJAM, und.OpSRE, und.InstOaNOP, ari.OpEOR, ari.OpLSR, und.OpSRE, // 50
-		und.OpJAM, ari.OpEOR, und.OpJAM, und.OpSRE, und.InstOaNOP, ari.OpEOR, ari.OpLSR, und.OpSRE,
-		und.OpJAM, ari.OpADC, und.OpJAM, und.OpRRA, und.InstOaNOP, ari.OpADC, ari.OpROR, und.OpRRA, // 60
-		und.OpJAM, und.OpJAM, und.OpJAM, und.OpJAM, bra.InstOiJMP, ari.OpADC, ari.OpROR, und.OpRRA,
-		und.OpJAM, ari.OpADC, und.OpJAM, und.OpRRA, und.InstOaNOP, ari.OpADC, ari.OpROR, und.OpRRA, // 70
-		und.OpJAM, ari.OpADC, und.OpJAM, und.OpRRA, und.InstOaNOP, ari.OpADC, ari.OpROR, und.OpRRA,
+		und.OpJAM, ari.OpEOR, und.OpJAM, und.OpSRE, und.OaNOP, ari.OpEOR, ari.OpLSR, und.OpSRE, // 50
+		und.OpJAM, ari.OpEOR, und.OpJAM, und.OpSRE, und.OaNOP, ari.OpEOR, ari.OpLSR, und.OpSRE,
+		und.OpJAM, ari.OpADC, und.OpJAM, und.OpRRA, und.OaNOP, ari.OpADC, ari.OpROR, und.OpRRA, // 60
+		und.OpJAM, und.OpJAM, und.OpJAM, und.OpJAM, bra.OiJMP, ari.OpADC, ari.OpROR, und.OpRRA,
+		und.OpJAM, ari.OpADC, und.OpJAM, und.OpRRA, und.OaNOP, ari.OpADC, ari.OpROR, und.OpRRA, // 70
+		und.OpJAM, ari.OpADC, und.OpJAM, und.OpRRA, und.OaNOP, ari.OpADC, ari.OpROR, und.OpRRA,
 		und.OpJAM, loa.OpSTA, und.OpJAM, und.OpSAX, loa.OpSTY, loa.OpSTA, loa.OpSTX, und.OpSAX, // 80
 		und.OpJAM, und.OpJAM, und.OpJAM, und.OpJAM, loa.OpSTY, loa.OpSTA, loa.OpSTX, und.OpSAX,
 		und.OpJAM, loa.OpSTA, und.OpJAM, und.OpSHA, loa.OpSTY, loa.OpSTA, loa.OpSTX, und.OpSAX, // 90
@@ -207,12 +207,12 @@ func (er *ControlUnit) CreateOpTable() []func(cpu *CPU) {
 		und.OpJAM, loa.OpLDA, und.OpJAM, und.OpLAS, loa.OpLDY, loa.OpLDA, loa.OpLDX, und.OpLAX,
 		und.OpJAM, ari.OpCMP, und.OpJAM, und.OpDCP, ari.OpCPY, ari.OpCMP, ari.OpDEC, und.OpDCP, // c0
 		und.OpJAM, und.OpJAM, und.OpJAM, und.OpJAM, ari.OpCPY, ari.OpCMP, ari.OpDEC, und.OpDCP,
-		und.OpJAM, ari.OpCMP, und.OpJAM, und.OpDCP, und.InstOaNOP, ari.OpCMP, ari.OpDEC, und.OpDCP, // d0
-		und.OpJAM, ari.OpCMP, und.OpJAM, und.OpDCP, und.InstOaNOP, ari.OpCMP, ari.OpDEC, und.OpDCP,
+		und.OpJAM, ari.OpCMP, und.OpJAM, und.OpDCP, und.OaNOP, ari.OpCMP, ari.OpDEC, und.OpDCP, // d0
+		und.OpJAM, ari.OpCMP, und.OpJAM, und.OpDCP, und.OaNOP, ari.OpCMP, ari.OpDEC, und.OpDCP,
 		und.OpJAM, ari.OpSBC, und.OpJAM, und.OpISB, ari.OpCPX, ari.OpSBC, ari.OpINC, und.OpISB, // e0
 		und.OpJAM, und.OpJAM, und.OpJAM, und.OpJAM, ari.OpCPX, ari.OpSBC, ari.OpINC, und.OpISB,
-		und.OpJAM, ari.OpSBC, und.OpJAM, und.OpISB, und.InstOaNOP, ari.OpSBC, ari.OpINC, und.OpISB, // f0
-		und.OpJAM, ari.OpSBC, und.OpJAM, und.OpISB, und.InstOaNOP, ari.OpSBC, ari.OpINC, und.OpISB,
+		und.OpJAM, ari.OpSBC, und.OpJAM, und.OpISB, und.OaNOP, ari.OpSBC, ari.OpINC, und.OpISB, // f0
+		und.OpJAM, ari.OpSBC, und.OpJAM, und.OpISB, und.OaNOP, ari.OpSBC, ari.OpINC, und.OpISB,
 	}
 	return opTable
 }

@@ -16,11 +16,11 @@ func NewOpUndocumented(cu *ControlUnit) *OpUndocumented {
 	return &OpUndocumented{cu: cu}
 }
 
-// InstOiNOP is NOP #imm (SKB): $80 $82 $89 $C2 $E2. T2: reads the immediate
+// OiNOP is NOP #imm (SKB): $80 $82 $89 $C2 $E2. T2: reads the immediate
 // operand at PC (discarded), PC++; no register or flag changes.
 //
 //go:nosplit
-func (er *OpUndocumented) InstOiNOP(cpu *CPU) {
+func (er *OpUndocumented) OiNOP(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -28,12 +28,12 @@ func (er *OpUndocumented) InstOiNOP(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOaNOP is the last cycle of the NOPs with a memory operand (zp $04 $44 $64,
+// OaNOP is the last cycle of the NOPs with a memory operand (zp $04 $44 $64,
 // zp,X $14 $34 $54 $74 $D4 $F4, abs $0C, abs,X $1C $3C $5C $7C $DC $FC): reads
 // the effective address ar and discards the value; no register or flag changes.
 //
 //go:nosplit
-func (er *OpUndocumented) InstOaNOP(cpu *CPU) {
+func (er *OpUndocumented) OaNOP(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
 	}
@@ -124,7 +124,7 @@ func (er *OpUndocumented) OpSRE(cpu *CPU) {
 // ROR/ADC
 
 // OpRRA is the final write of RRA: $63 $67 $6F $73 $77 $7B $7F. Rotates rmw
-// right through C (C = old bit 0), writes rmw to ar, then ADC rmw (doADC, honours D).
+// right through C (C = old bit 0), writes rmw to ar, then ADC rmw (doADC, honors D).
 //
 //go:nosplit
 func (er *OpUndocumented) OpRRA(cpu *CPU) {
@@ -163,7 +163,7 @@ func (er *OpUndocumented) OpDCP(cpu *CPU) {
 }
 
 // OpISB is the final write of ISC (ISB/INS): $E3 $E7 $EF $F3 $F7 $FB $FF.
-// rmw++, writes rmw to ar, then SBC rmw (doSBC, honours D).
+// rmw++, writes rmw to ar, then SBC rmw (doSBC, honors D).
 //
 //go:nosplit
 func (er *OpUndocumented) OpISB(cpu *CPU) {
@@ -173,11 +173,11 @@ func (er *OpUndocumented) OpISB(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiANC is ANC (AAC) #imm: $0B $2B. T2: reads the operand at PC, PC++;
+// OiANC is ANC (AAC) #imm: $0B $2B. T2: reads the operand at PC, PC++;
 // A &= imm, sets N and Z, and C = bit 7 of the result.
 //
 //go:nosplit
-func (er *OpUndocumented) InstOiANC(cpu *CPU) {
+func (er *OpUndocumented) OiANC(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -190,11 +190,11 @@ func (er *OpUndocumented) InstOiANC(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiASR is ALR (ASR) #imm: $4B. T2: reads the operand at PC, PC++;
+// OiASR is ALR (ASR) #imm: $4B. T2: reads the operand at PC, PC++;
 // A &= imm, then LSR A (C = bit 0 of the AND result); sets N and Z.
 //
 //go:nosplit
-func (er *OpUndocumented) InstOiASR(cpu *CPU) {
+func (er *OpUndocumented) OiASR(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -208,12 +208,12 @@ func (er *OpUndocumented) InstOiASR(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiARR is ARR #imm: $6B. T2: reads the operand at PC, PC++; A = (A & imm)
+// OiARR is ARR #imm: $6B. T2: reads the operand at PC, PC++; A = (A & imm)
 // rotated right through C. Binary: N,Z from A, C = bit 6, V = bit 6 ^ bit 5.
 // Decimal (D=1): N = old C, Z from the rotated value, V = bit 6 changed, then BCD fixups.
 //
 //go:nosplit
-func (er *OpUndocumented) InstOiARR(cpu *CPU) {
+func (er *OpUndocumented) OiARR(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -253,11 +253,11 @@ func (er *OpUndocumented) InstOiARR(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiANE is ANE (XAA) #imm: $8B. T2: reads the operand at PC, PC++;
+// OiANE is ANE (XAA) #imm: $8B. T2: reads the operand at PC, PC++;
 // A = (A | $EE) & X & imm (magic constant $EE); sets N and Z.
 //
 //go:nosplit
-func (er *OpUndocumented) InstOiANE(cpu *CPU) {
+func (er *OpUndocumented) OiANE(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -269,11 +269,11 @@ func (er *OpUndocumented) InstOiANE(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiLXA is LXA (OAL/ATX) #imm: $AB. T2: reads the operand at PC, PC++;
+// OiLXA is LXA (OAL/ATX) #imm: $AB. T2: reads the operand at PC, PC++;
 // A = X = (A | $EE) & imm (magic constant $EE); sets N and Z.
 //
 //go:nosplit
-func (er *OpUndocumented) InstOiLXA(cpu *CPU) {
+func (er *OpUndocumented) OiLXA(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -286,11 +286,11 @@ func (er *OpUndocumented) InstOiLXA(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiSBX is SBX (AXS) #imm: $CB. T2: reads the operand at PC, PC++;
+// OiSBX is SBX (AXS) #imm: $CB. T2: reads the operand at PC, PC++;
 // X = (A & X) - imm (no borrow-in, D ignored); N,Z from X, C = (A & X >= imm).
 //
 //go:nosplit
-func (er *OpUndocumented) InstOiSBX(cpu *CPU) {
+func (er *OpUndocumented) OiSBX(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return

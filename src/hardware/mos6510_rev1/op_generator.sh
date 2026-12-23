@@ -7,17 +7,18 @@
 # del 6510.
 #
 # Convenzione dei nomi (vedi inst_*.go):
-#   - Op*    : punto d'ingresso (entry point) di una micro-sezione, referenziato
-#              dalla modeTable / GetOp*. Vengono REGISTRATI da BuildOp.
-#   - micro* : continuazione interna, raggiunta via cpu.next. NON viene registrata.
+#   - I receiver sono struct con prefisso "Op" (OpBase, OpLoad, OpArithmetic, ...).
+#   - I loro metodi esportati possono avere prefissi vari (Op*, Oi*, Oa*, Ap*,
+#     Ae*, Mp*, ...): non si dipende dal prefisso.
 #
-# Lo script scannea tutti i file inst_*.go nella directory corrente, deduce per ogni
-# metodo il campo della ControlUnit dal receiver togliendo il prefisso "Op" e
+# Il generatore raccoglie TUTTI i metodi ESPORTATI (inizianti con lettera maiuscola)
+# dei receiver Op*, indipendentemente dal prefisso del metodo. Per ogni metodo
+# deduce il campo della ControlUnit dal receiver togliendo il prefisso "Op" e
 # convertendo la prima lettera in minuscolo (OpBase->base, OpLoad->load, ecc.) e
 # produce una riga dentro BuildOp:
-#       er.addOpId(er.<campo>.<Metodo>, "op<metodo>")
-# per ogni entry point Op*. L'alias id è il nome del metodo con la prima lettera
-# in minuscolo (OpADC -> "opADC"). I continui micro* sono esclusi.
+#       er.addOpId(er.<campo>.<Metodo>, "<metodo>")
+# L'alias id è il nome del metodo con la prima lettera in minuscolo
+# (OpADC -> "opADC", MpZER -> "mpZER", OiJMP -> "oiJMP").
 #
 # Il tipo ControlUnit è già definito in control_unit.go: qui viene solo esteso con
 # il metodo BuildOp, nessuna collisione.
@@ -47,22 +48,52 @@ opField() {
   esac
 }
 
-# emit: per ogni file inst_*.go, per ogni metodo Op* (entry point), stampa la riga
-# di registrazione dentro BuildOp. I continui micro* sono ignorati.
+# emit: per ogni file inst_*.go, per ogni metodo dei receiver Op* che rispetta la
+# regola, stampa la riga di registrazione dentro BuildOp.
+#
+# REGOLA di registrazione (un metodo viene registrato se):
+#   - il nome inizia con lettera MAIUSCOLA (esportato);
+#   - l'unico argomento e' `cpu *CPU`;
+#   - il metodo NON ha valore di ritorno (firma void).
+#
+# Sono quindi esclusi: i metodi non esportati (micro*), quelli con firma diversa
+# (altri argomenti, valore di ritorno, ecc.).
 emit() {
   find "$SRC_DIR" -maxdepth 1 -name "inst_*.go" | sort | while read -r file; do
-    # Estrae receiver e nome metodo dalle definizioni:
-    #   func (er *OpLoad) OpApZER(cpu *CPU) {
-    grep -oE '^func[[:space:]]*\(er[[:space:]]+\*Op[A-Za-z]+\)[[:space:]]+[A-Za-z0-9_]+' "$file" |
+    # Cattura la firma completa del metodo:
+    #   func (er *OpLoad) MpZER(cpu *CPU) {
+    grep -E '^func[[:space:]]*\(er[[:space:]]+\*Op[A-Za-z]+\)[[:space:]]+[A-Za-z0-9_]+[[:space:]]*\(' "$file" |
     while read -r def; do
       receiver=$(echo "$def" | sed -E 's/^func[[:space:]]*\(er[[:space:]]+\*([A-Za-z]+)\).*/\1/')
-      method=$(echo "$def"   | sed -E 's/.*[[:space:]]+([A-Za-z0-9_]+)$/\1/')
+      method=$(echo "$def"   | sed -E 's/^func[[:space:]]*\(er[[:space:]]+\*Op[A-Za-z]+\)[[:space:]]+([A-Za-z0-9_]+)[[:space:]]*\(.*/\1/')
 
-      # Solo gli entry point Op*: i continui micro* non si registrano.
+      # Nome deve iniziare con lettera maiuscola (esportato).
       case "$method" in
-        Op*) : ;;
-        *)   continue ;;
+        [A-Z]*) : ;;
+        *)      continue ;;
       esac
+
+      # Lista argomenti: deve essere esattamente `(cpu *CPU)` e nessun ritorno.
+      # Estrae quanto c'e' tra la `)` del receiver e la `)` degli argomenti.
+      args=$(echo "$def" | sed -E 's/^func[[:space:]]*\(er[[:space:]]+\*Op[A-Za-z]+\)[[:space:]]+[A-Za-z0-9_]+[[:space:]]*\(([^)]*)\).*/\1/')
+      # Ritorno: tutto cio' che segue la chiusura degli argomenti (prima di `{`).
+      # Se non vuoto il metodo ha un valore di ritorno (firma non void): lo salta.
+      ret=$(echo "$def" | sed -E 's/^func[[:space:]]*\(er[[:space:]]+\*Op[A-Za-z]+\)[[:space:]]+[A-Za-z0-9_]+[[:space:]]*\([^)]*\)[[:space:]]*([^{]*)[[:space:]]*\{.*/\1/')
+
+      # Verifica segatura: UN SOLO argomento di tipo `*CPU` (il nome del parametro
+      # puo' essere `cpu`, `_`, o altro: conta solo il tipo). Nessun ritorno.
+      # Rimuoviamo il nome del parametro e teniamo solo il tipo, normalizzando gli spazi.
+      # `cpu *CPU` -> `*CPU`, `_ *CPU` -> `*CPU`.
+      arg_type=$(echo "$args" | sed -E 's/[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\*CPU[[:space:]]*$/\*CPU/')
+      norm_arg=$(echo "$arg_type" | tr -d '[:space:]')
+      if [ "$norm_arg" != "*CPU" ]; then
+        continue
+      fi
+      norm_ret=$(echo "$ret" | tr -d '[:space:]')
+      if [ -n "$norm_ret" ]; then
+        # C'e' un valore di ritorno (o firma non void): salta.
+        continue
+      fi
 
       field=$(opField "$receiver")
       if [ -z "$field" ]; then
@@ -84,9 +115,10 @@ emit() {
   echo
   echo "package ${PKG}"
   echo
-  echo "// BuildOp registra nella ControlUnit tutti i micro-op entry point (Op*)."
-  echo "// I continui interni (micro*) non sono registrati: sono raggiunti via cpu.next"
-  echo "// e non servono all'introspezione (trace/disassembly)."
+  echo "// BuildOp registra nella ControlUnit tutti i metodi ESPORTATI (inizianti"
+  echo "// con lettera maiuscola) dei receiver Op* (OpBase, OpLoad, OpArithmetic, ..."
+  echo "// con prefissi Op*, Oi*, Oa*, Ap*, Ae*, Mp*, ecc.). I metodi non esportati"
+  echo "// (micro*, ecc.) non sono registrati: sono interni all'emulazione."
   echo "func (er *ControlUnit) BuildOp() {"
   emit
   echo "}"

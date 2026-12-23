@@ -10,11 +10,11 @@ func NewOpLoad(cu *ControlUnit) *OpLoad {
 	return &OpLoad{cu: cu}
 }
 
-// InstApZER implements T2 of zero-page instructions (loads, stores, ALU ops, NOP zp): reads the zero-page
+// ApZER implements T2 of zero-page instructions (loads, stores, ALU ops, NOP zp): reads the zero-page
 // address at PC, PC++, ar = $00xx; the operation runs at T3.
 //
 //go:nosplit
-func (er *OpLoad) InstApZER(cpu *CPU) {
+func (er *OpLoad) ApZER(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -24,10 +24,10 @@ func (er *OpLoad) InstApZER(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApZERx implements T2 of zp,X (non-RMW): reads the zero-page base address at PC, PC++, ar = base.
+// ApZERx implements T2 of zp,X (non-RMW): reads the zero-page base address at PC, PC++, ar = base.
 //
 //go:nosplit
-func (er *OpLoad) InstApZERx(cpu *CPU) {
+func (er *OpLoad) ApZERx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -49,10 +49,10 @@ func (er *OpLoad) microApZERx1(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApZERy implements T2 of zp,Y (LDX/LAX/STX/SAX zp,Y): reads the zero-page base address at PC, PC++, ar = base.
+// ApZERy implements T2 of zp,Y (LDX/LAX/STX/SAX zp,Y): reads the zero-page base address at PC, PC++, ar = base.
 //
 //go:nosplit
-func (er *OpLoad) InstApZERy(cpu *CPU) {
+func (er *OpLoad) ApZERy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -74,10 +74,10 @@ func (er *OpLoad) microApZERy1(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApABS implements T2 of absolute (non-RMW) instructions: reads the address low byte at PC, PC++, ar = low.
+// ApABS implements T2 of absolute (non-RMW) ructions: reads the address low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *OpLoad) InstApABS(cpu *CPU) {
+func (er *OpLoad) ApABS(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -101,11 +101,11 @@ func (er *OpLoad) microApABS1(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApABSx implements T2 of abs,X with a fixed 5-cycle timing (STA abs,X and SHY): reads the base low byte
+// ApABSx implements T2 of abs,X with a fixed 5-cycle timing (STA abs,X and SHY): reads the base low byte
 // at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *OpLoad) InstApABSx(cpu *CPU) {
+func (er *OpLoad) ApABSx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -160,11 +160,11 @@ func (er *OpLoad) microApABSx3(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApABSy implements T2 of abs,Y with a fixed 5-cycle timing (STA abs,Y, SHS, SHX, SHA abs,Y): reads the
+// ApABSy implements T2 of abs,Y with a fixed 5-cycle timing (STA abs,Y, SHS, SHX, SHA abs,Y): reads the
 // base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *OpLoad) InstApABSy(cpu *CPU) {
+func (er *OpLoad) ApABSy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -219,11 +219,11 @@ func (er *OpLoad) microApABSy3(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApINDx implements T2 of (zp,X) (non-RMW loads, stores, ALU ops): reads the zero-page pointer at PC,
+// ApINDx implements T2 of (zp,X) (non-RMW loads, stores, ALU ops): reads the zero-page pointer at PC,
 // PC++, ar2 = pointer.
 //
 //go:nosplit
-func (er *OpLoad) InstApINDx(cpu *CPU) {
+func (er *OpLoad) ApINDx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -269,11 +269,11 @@ func (er *OpLoad) microApINDx3(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstApINDy implements T2 of (zp),Y with a fixed 6-cycle timing (STA (zp),Y and SHA (zp),Y): reads the
+// ApINDy implements T2 of (zp),Y with a fixed 6-cycle timing (STA (zp),Y and SHA (zp),Y): reads the
 // zero-page pointer at PC, PC++, ar2 = pointer.
 //
 //go:nosplit
-func (er *OpLoad) InstApINDy(cpu *CPU) {
+func (er *OpLoad) ApINDy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -339,11 +339,11 @@ func (er *OpLoad) microApINDy4(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstAeABSx implements T2 of abs,X reads (LDA, LDY, ALU ops, NOP abs,X, ...) with a page-crossing penalty:
+// AeABSx implements T2 of abs,X reads (LDA, LDY, ALU ops, NOP abs,X, ...) with a page-crossing penalty:
 // reads the base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *OpLoad) InstAeABSx(cpu *CPU) {
+func (er *OpLoad) AeABSx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -385,11 +385,11 @@ func (er *OpLoad) microAeABSx2(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstAeABSy implements T2 of abs,Y reads (LDA, LDX, LAX, LAS, ALU ops) with a page-crossing penalty: reads
+// AeABSy implements T2 of abs,Y reads (LDA, LDX, LAX, LAS, ALU ops) with a page-crossing penalty: reads
 // the base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *OpLoad) InstAeABSy(cpu *CPU) {
+func (er *OpLoad) AeABSy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -431,11 +431,11 @@ func (er *OpLoad) microAeABSy2(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstAeINDy implements T2 of (zp),Y reads (LDA, LAX, ALU ops) with a page-crossing penalty: reads the
+// AeINDy implements T2 of (zp),Y reads (LDA, LAX, ALU ops) with a page-crossing penalty: reads the
 // zero-page pointer at PC, PC++, ar2 = pointer.
 //
 //go:nosplit
-func (er *OpLoad) InstAeINDy(cpu *CPU) {
+func (er *OpLoad) AeINDy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -488,11 +488,11 @@ func (er *OpLoad) microAeINDy3(cpu *CPU) {
 	cpu.next = cpu.opTable[cpu.op]
 }
 
-// InstMpZER implements T2 of zero-page read-modify-write instructions: reads the zero-page address at PC,
+// MpZER implements T2 of zero-page read-modify-write instructions: reads the zero-page address at PC,
 // PC++, ar = $00xx; continues to microOpRMW.
 //
 //go:nosplit
-func (er *OpLoad) InstMpZER(cpu *CPU) {
+func (er *OpLoad) MpZER(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -502,10 +502,10 @@ func (er *OpLoad) InstMpZER(cpu *CPU) {
 	cpu.next = er.microOpRMW
 }
 
-// InstMpZERx implements T2 of zp,X read-modify-write: reads the zero-page base address at PC, PC++, ar = base.
+// MpZERx implements T2 of zp,X read-modify-write: reads the zero-page base address at PC, PC++, ar = base.
 //
 //go:nosplit
-func (er *OpLoad) InstMpZERx(cpu *CPU) {
+func (er *OpLoad) MpZERx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -527,10 +527,10 @@ func (er *OpLoad) microMpZERx1(cpu *CPU) {
 	cpu.next = er.microOpRMW
 }
 
-// InstMpABS implements T2 of absolute read-modify-write: reads the address low byte at PC, PC++, ar = low.
+// MpABS implements T2 of absolute read-modify-write: reads the address low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *OpLoad) InstMpABS(cpu *CPU) {
+func (er *OpLoad) MpABS(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -554,10 +554,10 @@ func (er *OpLoad) microMpABS1(cpu *CPU) {
 	cpu.next = er.microOpRMW
 }
 
-// InstMpABSx implements T2 of abs,X read-modify-write: reads the base low byte at PC, PC++, ar = low.
+// MpABSx implements T2 of abs,X read-modify-write: reads the base low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *OpLoad) InstMpABSx(cpu *CPU) {
+func (er *OpLoad) MpABSx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -611,11 +611,11 @@ func (er *OpLoad) microMpABSx3(cpu *CPU) {
 	cpu.next = er.microOpRMW
 }
 
-// InstMpABSy implements T2 of abs,Y read-modify-write (undocumented SLO/RLA/SRE/RRA/DCP/ISC): reads the base
+// MpABSy implements T2 of abs,Y read-modify-write (undocumented SLO/RLA/SRE/RRA/DCP/ISC): reads the base
 // low byte at PC, PC++, ar = low.
 //
 //go:nosplit
-func (er *OpLoad) InstMpABSy(cpu *CPU) {
+func (er *OpLoad) MpABSy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -669,11 +669,11 @@ func (er *OpLoad) microMpABSy3(cpu *CPU) {
 	cpu.next = er.microOpRMW
 }
 
-// InstMpINDx implements T2 of (zp,X) read-modify-write (undocumented): reads the zero-page pointer at PC,
+// MpINDx implements T2 of (zp,X) read-modify-write (undocumented): reads the zero-page pointer at PC,
 // PC++, ar2 = pointer.
 //
 //go:nosplit
-func (er *OpLoad) InstMpINDx(cpu *CPU) {
+func (er *OpLoad) MpINDx(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -719,11 +719,11 @@ func (er *OpLoad) microMpINDx3(cpu *CPU) {
 	cpu.next = er.microOpRMW
 }
 
-// InstMpINDy implements T2 of (zp),Y read-modify-write (undocumented): reads the zero-page pointer at PC,
+// MpINDy implements T2 of (zp),Y read-modify-write (undocumented): reads the zero-page pointer at PC,
 // PC++, ar2 = pointer.
 //
 //go:nosplit
-func (er *OpLoad) InstMpINDy(cpu *CPU) {
+func (er *OpLoad) MpINDy(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -824,10 +824,10 @@ func (er *OpLoad) OpLDA(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiLDA is T2 of LDA #imm: reads the immediate at PC, PC++, loads it into A and sets N/Z.
+// OiLDA is T2 of LDA #imm: reads the immediate at PC, PC++, loads it into A and sets N/Z.
 //
 //go:nosplit
-func (er *OpLoad) InstOiLDA(cpu *CPU) {
+func (er *OpLoad) OiLDA(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -853,10 +853,10 @@ func (er *OpLoad) OpLDX(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiLDX is T2 of LDX #imm: reads the immediate at PC, PC++, loads it into X and sets N/Z.
+// OiLDX is T2 of LDX #imm: reads the immediate at PC, PC++, loads it into X and sets N/Z.
 //
 //go:nosplit
-func (er *OpLoad) InstOiLDX(cpu *CPU) {
+func (er *OpLoad) OiLDX(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -882,10 +882,10 @@ func (er *OpLoad) OpLDY(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiLDY is T2 of LDY #imm: reads the immediate at PC, PC++, loads it into Y and sets N/Z.
+// OiLDY is T2 of LDY #imm: reads the immediate at PC, PC++, loads it into Y and sets N/Z.
 //
 //go:nosplit
-func (er *OpLoad) InstOiLDY(cpu *CPU) {
+func (er *OpLoad) OiLDY(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return

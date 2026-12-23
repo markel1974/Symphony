@@ -32,10 +32,10 @@ func (er *OpArithmetic) OpADC(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiADC is ADC #imm ($69) T2: reads the operand at PC, PC+1, then doADC.
+// OiADC is ADC #imm ($69) T2: reads the operand at PC, PC+1, then doADC.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOiADC(cpu *CPU) {
+func (er *OpArithmetic) OiADC(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -57,10 +57,10 @@ func (er *OpArithmetic) OpSBC(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiSBC is SBC #imm T2 (official $E9 and undocumented $EB): reads the operand at PC, PC+1, then doSBC.
+// OiSBC is SBC #imm T2 (official $E9 and undocumented $EB): reads the operand at PC, PC+1, then doSBC.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOiSBC(cpu *CPU) {
+func (er *OpArithmetic) OiSBC(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -160,10 +160,10 @@ func (er *OpArithmetic) OpAND(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiAND is AND #imm ($29) T2: reads the operand at PC, PC+1, A &= operand, sets N and Z.
+// OiAND is AND #imm ($29) T2: reads the operand at PC, PC+1, A &= operand, sets N and Z.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOiAND(cpu *CPU) {
+func (er *OpArithmetic) OiAND(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -189,11 +189,11 @@ func (er *OpArithmetic) OpORA(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiOPA is ORA #imm ($09) T2 ("OPA" is a misspelling of ORA): reads the operand at PC,
+// OiOPA is ORA #imm ($09) T2 ("OPA" is a misspelling of ORA): reads the operand at PC,
 // PC+1, A |= operand, sets N and Z.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOiOPA(cpu *CPU) {
+func (er *OpArithmetic) OiOPA(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -219,10 +219,10 @@ func (er *OpArithmetic) OpEOR(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiEOR is EOR #imm ($49) T2: reads the operand at PC, PC+1, A ^= operand, sets N and Z.
+// OiEOR is EOR #imm ($49) T2: reads the operand at PC, PC+1, A ^= operand, sets N and Z.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOiEOR(cpu *CPU) {
+func (er *OpArithmetic) OiEOR(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -257,10 +257,10 @@ func (er *OpArithmetic) OpCMP(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiCMP is CMP #imm ($C9) T2: reads the operand at PC, PC+1, then compares like OpCMP.
+// OiCMP is CMP #imm ($C9) T2: reads the operand at PC, PC+1, then compares like OpCMP.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOiCMP(cpu *CPU) {
+func (er *OpArithmetic) OiCMP(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -297,10 +297,10 @@ func (er *OpArithmetic) OpCPX(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiCPX is CPX #imm ($E0) T2: reads the operand at PC, PC+1, then compares like OpCPX.
+// OiCPX is CPX #imm ($E0) T2: reads the operand at PC, PC+1, then compares like OpCPX.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOiCPX(cpu *CPU) {
+func (er *OpArithmetic) OiCPX(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -337,10 +337,10 @@ func (er *OpArithmetic) OpCPY(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOiCPY is CPY #imm ($C0) T2: reads the operand at PC, PC+1, then compares like OpCPY.
+// OiCPY is CPY #imm ($C0) T2: reads the operand at PC, PC+1, then compares like OpCPY.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOiCPY(cpu *CPU) {
+func (er *OpArithmetic) OiCPY(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -386,10 +386,10 @@ func (er *OpArithmetic) OpASL(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOaASL is ASL A ($0A) T2: dummy read at PC; A <<= 1, C = old bit 7, sets N and Z.
+// OaASL is ASL A ($0A) T2: dummy read at PC; A <<= 1, C = old bit 7, sets N and Z.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOaASL(cpu *CPU) {
+func (er *OpArithmetic) OaASL(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -412,10 +412,10 @@ func (er *OpArithmetic) OpLSR(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOaLSR is LSR A ($4A) T2: dummy read at PC; A >>= 1, C = old bit 0, N = 0, sets Z.
+// OaLSR is LSR A ($4A) T2: dummy read at PC; A >>= 1, C = old bit 0, N = 0, sets Z.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOaLSR(cpu *CPU) {
+func (er *OpArithmetic) OaLSR(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -443,10 +443,10 @@ func (er *OpArithmetic) OpROL(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOaROL is ROL A ($2A) T2: dummy read at PC; A = (A<<1)|C, C = old bit 7, sets N and Z.
+// OaROL is ROL A ($2A) T2: dummy read at PC; A = (A<<1)|C, C = old bit 7, sets N and Z.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOaROL(cpu *CPU) {
+func (er *OpArithmetic) OaROL(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -479,10 +479,10 @@ func (er *OpArithmetic) OpROR(cpu *CPU) {
 	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOaROR is ROR A ($6A) T2: dummy read at PC; A = (A>>1)|(C<<7), C = old bit 0, sets N and Z.
+// OaROR is ROR A ($6A) T2: dummy read at PC; A = (A>>1)|(C<<7), C = old bit 0, sets N and Z.
 //
 //go:nosplit
-func (er *OpArithmetic) InstOaROR(cpu *CPU) {
+func (er *OpArithmetic) OaROR(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
