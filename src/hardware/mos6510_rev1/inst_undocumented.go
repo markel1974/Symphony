@@ -404,52 +404,52 @@ func (er *OpUndocumented) InstOpJAM(cpu *CPU) {
 		cpu.jammed = true
 		log.Printf("[%s] JAM opcode %02x at %04x: CPU locked until RESET", cpu.GetId(), cpu.op, cpu.pc-1)
 	}
-	cpu.next = er.InstOpJAM1
+	cpu.next = er.microOpJAM1
 }
 
-// InstOpJAM1 reads $FFFF while locked.
+// microOpJAM1 reads $FFFF while locked.
 //
 //go:nosplit
-func (er *OpUndocumented) InstOpJAM1(cpu *CPU) {
+func (er *OpUndocumented) microOpJAM1(cpu *CPU) {
 	if er.jamReset(cpu) {
 		return
 	}
 	if _, ok := cpu.bus.Read(0xffff); !ok {
 		return
 	}
-	cpu.next = er.InstOpJAM2
+	cpu.next = er.microOpJAM2
 }
 
-// InstOpJAM2 reads $FFFE while locked.
+// microOpJAM2 reads $FFFE while locked.
 //
 //go:nosplit
-func (er *OpUndocumented) InstOpJAM2(cpu *CPU) {
+func (er *OpUndocumented) microOpJAM2(cpu *CPU) {
 	if er.jamReset(cpu) {
 		return
 	}
 	if _, ok := cpu.bus.Read(0xfffe); !ok {
 		return
 	}
-	cpu.next = er.InstOpJAM3
+	cpu.next = er.microOpJAM3
 }
 
 // InstOpJAM3 reads $FFFE again while locked.
 //
 //go:nosplit
-func (er *OpUndocumented) InstOpJAM3(cpu *CPU) {
+func (er *OpUndocumented) microOpJAM3(cpu *CPU) {
 	if er.jamReset(cpu) {
 		return
 	}
 	if _, ok := cpu.bus.Read(0xfffe); !ok {
 		return
 	}
-	cpu.next = er.InstOpJAM4
+	cpu.next = er.microOpJAM4
 }
 
 // InstOpJAM4 reads $FFFF on every cycle until RESET.
 //
 //go:nosplit
-func (er *OpUndocumented) InstOpJAM4(cpu *CPU) {
+func (er *OpUndocumented) microOpJAM4(cpu *CPU) {
 	if er.jamReset(cpu) {
 		return
 	}

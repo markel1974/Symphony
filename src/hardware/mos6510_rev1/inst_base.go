@@ -83,60 +83,60 @@ func (er *OpBase) InstOpRESET(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
-	cpu.next = er.InstOpRESET1
+	cpu.next = er.microOpRESET1
 }
 
 // InstOpRESET1 is T2: dummy read at PC.
 //
 //go:nosplit
-func (er *OpBase) InstOpRESET1(cpu *CPU) {
+func (er *OpBase) microOpRESET1(cpu *CPU) {
 	//internal operation
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
-	cpu.next = er.InstOpRESET2
+	cpu.next = er.microOpRESET2
 }
 
 // InstOpRESET2 is T3: dummy read at stack ($0100+S), S-1.
 //
 //go:nosplit
-func (er *OpBase) InstOpRESET2(cpu *CPU) {
+func (er *OpBase) microOpRESET2(cpu *CPU) {
 	//internal operation
 	if _, ok := cpu.bus.Read((uint16(cpu.sp) & 0xff) | stackAddr); !ok {
 		return
 	}
 	cpu.sp--
-	cpu.next = er.InstOpRESET3
+	cpu.next = er.microOpRESET3
 }
 
 // InstOpRESET3 is T4: dummy read at stack ($0100+S), S-1.
 //
 //go:nosplit
-func (er *OpBase) InstOpRESET3(cpu *CPU) {
+func (er *OpBase) microOpRESET3(cpu *CPU) {
 	//internal operation
 	if _, ok := cpu.bus.Read((uint16(cpu.sp) & 0xff) | stackAddr); !ok {
 		return
 	}
 	cpu.sp--
-	cpu.next = er.InstOpRESET4
+	cpu.next = er.microOpRESET4
 }
 
 // InstOpRESET4 is T5: dummy read at stack ($0100+S), S-1.
 //
 //go:nosplit
-func (er *OpBase) InstOpRESET4(cpu *CPU) {
+func (er *OpBase) microOpRESET4(cpu *CPU) {
 	//internal operation
 	if _, ok := cpu.bus.Read((uint16(cpu.sp) & 0xff) | stackAddr); !ok {
 		return
 	}
 	cpu.sp--
-	cpu.next = er.InstOpRESET5
+	cpu.next = er.microOpRESET5
 }
 
 // InstOpRESET5 is T6: reads the RESET vector low byte at $FFFC into PCL.
 //
 //go:nosplit
-func (er *OpBase) InstOpRESET5(cpu *CPU) {
+func (er *OpBase) microOpRESET5(cpu *CPU) {
 	data, ok := cpu.bus.Read(0xfffc)
 	if !ok {
 		return
@@ -144,14 +144,14 @@ func (er *OpBase) InstOpRESET5(cpu *CPU) {
 	// T6 keeps the high byte from the previous PC: the real 6502 fetches the low
 	// byte with the same high byte as the current PC.
 	cpu.pc = cpu.pc&0xff00 | uint16(data)
-	cpu.next = er.InstOpRESET6
+	cpu.next = er.microOpRESET6
 }
 
 // InstOpRESET6 is T7: reads the RESET vector high byte at $FFFD into PCH and sets
 // the I flag; next is the opcode fetch of the reset handler.
 //
 //go:nosplit
-func (er *OpBase) InstOpRESET6(cpu *CPU) {
+func (er *OpBase) microOpRESET6(cpu *CPU) {
 	data, ok := cpu.bus.Read(0xfffd)
 	if !ok {
 		return

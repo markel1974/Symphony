@@ -24,13 +24,13 @@ func (er *OpBranch) InstOpJMP(cpu *CPU) {
 	}
 	cpu.pc++
 	cpu.ar = uint16(data)
-	cpu.next = er.InstOpJMP1
+	cpu.next = er.microOpJMP1
 }
 
 // InstOpJMP1 is JMP abs T3: reads the target high byte at PC and loads PC = high:ar (PC is not incremented).
 //
 //go:nosplit
-func (er *OpBranch) InstOpJMP1(cpu *CPU) {
+func (er *OpBranch) microOpJMP1(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -50,14 +50,14 @@ func (er *OpBranch) InstOiJMP(cpu *CPU) {
 		return
 	}
 	cpu.pc = uint16(data)
-	cpu.next = er.InstOiJMP1
+	cpu.next = er.microOiJMP1
 }
 
 // InstOiJMP1 is JMP (ind) T5: reads the target high byte into PC bits 15-8. The pointer low byte wraps
 // without carry (NMOS bug): for JMP ($xxFF) the high byte is read from $xx00, not $(xx+1)00.
 //
 //go:nosplit
-func (er *OpBranch) InstOiJMP1(cpu *CPU) {
+func (er *OpBranch) microOiJMP1(cpu *CPU) {
 	data, ok := cpu.bus.Read(((cpu.ar + 1) & 0xff) | (cpu.ar & 0xff00))
 	if !ok {
 		return
@@ -78,41 +78,41 @@ func (er *OpBranch) InstOpJSR(cpu *CPU) {
 	}
 	cpu.pc++
 	cpu.ar = uint16(data)
-	cpu.next = er.InstOpJSR1
+	cpu.next = er.microOpJSR1
 }
 
 // InstOpJSR1 is JSR T3: dummy read at the current stack address $0100+SP (SP unchanged).
 //
 //go:nosplit
-func (er *OpBranch) InstOpJSR1(cpu *CPU) {
+func (er *OpBranch) microOpJSR1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr); !ok {
 		return
 	}
-	cpu.next = er.InstOpJSR2
+	cpu.next = er.microOpJSR2
 }
 
 // InstOpJSR2 is JSR T4: pushes PCH (PC points at the operand high byte, i.e. return address - 1), SP-1.
 //
 //go:nosplit
-func (er *OpBranch) InstOpJSR2(cpu *CPU) {
+func (er *OpBranch) microOpJSR2(cpu *CPU) {
 	cpu.bus.Write(uint16(cpu.sp)|stackAddr, uint8(cpu.pc>>8))
 	cpu.sp--
-	cpu.next = er.InstOpJSR3
+	cpu.next = er.microOpJSR3
 }
 
 // InstOpJSR3 is JSR T5: pushes PCL, SP-1.
 //
 //go:nosplit
-func (er *OpBranch) InstOpJSR3(cpu *CPU) {
+func (er *OpBranch) microOpJSR3(cpu *CPU) {
 	cpu.bus.Write(uint16(cpu.sp)|stackAddr, uint8(cpu.pc))
 	cpu.sp--
-	cpu.next = er.InstOpJSR4
+	cpu.next = er.microOpJSR4
 }
 
 // InstOpJSR4 is JSR T6: reads the target high byte at PC and jumps to high:ar.
 //
 //go:nosplit
-func (er *OpBranch) InstOpJSR4(cpu *CPU) {
+func (er *OpBranch) microOpJSR4(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -131,49 +131,49 @@ func (er *OpBranch) InstOpRTS(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
-	cpu.next = er.InstOpRTS1
+	cpu.next = er.microOpRTS1
 }
 
 // InstOpRTS1 is RTS T3: dummy read at $0100+SP, then SP+1.
 //
 //go:nosplit
-func (er *OpBranch) InstOpRTS1(cpu *CPU) {
+func (er *OpBranch) microOpRTS1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr); !ok {
 		return
 	}
 	cpu.sp++
-	cpu.next = er.InstOpRTS2
+	cpu.next = er.microOpRTS2
 }
 
 // InstOpRTS2 is RTS T4: pulls PCL from $0100+SP, SP+1.
 //
 //go:nosplit
-func (er *OpBranch) InstOpRTS2(cpu *CPU) {
+func (er *OpBranch) microOpRTS2(cpu *CPU) {
 	data, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr)
 	if !ok {
 		return
 	}
 	cpu.pc = uint16(data)
 	cpu.sp++
-	cpu.next = er.InstOpRTS3
+	cpu.next = er.microOpRTS3
 }
 
 // InstOpRTS3 is RTS T5: pulls PCH from $0100+SP (SP left pointing at the last pulled byte).
 //
 //go:nosplit
-func (er *OpBranch) InstOpRTS3(cpu *CPU) {
+func (er *OpBranch) microOpRTS3(cpu *CPU) {
 	data, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr)
 	if !ok {
 		return
 	}
 	cpu.pc |= uint16(data) << 8
-	cpu.next = er.InstOpRTS4
+	cpu.next = er.microOpRTS4
 }
 
 // InstOpRTS4 is RTS T6: dummy read at the pulled address (JSR pushed return address - 1), then PC+1.
 //
 //go:nosplit
-func (er *OpBranch) InstOpRTS4(cpu *CPU) {
+func (er *OpBranch) microOpRTS4(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -190,50 +190,50 @@ func (er *OpBranch) InstOpRTI(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
-	cpu.next = er.InstOpRTI1
+	cpu.next = er.microOpRTI1
 }
 
 // InstOpRTI1 is RTI T3: dummy read at $0100+SP, then SP+1.
 //
 //go:nosplit
-func (er *OpBranch) InstOpRTI1(cpu *CPU) {
+func (er *OpBranch) microOpRTI1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr); !ok {
 		return
 	}
 	cpu.sp++
-	cpu.next = er.InstOpRTI2
+	cpu.next = er.microOpRTI2
 }
 
 // InstOpRTI2 is RTI T4: pulls P from $0100+SP (via popFlags), SP+1.
 //
 //go:nosplit
-func (er *OpBranch) InstOpRTI2(cpu *CPU) {
+func (er *OpBranch) microOpRTI2(cpu *CPU) {
 	data, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr)
 	if !ok {
 		return
 	}
 	cpu.popFlags(data)
 	cpu.sp++
-	cpu.next = er.InstOpRTI3
+	cpu.next = er.microOpRTI3
 }
 
 // InstOpRTI3 is RTI T5: pulls PCL from $0100+SP, SP+1.
 //
 //go:nosplit
-func (er *OpBranch) InstOpRTI3(cpu *CPU) {
+func (er *OpBranch) microOpRTI3(cpu *CPU) {
 	data, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr)
 	if !ok {
 		return
 	}
 	cpu.pc = uint16(data)
 	cpu.sp++
-	cpu.next = er.InstOpRTI4
+	cpu.next = er.microOpRTI4
 }
 
 // InstOpRTI4 is RTI T6: pulls PCH from $0100+SP (SP not incremented). Unlike RTS, PC is used as pulled.
 //
 //go:nosplit
-func (er *OpBranch) InstOpRTI4(cpu *CPU) {
+func (er *OpBranch) microOpRTI4(cpu *CPU) {
 	data, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr)
 	if !ok {
 		return
@@ -252,60 +252,60 @@ func (er *OpBranch) InstOpBRK(cpu *CPU) {
 		return
 	}
 	cpu.pc++
-	cpu.next = er.InstOpBRK1
+	cpu.next = er.microOpBRK1
 }
 
 // InstOpBRK1 is BRK T3: pushes PCH, SP-1.
 //
 //go:nosplit
-func (er *OpBranch) InstOpBRK1(cpu *CPU) {
+func (er *OpBranch) microOpBRK1(cpu *CPU) {
 	cpu.bus.Write(uint16(cpu.sp)|stackAddr, uint8(cpu.pc>>8))
 	cpu.sp--
-	cpu.next = er.InstOpBRK2
+	cpu.next = er.microOpBRK2
 }
 
 // InstOpBRK2 is BRK T4: pushes PCL, SP-1.
 //
 //go:nosplit
-func (er *OpBranch) InstOpBRK2(cpu *CPU) {
+func (er *OpBranch) microOpBRK2(cpu *CPU) {
 	cpu.bus.Write(uint16(cpu.sp)|stackAddr, uint8(cpu.pc))
 	cpu.sp--
-	cpu.next = er.InstOpBRK3
+	cpu.next = er.microOpBRK3
 }
 
 // InstOpBRK3 is BRK T5: pushes P with B set, SP-1, sets I. If an NMI is pending it is acknowledged
 // here and the vector fetch is hijacked to $FFFA/$FFFB (InstOpNMI5); otherwise continues with $FFFE.
 //
 //go:nosplit
-func (er *OpBranch) InstOpBRK3(cpu *CPU) {
+func (er *OpBranch) microOpBRK3(cpu *CPU) {
 	data := cpu.pushFlags(true)
 	cpu.bus.Write((uint16(cpu.sp)&0xff)|stackAddr, data)
 	cpu.sp--
 	cpu.iFlag = 1
 	if cpu.interrupts.HasNMI() {
-		cpu.interrupts.ClearNMI()        // Simulate an edge-triggered input
-		cpu.next = er.cu.GetInstOpNMI5() // Jump to NMI sequence
+		cpu.interrupts.ClearNMI()                  // Simulate an edge-triggered input
+		cpu.next = er.cu.GetInstOpNMIResetVector() // Jump to NMI sequence
 	} else {
-		cpu.next = er.InstOpBRK4
+		cpu.next = er.microOpBRK4
 	}
 }
 
 // InstOpBRK4 is BRK T6: reads the IRQ/BRK vector low byte at $FFFE into PC.
 //
 //go:nosplit
-func (er *OpBranch) InstOpBRK4(cpu *CPU) {
+func (er *OpBranch) microOpBRK4(cpu *CPU) {
 	data, ok := cpu.bus.Read(0xfffe)
 	if !ok {
 		return
 	}
 	cpu.pc = uint16(data)
-	cpu.next = er.InstOpBRK5
+	cpu.next = er.microOpBRK5
 }
 
 // InstOpBRK5 is BRK T7: reads the vector high byte at $FFFF into PC bits 15-8.
 //
 //go:nosplit
-func (er *OpBranch) InstOpBRK5(cpu *CPU) {
+func (er *OpBranch) microOpBRK5(cpu *CPU) {
 	data, ok := cpu.bus.Read(0xffff)
 	if !ok {
 		return
@@ -471,14 +471,14 @@ func (er *OpBranch) InstOpBRAbp(cpu *CPU) {
 		return
 	}
 	cpu.pc = cpu.ar
-	cpu.next = er.InstOpBRAbp1
+	cpu.next = er.microOpBRAbp1
 }
 
 // InstOpBRAbp1 is taken-branch T4 (backward, page crossed): dummy read at the not-yet-fixed address
 // target+$100 (old PCH, new PCL) while the high byte is corrected.
 //
 //go:nosplit
-func (er *OpBranch) InstOpBRAbp1(cpu *CPU) {
+func (er *OpBranch) microOpBRAbp1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc + stackAddr); !ok {
 		return
 	}
@@ -495,14 +495,14 @@ func (er *OpBranch) InstOpBRAfp(cpu *CPU) {
 		return
 	}
 	cpu.pc = cpu.ar
-	cpu.next = er.InstOpBRAfp1
+	cpu.next = er.microOpBRAfp1
 }
 
 // InstOpBRAfp1 is taken-branch T4 (forward, page crossed): dummy read at the not-yet-fixed address
 // target-$100 (old PCH, new PCL) while the high byte is corrected.
 //
 //go:nosplit
-func (er *OpBranch) InstOpBRAfp1(cpu *CPU) {
+func (er *OpBranch) microOpBRAfp1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc - stackAddr); !ok {
 		return
 	}
