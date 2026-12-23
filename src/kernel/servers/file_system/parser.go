@@ -24,21 +24,22 @@ type GetEnvFn func(_ string) string
 
 // Parser is a struct that facilitates parsing and tokenizing based on custom rules and configurations.
 type Parser struct {
-	parseEnv      bool
-	parseBacktick bool
-	position      int
-	dir           string
-	getEnv        func(string) string
-	args          []string
-	buf           string
-	escaped       bool
-	doubleQuoted  bool
-	singleQuoted  bool
-	backQuote     bool
-	dollarQuote   bool
-	backtick      string
-	pos           int
-	got           argType
+	parseEnv       bool
+	parseBacktick  bool
+	position       int
+	dir            string
+	getEnv         func(string) string
+	args           []string
+	buf            string
+	escaped        bool
+	escapedNewline bool
+	doubleQuoted   bool
+	singleQuoted   bool
+	backQuote      bool
+	dollarQuote    bool
+	backtick       string
+	pos            int
+	got            argType
 }
 
 // NewParser creates and initializes a new Parser instance with options for parsing environments and backticks.
@@ -79,6 +80,13 @@ loop:
 			if ps.doBackslash(r) {
 				continue
 			}
+		}
+
+		// If this is an escaped newline, add it to the buffer instead of treating as separator
+		if ps.escapedNewline && r == '\n' {
+			ps.buf += string(r)
+			ps.escapedNewline = false
+			continue
 		}
 
 		if unicode.IsSpace(r) {
@@ -186,6 +194,7 @@ func (ps *Parser) doEscape(r rune) bool {
 	}
 	if r == 'n' {
 		r = '\n'
+		ps.escapedNewline = true
 	}
 	ps.buf += string(r)
 	ps.escaped = false

@@ -2,13 +2,14 @@ package c64_joystick_rev1
 
 import (
 	"github.com/markel1974/symphony/src/common/fifo"
-	component2 "github.com/markel1974/symphony/src/kernel/component"
+	"github.com/markel1974/symphony/src/kernel/component"
 	"github.com/markel1974/symphony/src/references"
 )
 
 // Joystick represents an input device for handling directional and button presses with customizable sensitivity settings.
 type Joystick struct {
-	*component2.BaseComponent
+	*component.BaseComponent
+	reflect *JoystickReflect
 	storage *fifo.CircularQueue
 	joy     int
 	s1      uint
@@ -18,13 +19,14 @@ type Joystick struct {
 // NewJoystick initializes and returns a new instance of Joystick with default settings and sensitivity for controls.
 func NewJoystick(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *Joystick {
 	j := &Joystick{
-		BaseComponent: component2.NewBaseComponent(),
+		BaseComponent: component.NewBaseComponent(),
 		storage:       nil,
 		joy:           0xff,
 		s1:            0,
 		s2:            0,
 	}
 	j.BaseComponent.Register(factory, parent, Identifier(), instance, j, references.IdIC64Joystick(j, label, instance))
+	j.reflect = NewJoystickReflect(j)
 	return j
 }
 
@@ -114,34 +116,34 @@ func (k *Joystick) Poll() (uint8, bool) {
 // joyKeyUp processes a key code to update the joystick state, turning off specific bits based on provided key codes.
 func joyKeyUp(j int, kc int) int {
 	switch kc {
-	case component2.KeyJFire:
+	case component.KeyJFire:
 		j |= 0x10
 		return j
-	case component2.KeyJUp:
+	case component.KeyJUp:
 		j |= 0x01
 		return j
-	case component2.KeyJDown:
+	case component.KeyJDown:
 		j |= 0x02
 		return j
-	case component2.KeyJLeft:
+	case component.KeyJLeft:
 		j |= 0x04
 		return j
-	case component2.KeyJRight:
+	case component.KeyJRight:
 		j |= 0x08
 		return j
-	case component2.KeyJUpLeft:
+	case component.KeyJUpLeft:
 		j |= 0x05
 		return j
-	case component2.KeyJUpRight:
+	case component.KeyJUpRight:
 		j |= 0x09
 		return j
-	case component2.KeyJDownLeft:
+	case component.KeyJDownLeft:
 		j |= 0x06
 		return j
-	case component2.KeyJDownRight:
+	case component.KeyJDownRight:
 		j |= 0x0a
 		return j
-	case component2.KeyJCenter:
+	case component.KeyJCenter:
 		return 0xff
 	}
 	return 0xff
@@ -150,42 +152,42 @@ func joyKeyUp(j int, kc int) int {
 // joyKeyDown adjusts the joystick state by setting the specified key as pressed and updating directional bits accordingly.
 func joyKeyDown(j int, kc int) int {
 	switch kc {
-	case component2.KeyJFire:
+	case component.KeyJFire:
 		j &= ^0x10
 		return j
-	case component2.KeyJUp:
+	case component.KeyJUp:
 		j |= 0x02
 		j &= ^0x01
 		return j
-	case component2.KeyJDown:
+	case component.KeyJDown:
 		j |= 0x01
 		j &= ^0x02
 		return j
-	case component2.KeyJLeft:
+	case component.KeyJLeft:
 		j |= 0x08
 		j &= ^0x04
 		return j
-	case component2.KeyJRight:
+	case component.KeyJRight:
 		j |= 0x04
 		j &= ^0x08
 		return j
-	case component2.KeyJUpLeft:
+	case component.KeyJUpLeft:
 		j |= 0x0a
 		j &= ^0x05
 		return j
-	case component2.KeyJUpRight:
+	case component.KeyJUpRight:
 		j |= 0x06
 		j &= ^0x09
 		return j
-	case component2.KeyJDownLeft:
+	case component.KeyJDownLeft:
 		j |= 0x09
 		j &= ^0x06
 		return j
-	case component2.KeyJDownRight:
+	case component.KeyJDownRight:
 		j |= 0x05
 		j &= ^0x0a
 		return j
-	case component2.KeyJCenter:
+	case component.KeyJCenter:
 		j |= 0x0f
 		return j
 	}

@@ -9,6 +9,7 @@ import (
 // ColorRam represents a color memory component that interfaces with a BaseComponent and includes an SRAM buffer.
 type ColorRam struct {
 	*component.BaseComponent
+	reflect     *ColorRamReflect
 	color       []byte //SRAM 2114 (1K x 4 bit)
 	colorFiller *filler.Filler
 }
@@ -21,6 +22,7 @@ func NewColorRam(parent references.IComponent, factory references.IComponentFact
 		colorFiller:   filler.New(255, 128, 0, 0, 0, 0, 0, filler.InitRandomChanceHalf),
 	}
 	rl.BaseComponent.Register(factory, parent, Identifier(), instance, rl, references.IdIC64ColorRam(rl, label, instance))
+	rl.reflect = NewColorRamReflect(rl)
 	return rl
 }
 
