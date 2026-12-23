@@ -19,7 +19,7 @@ func TestNewCommand(t *testing.T) {
 		{"valid function", "add", "add two numbers", func(a, b int) int { return a + b }, false, ""},
 		{"missing function", "nil", "nil command", nil, true, "command is nil"},
 		{"non-function command", "nonfunc", "command is not a function", 42, true, "command isn't a function"},
-		{"invalid return type", "badret", "command returns multiple values", func() (int, error) { return 0, nil }, true, "command must return a single value"},
+		{"multiple return values", "multi", "returns multiple values", func() (int, error) { return 0, nil }, false, ""},
 	}
 
 	for _, tt := range tests {
@@ -44,17 +44,17 @@ func TestCommand_Exec(t *testing.T) {
 	tests := []struct {
 		name      string
 		cmd       *Command
-		args      []interface{}
+		args      []string
 		expect    interface{}
 		expectErr bool
 		errString string
 	}{
-		{"Valid Execution", addCmd, []interface{}{1, 2}, 3, false, ""},
-		{"Wrong Arg Count", addCmd, []interface{}{1}, nil, true, "wrong number of arguments"},
-		{"Wrong Arg Type", addCmd, []interface{}{1, "two"}, nil, true, "wrong argument type"},
-		{"Valid AsString Concat", strCmd, []interface{}{"hello", " world"}, "hello world", false, ""},
-		{"No arguments command", noArgCmd, []interface{}{}, 0, false, ""},
-		{"No arguments command wrong", noArgCmd, []interface{}{1}, nil, true, "wrong number of arguments"},
+		{"Valid Execution", addCmd, []string{"1", "2"}, 3, false, ""},
+		{"Wrong Arg Count", addCmd, []string{"1"}, nil, true, "wrong number of arguments"},
+		{"Wrong Arg Type", addCmd, []string{"1", "two"}, nil, true, "can't convert argument 1 ('two'): int"},
+		{"Valid AsString Concat", strCmd, []string{"hello", " world"}, "hello world", false, ""},
+		{"No arguments command", noArgCmd, []string{}, 0, false, ""},
+		{"No arguments command wrong", noArgCmd, []string{"1"}, nil, true, "wrong number of arguments"},
 	}
 
 	for _, tt := range tests {
@@ -79,7 +79,7 @@ func TestCommands_Add(t *testing.T) {
 	}
 	cmds := NewCommands()
 	//Caso di successo
-	err := cmds.Add("sum", "add two numbers", mockAdd)
+	err := cmds.Add(NewCommand("sum", "add two numbers", mockAdd))
 	assert.NoError(t, err)
 	assert.True(t, cmds.Exists("sum"))
 }
@@ -89,7 +89,7 @@ func TestCommands_Remove(t *testing.T) {
 		return a + b
 	}
 	cmds := NewCommands()
-	err := cmds.Add("sum", "add two numbers", mockAdd)
+	err := cmds.Add(NewCommand("sum", "add two numbers", mockAdd))
 	assert.NoError(t, err)
 	assert.True(t, cmds.Exists("sum"))
 	cmds.Remove("sum")
@@ -101,25 +101,25 @@ func TestCommands_Exec(t *testing.T) {
 		return a + b
 	}
 	cmds := NewCommands()
-	_ = cmds.Add("concat", "Concatenate two strings", mockJoin)
+	_ = cmds.Add(NewCommand("concat", "Concatenate two strings", mockJoin))
 	tests := []struct {
 		name      string
 		commandID string
-		args      []interface{}
+		args      []string
 		expected  interface{}
 		expectErr bool
 	}{
 		{
 			name:      "Successful execution",
 			commandID: "concat",
-			args:      []interface{}{"Hello, ", "World!"},
+			args:      []string{"Hello, ", "World!"},
 			expected:  "Hello, World!",
 			expectErr: false,
 		},
 		{
 			name:      "Command not found",
 			commandID: "nonexistent",
-			args:      []interface{}{},
+			args:      []string{},
 			expected:  nil,
 			expectErr: true,
 		},
@@ -140,12 +140,12 @@ func TestCommands_Exec(t *testing.T) {
 
 func TestCommands_PrintHelp(t *testing.T) {
 	cmds := NewCommands()
-	_ = cmds.Add("greet", "Greets the user", func(name string) string {
+	_ = cmds.Add(NewCommand("greet", "Greets the user", func(name string) string {
 		return fmt.Sprintf("Hello, %s!", name)
-	})
-	_ = cmds.Add("add", "Adds two numbers", func(a, b int) int {
+	}))
+	_ = cmds.Add(NewCommand("add", "Adds two numbers", func(a, b int) int {
 		return a + b
-	})
+	}))
 
 	help := cmds.Documentation()
 	//fmt.Printf("%v\n", help)
