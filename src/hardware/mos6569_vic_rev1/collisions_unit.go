@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	collisionsSize = 1 << 9
+	collisionsSize = 1 << 10
 	collisionsMask = collisionsSize - 1
 )
 
@@ -123,14 +123,14 @@ func (c *CollisionsUnit) SetSprite2BackgroundPresence(sBit uint8) {
 // If a collision occurs, it updates the sprite collision state;
 // otherwise, it updates the sprite buffer with the new bit.
 func (c *CollisionsUnit) SetSprite2SpritePresence(index int, spriteBit uint8) bool {
-	sBitPresence := c.sprPresence[index&collisionsMask]
+	idx := index & collisionsMask
+	sBitPresence := c.sprPresence[idx]
+	c.sprPresence[idx] = sBitPresence | spriteBit
 	if sBitPresence == 0 {
-		// mark this sprite as present at this pixel.
-		c.sprPresence[index&collisionsMask] = spriteBit
 		return false
 	}
-	// If any sprite is already present at this pixel...
-	// Update the 'sprites' collision result with *both* the existing sprites *and* the new sprite.
+	// If any sprite is already present at this pixel, update the collision mask
+	// with both the previously present sprite(s) and the new sprite.
 	c.sprState |= sBitPresence | spriteBit
 	return true
 }

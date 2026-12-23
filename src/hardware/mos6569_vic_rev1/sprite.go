@@ -180,6 +180,13 @@ func (sp *Sprite) startLine() {
 	sp.fromFetch = false
 }
 
+// isStarted reports whether the sprite shift register is currently active on this line.
+//
+//go:nosplit
+func (sp *Sprite) isStarted() bool {
+	return sp.started
+}
+
 // drawRange generates the sprite pixels whose beam x is in [x0, x1), with the
 // register values of this moment (one call per cycle: 8 pixels, like the
 // graphics). The sprite starts when the beam reaches xPos (X + 8); once
@@ -279,13 +286,15 @@ func (sp *Sprite) drawRange(latchIndex int, x0, x1, xPos int, multiColor, expand
 			c = color
 		}
 		// Sprite-background collision.
-		if sp.collisions.foregroundAt(x) {
+		fg := sp.collisions.foregroundAt(x)
+		if fg {
 			sp.collisions.SetSprite2BackgroundPresence(sp.mask)
 		}
 		// Sprite-sprite collision and priority arbitration.
 		occupied := sp.collisions.SetSprite2SpritePresence(x, sp.mask)
-		// Pixel visibility.
-		if !behind && !occupied {
+		// Pixel visibility: behind ($D01B) hides the sprite only behind foreground
+		// pixels, while still taking part in sprite-sprite priority arbitration.
+		if !(behind && fg) && !occupied {
 			sp.beam.Draw(x, c)
 			draw = true
 		}

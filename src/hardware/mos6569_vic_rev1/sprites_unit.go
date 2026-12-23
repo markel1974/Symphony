@@ -646,11 +646,15 @@ func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 	inDisplay := x0 >= 32 && x0 <= 344 && displayAccess && vc > 0
 	//vc := (sp.graphics.videoCounter - 1) & 0x03ff
 	for _, sNum := range sp.spritesData[sp.lineFlags] {
+		xPos := int(sp.mXx[sNum]) + spriteNumber
 		if int(sp.mXx[sNum]) >= sp.xLimit {
-			continue // never matched by the X comparator
+			if !sp.sprites[sNum].isStarted() {
+				continue // never matched by the X comparator
+			}
+			xPos = -1 // finish the already-running shift register without restarting
 		}
 		mask := uint8(1) << sNum
-		if sp.sprites[sNum].drawRange(latchIndex, x0, x1, int(sp.mXx[sNum])+spriteNumber, sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0) {
+		if sp.sprites[sNum].drawRange(latchIndex, x0, x1, xPos, sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0) {
 			if inDisplay {
 				vcIndex := (vc - 1) & 0x03ff
 				sp.textBuffer.Set(vcIndex, '*') //spriteMarker

@@ -1,7 +1,7 @@
 // TODO — differences from the MOS 6569 found with the VICE testprogs
 // (testprogs/VICII, run by src/testbench: go test -run TestViceVICII ./src/testbench/).
 // Results file: testdata/vice-testprogs/results-vicii.txt.
-// Status at the time of writing: 85/168 (exitcode 14/29, screenshot 71/139).
+// Status at the time of writing: 89/168 (exitcode 17/29, screenshot 72/139).
 //
 //  1. [in progress] XSCROLL increased in the middle of a line: the pixels
 //     between the end of the previous column (x0 + 8 + old XSCROLL) and the
@@ -23,9 +23,11 @@
 //  4. colorfetchbug: the CPU is one cycle ahead of the beam (the grey block is
 //     8 pixels early, the inc/dec $D020 marker one cycle early) with bad lines
 //     started after cycle 14. Investigate BA/AEC and the 6510 RDY handling.
-//  5. Sprite pixels hidden by the foreground (priority bit set) take no part in
-//     sprite-sprite collisions; on the chip they probably do. Check with
-//     spritecollisions / spritevssprite.
+//  5. [done for priority; HBLANK timing left] Sprite-foreground priority ($D01B)
+//     fixed (spritepriorities/test1.prg now passes, 0 pixels differ) and off-screen
+//     collision buffer expanded to 1024 px. Remaining failure in spritevssprite.prg:
+//     off-screen sprite pixels (x >= lineWidth) are flushed all at once in the last
+//     visible column instead of 8 pixels per cycle across HBLANK cycles.
 //  6. The border is painted at the end of the line (BordersUnit.Draw) with the
 //     colors sampled per pixel: equivalent for the colors, but the flip-flops
 //     are evaluated per 8-pixel segment (border tests: 9/19).
