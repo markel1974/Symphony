@@ -228,3 +228,32 @@ func TestSpriteCollisionBehindForeground(t *testing.T) {
 		t.Fatalf("collision $%02X, want $03", got)
 	}
 }
+
+// TestSpriteReloadFirstPixelX367 verifies the "9 sprites" reload boundary for
+// Sprite 0 (Krestage 3 / VICE spritex/testsuite cases 14-16): after finishing
+// its 24 pixels earlier on the line, Sprite 0's DMA in cycles 58-59 refills its
+// shift register in time for X=367 (beam x=375), but not X=366 (beam x=374).
+func TestSpriteReloadFirstPixelX367(t *testing.T) {
+	for _, tc := range []struct {
+		newX uint16
+		want uint8
+	}{
+		{366, 0x00},
+		{367, 0x81},
+	} {
+		h := newVICHarness(t)
+		h.setupScreen(3)
+		h.emptyForeground()
+		h.sprite(0, 100, testSpriteY, 2, 0xff)
+		h.sprite(7, tc.newX, testSpriteY, 5, 0x80)
+		h.runFrames(1)
+		h.runTo(testLine, 45) // after Sprite 0 finished at beam x 108..131, before cycle 58 DMA
+		_ = h.r(0x1e)         // clear earlier collisions
+		h.w(0x00, uint8(tc.newX))
+		h.w(0x10, 0x81) // MSB set for Sprite 0 and Sprite 7
+		h.runTo(testLine+1, 3)
+		if got := h.r(0x1e); got != tc.want {
+			t.Errorf("X=%d: collision $%02X, want $%02X", tc.newX, got, tc.want)
+		}
+	}
+}

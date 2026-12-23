@@ -748,17 +748,17 @@ func (vic *VIC) phaseSprite0DMAPhase1AndScanLineEnd() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite0DMAPhase2() {
-	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
-		vic.drawColumnBackground()
-	}
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite0) != 0 {
 		vic.sprites.ActivateSprite(0)
 		vic.sprites.ReadData(1) //ph1
-		vic.sprites.ReadData(2) //ph1
+		vic.sprites.ReadData(2) //ph2
 	} else {
 		vic.memory.AccessIdle()
+	}
+	if vic.drawLine {
+		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.drawColumnBackground()
 	}
 	if vic.sprites.GetDMAFlag(bitSprite2) != 0 {
 		vic.SetBALow()
@@ -798,9 +798,12 @@ func (vic *VIC) phaseSprite1DMAPhase2() {
 	if vic.sprites.GetDMAFlag(bitSprite1) != 0 {
 		vic.sprites.ActivateSprite(1)
 		vic.sprites.ReadData(1) //ph1
-		vic.sprites.ReadData(2) //ph1
+		vic.sprites.ReadData(2) //ph2
 	} else {
 		vic.memory.AccessIdle()
+	}
+	if vic.drawLine {
+		vic.sprites.StepOffscreen(0, false)
 	}
 	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
 		vic.SetBALow()
@@ -819,6 +822,9 @@ func (vic *VIC) phaseSprite2DMAPhase1() {
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
 	}
+	if vic.drawLine {
+		vic.sprites.StepOffscreen(8, false)
+	}
 	if vic.sprites.GetDMAFlag(bitSprite2|bitSprite3) == 0 {
 		vic.ClearBALow()
 	}
@@ -835,7 +841,7 @@ func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
 	if vic.sprites.GetDMAFlag(bitSprite2) != 0 {
 		vic.sprites.ActivateSprite(2)
 		vic.sprites.ReadData(1) //ph1
-		vic.sprites.ReadData(2) //ph1
+		vic.sprites.ReadData(2) //ph2
 	} else {
 		vic.memory.AccessIdle()
 	}
@@ -843,6 +849,7 @@ func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
 		vic.SetBALow()
 	}
 	if vic.drawLine {
+		vic.sprites.StepOffscreen(16, true)
 		// The sprites were generated cycle by cycle (DrawColumn). The border is
 		// painted here, over everything: its color was sampled in every cycle
 		// (AcquireColor) and its flip-flops at the start of each segment, so

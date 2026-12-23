@@ -60,6 +60,7 @@ type Sprite struct {
 	start            int  // beam x at which the sprite started on this line
 	exhausted        bool // the sprite has output all its pixels on this line (shift register empty)
 	reloaded         bool // after being exhausted, the sprite DMA has refilled the shift register
+	reloadedInCycle  bool // DMA completed in the current cycle: shift register can start only at pixel 7 of this cycle
 	fromFetch        bool // the current display uses the data just fetched (restart after a reload)
 }
 
@@ -145,6 +146,7 @@ func (sp *Sprite) SetData(bNum int, data uint8) {
 	sp.counter++
 	if bNum == latchData2 && sp.exhausted {
 		sp.reloaded = true
+		sp.reloadedInCycle = true
 	}
 }
 
@@ -177,6 +179,7 @@ func (sp *Sprite) startLine() {
 	sp.started = false
 	sp.exhausted = false
 	sp.reloaded = false
+	sp.reloadedInCycle = false
 	sp.fromFetch = false
 }
 
@@ -218,11 +221,21 @@ func (sp *Sprite) drawRange(latchIndex int, x0, x1, xPos int, multiColor, expand
 
 	// X comparator.
 	if !sp.started {
+		reloadedNow := sp.reloadedInCycle
+		sp.reloadedInCycle = false
 		if sp.exhausted && !sp.reloaded {
 			return false
 		}
 
-		if xPos < x0 || xPos >= x1 {
+		minX := x0
+		if sp.exhausted && reloadedNow {
+			// When DMA finishes fetching byte 2 in Phi2 of this cycle, the
+			// refilled shift register becomes eligible on the last pixel (x0+7)
+			// of this cycle (e.g. Sprite 0 at X=367 / beam x=375 in cycle 59).
+			minX = x0 + 7
+		}
+
+		if xPos < minX || xPos >= x1 {
 			return false
 		}
 

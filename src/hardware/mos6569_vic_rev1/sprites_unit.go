@@ -639,9 +639,6 @@ func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 		return
 	}
 	x1 := x0 + characterPixelWidth
-	if x1 >= sp.lineWidth {
-		x1 = spritesFlushEnd
-	}
 	latchIndex := _latchStates[sp.bufferIndex]
 	inDisplay := x0 >= 32 && x0 <= 344 && displayAccess && vc > 0
 	//vc := (sp.graphics.videoCounter - 1) & 0x03ff
@@ -660,6 +657,33 @@ func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 				sp.textBuffer.Set(vcIndex, '*') //spriteMarker
 			}
 		}
+	}
+}
+
+// StepOffscreen advances active sprites across an off-screen HBLANK beam range
+// [lineWidth+offsetFromRight, end), detecting off-screen collisions per cycle.
+//
+//go:nosplit
+func (sp *SpritesUnit) StepOffscreen(offsetFromRight int, flushToEnd bool) {
+	if sp.lineFlags == 0 {
+		return
+	}
+	x0 := sp.lineWidth + offsetFromRight
+	x1 := x0 + characterPixelWidth
+	if flushToEnd {
+		x1 = spritesFlushEnd
+	}
+	latchIndex := _latchStates[sp.bufferIndex]
+	for _, sNum := range sp.spritesData[sp.lineFlags] {
+		xPos := int(sp.mXx[sNum]) + spriteNumber
+		if int(sp.mXx[sNum]) >= sp.xLimit {
+			if !sp.sprites[sNum].isStarted() {
+				continue
+			}
+			xPos = -1
+		}
+		mask := uint8(1) << sNum
+		sp.sprites[sNum].drawRange(latchIndex, x0, x1, xPos, sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0)
 	}
 }
 
