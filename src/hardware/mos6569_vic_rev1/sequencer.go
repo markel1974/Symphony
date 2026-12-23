@@ -161,6 +161,7 @@ func NewSequencerNtsc(vic *VIC) *Sequencer {
 	return seq
 }
 
+// Start returns the first sequencer data entry used as the initial cycle in the sequence.
 func (seq *Sequencer) Start() *SequencerData {
 	return seq.data[0]
 }
@@ -170,7 +171,6 @@ func (seq *Sequencer) GetRasterYMax() uint16 {
 	return seq.rasterYMax
 }
 
-// GetLineWidth returns the width of the Sequencer instance.
 // GetSpriteXLimit returns the number of beam positions of a line (8 per
 // cycle, at most 512): a sprite X at or beyond it is never matched by the X
 // comparator (PAL: X 504..511 is never displayed).
@@ -178,6 +178,7 @@ func (seq *Sequencer) GetSpriteXLimit() int {
 	return min(len(seq.data)*8, 512)
 }
 
+// GetLineWidth returns the width of the Sequencer instance.
 func (seq *Sequencer) GetLineWidth() int {
 	return seq.lineWidth
 }

@@ -2,6 +2,12 @@
 // (testprogs/VICII, run by src/testbench: go test -run TestViceVICII ./src/testbench/).
 // Results file: testdata/vice-testprogs/results-vicii.txt.
 // Status at the time of writing: 90/168 (exitcode 18/29, screenshot 72/139).
+// Remaining 78: border 10, colorfetchbug 5, colorsplit 1, dentest 5,
+// fldscroll 2, flibug 2, rasterirq_hold 1, sb_sprite_fetch 2, sequencer-bug 1,
+// split-tests 2 screenshot + 3 exitcode, spritebug 3, spritecrunch 6,
+// spriteenable 4, spritefetchbug 1, spritesplit 11, vicii_timing 3,
+// videomode 7, plus 6 more exitcode failures (phi1timing, spritesteal,
+// spritevssprite, demusinterruptus, spritey, spritegap2/3).
 //
 //  1. [in progress] XSCROLL increased in the middle of a line: the pixels
 //     between the end of the previous column (x0 + 8 + old XSCROLL) and the
@@ -11,27 +17,66 @@
 //     Main residue of vicii_timing/vicii_reg_timing (rows BC0..BC3).
 //  2. [in progress] Failed exitcode tests (pass/fail without images): analyse
 //     them one by one and find the component at fault (VIC, CPU, CIA):
-//       VICII/split-tests/bascan, lightpen, spritescan; vicii_timing;
-//       and the other exitcode failures listed in results-vicii.txt.
+//       phi1timing (exit $FF after 2209417 cycles, close to a normal run);
+//       spritesteal and spritevssprite (both ~3.6M/3.0M cycles);
+//       spritex/demusinterruptus (2207570 cycles) and spritey (12267549);
+//       split-tests/bascan, lightpen, spritescan (47M-63M cycles, runaway);
+//       spritegap2/3 (283M cycles, runaway).
+//     The short-timeout ones (phi1timing, spritesteal, spritevssprite,
+//     demusinterruptus) end near the end of a normal frame: likely a missed
+//     final IRQ or a late badline stall. The runaways are livelocks in the
+//     IRQ loop (test never reaches its exit counter).
 //  3. Register writes inside the cycle for the non-color registers. Colors
 //     ($D020-$D02E) take effect from pixel colorWriteDelay of the cycle of the
 //     write (RasterBeam.Patch); $D011/$D016 (modes, XSCROLL), sprite X,
 //     enable, expansion, multicolor and priority bits are still applied from
 //     the column of the next cycle. Design choice to make: extend the
 //     correction after the fact (as for the colors) or draw pixel by pixel.
-//     Tests: spritesplit (ss-*-exp, ss-pri*), videomode, split-tests/modesplit.
+//     Tests: spritesplit (ss-*-exp, ss-pri*, all first differ x~126-128 =
+//     one character column after the mid-line mode/sprite writes), videomode
+//     (mid-line mode splits, 10-97 px; note the videomode readme says part of
+//     the residual delay is analog propagation and chip/temperature
+//     dependent, so a full pass may be unreachable), split-tests/modesplit.
 //  4. colorfetchbug: the CPU is one cycle ahead of the beam (the grey block is
 //     8 pixels early, the inc/dec $D020 marker one cycle early) with bad lines
 //     started after cycle 14. Investigate BA/AEC and the 6510 RDY handling.
+//     Also affects fldscroll (badline + XSCROLL races), flibug (late FLD ->
+//     blackmail), rasterirq_hold, sequencer-bug and sb_sprite_fetch.
 //  5. [done] Sprite-foreground priority ($D01B) fixed (spritepriorities/test1.prg:
 //     0 pixels differ), off-screen collision buffer expanded to 1024 px, DMA Phase 2
 //     reload armed on pixel 7 of the fetch cycle (spritex/testsuite.prg: 29/29 pass),
 //     and HBLANK cycles 61-63 stepped per cycle. Note: spritevssprite.prg and
 //     demusinterruptus.prg both write $D011 mid-line (late badline / FLD -> see #4).
-//  6. The border is painted at the end of the line (BordersUnit.Draw) with the
-//     colors sampled per pixel: equivalent for the colors, but the flip-flops
-//     are evaluated per 8-pixel segment (border tests: 9/19).
+//  6. Border (10 failures), the border is painted at the end of the line
+//     (BordersUnit.Draw) with the colors sampled per pixel: equivalent for the
+//     colors, but the flip-flops are evaluated per 8-pixel segment.
+//     Sub-groups:
+//       - border-250/251: 1 px each at x=343 (last pixel of border column 42,
+//         display/border boundary). Not the ghostbyte ($3FFF fill): a ghost
+//         would change the whole border, not one boundary pixel. It is the
+//         per-cycle right-border-open timing (border opens at cycle 56 of
+//         line n; $D021 bit 6 cannot be modelled as a per-line flag).
+//       - border-bm-idle/bm-ysh/bm-ysh2: bitmap tests with X=$C8 scrolled
+//         border, thousands of px; the idle/ghost byte fetch in the opened
+//         border and the per-segment X-scroll boundary.
+//       - vborder2-22/36: 1280/960 px starting x=32 (second border column);
+//         the vertical flip-flop (DYCMP top/bottom) resolution point.
+//       - hvborder1/2, border-mcbm: horizontal open/close timing and the
+//         mc-bitmap "double width pixel" border.
 //  7. Outside the VIC: the keyboard (c64_keyboard_rev1) pops one event per CIA
 //     port read, so press and release are consumed within one KERNAL scan and
 //     the PRG autostart ("RUN") is not seen. The testbench works around it by
 //     writing the KERNAL keyboard buffer ($0277/$C6).
+//  8. dentest/denrsel-* (4x 87040 px, first differ x=32 y=0) and
+//     den10-51-1 (64000 px): DEN changes selected mid-line by $D016 bit 4 /
+//     $D011 bit 4 (RSel) — the whole display area is off/shifted from line 0,
+//     so DEN is applied at the wrong time of the line (likely same root cause
+//     as #3: register writes applied one column late, but DEN must take
+//     effect immediately, even mid-fetch).
+//  9. colorsplit (88 px, first at x=204 y=172): mid-line $D016/$D011 mode
+//     cycling every raster with border color pokes 8 cycles apart — same root
+//     cause as #3 (mode write timing), screen area only.
+// 10. spriteenable (4), spritecrunch (6), spritebug (3), spritefetchbug (1):
+//     sprite fetch/DMA timing corner cases (sprite enable mid-line, sprite
+//     data crunching at the end of the line, fetch collisions); to triage
+//     after #2/#3/#4.
