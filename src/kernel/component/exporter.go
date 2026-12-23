@@ -344,6 +344,9 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 			continue
 		}
 		kind := typeAllowed(fieldType)
+		if kind == 0 && isFuncType(fieldType) {
+			kind = 3 // Function field: control-plane property (read the op name, optionally set by name)
+		}
 		if kind == 0 {
 			log.Printf("[warning][%s] skipping field '%s' with unsupported type '%s'", sd.Input, fieldName, fieldType)
 			continue
@@ -363,6 +366,32 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 			ReadOnly:      strings.Contains(doc, readonlyKeyword),
 			GetterBody:    sd.createPropertyGet(fieldName),
 			Kind:          kind,
+		}
+		if kind == 3 {
+			// Function field: the property value is the op name (string). A getter
+			// resolver Get<Name>Id() (string, bool) and a setter resolver
+			// Set<Name>Id(name string) error are looked up on the struct. Without a
+			// setter resolver (or when marked readonly) the property is read-only.
+			prop.FieldType = "string"
+			prop.ReadOnly = true
+			getterFunc := "Get" + capitalize(fieldName) + "Id"
+			if _, found := sd.FuncDecl[getterFunc]; found {
+				prop.GetterBody = sd.createFuncPropertyGet(getterFunc)
+			} else {
+				prop.GetterBody = `return "unavailable"`
+			}
+			setterFunc := "Set" + capitalize(fieldName) + "Id"
+			if !strings.Contains(doc, readonlyKeyword) {
+				if _, found := sd.FuncDecl[setterFunc]; found {
+					prop.ReadOnly = false
+					prop.SetterBody = sd.createFuncPropertySet(setterFunc)
+				}
+			}
+			if prop.ReadOnly {
+				prop.SetterBody = sd.createPropertySetReadOnly(sd.options.ReadOnlyVar)
+			}
+			sd.Properties = append(sd.Properties, prop)
+			continue
 		}
 		if getterFunc, found := getMethod(sd.FuncDecl, goName, []string{"Get", "get"}); found {
 			prop.GetterBody = sd.createPropertyGetFunc(getterFunc)
@@ -591,6 +620,30 @@ func (g *Generator) generateFile(inputFile string, packageName string, importNam
 		HasReferences:  len(importName) > 0,
 	}
 	return tmpl.Execute(writer, &templateData)
+}
+
+// isFuncType reports whether the given field type string represents a function
+// (e.g. "func(cpu *CPU)"). Function fields are treated as control-plane properties
+// whose value is the op name resolved through Get<Name>Id/Set<Name>Id methods.
+func isFuncType(fieldType string) bool {
+	return strings.HasPrefix(fieldType, "func(")
+}
+
+// createFuncPropertyGet builds the getter body for a function field. It delegates to
+// the resolver method (e.g. GetNextId() (string, bool)) and returns its op name, or a
+// placeholder when the resolver reports the op is unknown.
+func (sd *StructData) createFuncPropertyGet(getterFunc string) string {
+	return fmt.Sprintf(`if id, ok := s.ref.%s(); ok {
+        return id
+    }
+    return "<unknown>"`, getterFunc)
+}
+
+// createFuncPropertySet builds the setter body for a function field. It delegates to
+// the resolver method (e.g. SetNextId(name string) error) which maps the op name back
+// to the function pointer.
+func (sd *StructData) createFuncPropertySet(setterFunc string) string {
+	return fmt.Sprintf(`return s.ref.%s(v)`, setterFunc)
 }
 
 // typeAllowed determines if a given field type is supported as a base type or slice type.

@@ -94,6 +94,7 @@ func NewCPUReflect(r *CPU, factory references.IComponentFactory, parent referenc
 	_ = r.CommandAdd("TriggerIRQ", "TriggerIRQ(v) - TriggerIRQ triggers an interrupt request (IRQ) by delegating the request to the programmable interrupt controller (PIC).", r.TriggerIRQ)
 	_ = r.CommandAdd("Emulate", "Emulate() - Emulate processes one CPU cycle by invoking the next instruction handler unless the CPU is stopped.  go:nosplit", r.Emulate)
 	_ = r.CommandAdd("NMI", "NMI() - go:nosplit", r.NMI)
+	_ = r.CommandAdd("Disasm", "Disasm(addr) - Disasm decodes the instruction at addr by reading bytes from the bus. Observation-only: no CPU state is modified.", r.Disasm)
 
 	return reflector
 }
