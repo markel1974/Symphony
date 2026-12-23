@@ -14,13 +14,22 @@ const (
 	defaultKeyState = 0xff
 )
 
-// keyHoldFrames is the number of VBlank frames an injected key press is held
-// down before its matching release is applied. The C64 KERNAL samples the
-// keyboard matrix once per frame from its IRQ handler; a press and release pair
-// pushed back-to-back (e.g. by KeyboardSetCommand) would otherwise be consumed
-// within a single poll and never observed as pressed. Holding each press for
-// several frames guarantees the KERNAL sees it.
-const keyHoldFrames = 6
+const (
+	// keyHoldFrames is the number of VBlank frames an injected key press is held
+	// down before its matching release is applied. The C64 KERNAL samples the
+	// keyboard matrix once per frame from its IRQ handler; a press and release pair
+	// pushed back-to-back (e.g. by KeyboardSetCommand) would otherwise be consumed
+	// within a single poll and never observed as pressed. Holding each press for
+	// several frames guarantees the KERNAL sees it.
+	keyHoldFrames = 6
+
+	// typeReleaseGapFrames is the number of VBlank frames to wait after releasing
+	// a key before typing the next one. Without this gap, the release and the next
+	// press would happen in the same frame, and the KERNAL would only see the final
+	// state (pressed), missing the falling edge. This is critical for consecutive
+	// identical characters (e.g. "HELLO" -> the two L's).
+	typeReleaseGapFrames = 2
+)
 
 // CIA1SocketConnection is an interface for handling external interactions like IRQ triggers for CIA-1 components.
 // IRQTrigger simulates an Interrupt Request (IRQ) activation for the given event identifier.
@@ -58,6 +67,7 @@ type CIA1Socket struct {
 	hwId                      string
 	typeHoldFrames            uint32 // frames remaining to hold the currently-typed command key (0 = idle)
 	typeHoldValue             uint32 // raw event value of the key currently being held
+	typeGapFrames             uint32 // frames remaining for the release gap before typing the next key
 	selfReadDDRB              func() uint8
 	selfReadPRB               func() uint8
 	connectionIRQTrigger      func(uint32)
@@ -156,6 +166,7 @@ func (w *CIA1Socket) Reset() {
 	w.prevLPState = defaultLPState
 	w.typeHoldFrames = 0
 	w.typeHoldValue = 0
+	w.typeGapFrames = 0
 }
 
 // ReadPortA reads data from port A by combining the given parameters with internal joystick states and matrices.
@@ -317,28 +328,45 @@ func (w *CIA1Socket) typeNextKey() {
 }
 
 // typeRelease applies the deferred release for the currently held key and
-// resumes typing the next queued command event.
+// starts a gap before typing the next queued command event. The gap ensures
+// the KERNAL sees the falling edge (release) before the rising edge (next press),
+// which is critical for consecutive identical characters like "HELLO".
 func (w *CIA1Socket) typeRelease() {
 	// Clear the pressed bit to build the release event, then apply it.
 	release := w.typeHoldValue & ^uint32(0x20000)
 	w.applyKeyMatrix(release)
 	w.typeHoldValue = 0
+	w.typeGapFrames = typeReleaseGapFrames
+}
+
+// typeGapDone is called when the release gap expires. It resumes typing the
+// next queued command event.
+func (w *CIA1Socket) typeGapDone() {
 	w.typeNextKey()
 }
 
 // VBlank is called once per frame by the board's VBlankTrigger. It drives the
 // sequential command key-typing state machine: while an injected key is held it
-// counts down; when the hold expires it releases the key and types the next
-// queued command event. Physical keys are unaffected (applied directly in
-// pollKeyboard).
+// counts down; when the hold expires it releases the key and waits a gap before
+// typing the next queued command event. The gap ensures the KERNAL sees the
+// falling edge (release) before the rising edge (next press), which is critical
+// for consecutive identical characters. Physical keys are unaffected (applied
+// directly in pollKeyboard).
 func (w *CIA1Socket) VBlank() {
-	if w.typeHoldFrames == 0 {
-		// Idle: if command events are queued, start typing.
-		w.typeNextKey()
+	if w.typeHoldFrames > 0 {
+		w.typeHoldFrames--
+		if w.typeHoldFrames == 0 {
+			w.typeRelease()
+		}
 		return
 	}
-	w.typeHoldFrames--
-	if w.typeHoldFrames == 0 {
-		w.typeRelease()
+	if w.typeGapFrames > 0 {
+		w.typeGapFrames--
+		if w.typeGapFrames == 0 {
+			w.typeGapDone()
+		}
+		return
 	}
+	// Idle: if command events are queued, start typing.
+	w.typeNextKey()
 }
