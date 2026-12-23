@@ -36,7 +36,7 @@ func (er *OpBranch) InstOpJMP1(cpu *CPU) {
 		return
 	}
 	cpu.pc = (uint16(data) << 8) | cpu.ar
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // JMP indirect ($6C), 5 cycles: InstApABS (T2-T3) fetches the pointer into ar, then:
@@ -63,7 +63,7 @@ func (er *OpBranch) InstOiJMP1(cpu *CPU) {
 		return
 	}
 	cpu.pc |= uint16(data) << 8
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // JSR ($20), 6 cycles
@@ -119,7 +119,7 @@ func (er *OpBranch) InstOpJSR4(cpu *CPU) {
 	}
 	cpu.pc++
 	cpu.pc = cpu.ar | (uint16(data) << 8)
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // RTS ($60), 6 cycles
@@ -178,7 +178,7 @@ func (er *OpBranch) InstOpRTS4(cpu *CPU) {
 		return
 	}
 	cpu.pc++
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // RTI ($40), 6 cycles
@@ -239,7 +239,7 @@ func (er *OpBranch) InstOpRTI4(cpu *CPU) {
 		return
 	}
 	cpu.pc |= uint16(data) << 8
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // BRK ($00), 7 cycles
@@ -283,8 +283,8 @@ func (er *OpBranch) InstOpBRK3(cpu *CPU) {
 	cpu.sp--
 	cpu.iFlag = 1
 	if cpu.interrupts.HasNMI() {
-		cpu.interrupts.ClearNMI()   // Simulate an edge-triggered input
-		cpu.next = er.cu.InstOpNMI5 // Jump to NMI sequence
+		cpu.interrupts.ClearNMI()        // Simulate an edge-triggered input
+		cpu.next = er.cu.GetInstOpNMI5() // Jump to NMI sequence
 	} else {
 		cpu.next = er.InstOpBRK4
 	}
@@ -311,7 +311,7 @@ func (er *OpBranch) InstOpBRK5(cpu *CPU) {
 		return
 	}
 	cpu.pc |= uint16(data) << 8
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // Conditional branches: 2 cycles if not taken, 3 if taken without page crossing, 4 with page crossing.
@@ -328,7 +328,7 @@ func (er *OpBranch) InstOpBCS(cpu *CPU) {
 	}
 	cpu.pc++
 	if cpu.cFlag == 0 {
-		cpu.next = er.cu.InstOpINI
+		cpu.next = er.cu.GetInstOpINI()
 	} else {
 		cpu.next = cpu.computeBranch(data)
 	}
@@ -344,7 +344,7 @@ func (er *OpBranch) InstOpBCC(cpu *CPU) {
 	}
 	cpu.pc++
 	if cpu.cFlag != 0 {
-		cpu.next = er.cu.InstOpINI
+		cpu.next = er.cu.GetInstOpINI()
 	} else {
 		cpu.next = cpu.computeBranch(data)
 	}
@@ -360,7 +360,7 @@ func (er *OpBranch) InstOpBEQ(cpu *CPU) {
 	}
 	cpu.pc++
 	if cpu.zFlag != 0 {
-		cpu.next = er.cu.InstOpINI
+		cpu.next = er.cu.GetInstOpINI()
 	} else {
 		cpu.next = cpu.computeBranch(data)
 	}
@@ -376,7 +376,7 @@ func (er *OpBranch) InstOpBNE(cpu *CPU) {
 	}
 	cpu.pc++
 	if cpu.zFlag == 0 {
-		cpu.next = er.cu.InstOpINI
+		cpu.next = er.cu.GetInstOpINI()
 	} else {
 		cpu.next = cpu.computeBranch(data)
 	}
@@ -392,7 +392,7 @@ func (er *OpBranch) InstOpBVS(cpu *CPU) {
 	}
 	cpu.pc++
 	if cpu.vFlag == 0 {
-		cpu.next = er.cu.InstOpINI
+		cpu.next = er.cu.GetInstOpINI()
 	} else {
 		cpu.next = cpu.computeBranch(data)
 	}
@@ -408,7 +408,7 @@ func (er *OpBranch) InstOpBVC(cpu *CPU) {
 	}
 	cpu.pc++
 	if cpu.vFlag != 0 {
-		cpu.next = er.cu.InstOpINI
+		cpu.next = er.cu.GetInstOpINI()
 	} else {
 		cpu.next = cpu.computeBranch(data)
 	}
@@ -424,7 +424,7 @@ func (er *OpBranch) InstOpBMI(cpu *CPU) {
 	}
 	cpu.pc++
 	if (cpu.nFlag & 0x80) == 0 {
-		cpu.next = er.cu.InstOpINI
+		cpu.next = er.cu.GetInstOpINI()
 	} else {
 		cpu.next = cpu.computeBranch(data)
 	}
@@ -440,7 +440,7 @@ func (er *OpBranch) InstOpBPL(cpu *CPU) {
 	}
 	cpu.pc++
 	if (cpu.nFlag & 0x80) != 0 {
-		cpu.next = er.cu.InstOpINI
+		cpu.next = er.cu.GetInstOpINI()
 	} else {
 		cpu.next = cpu.computeBranch(data)
 	}
@@ -458,7 +458,7 @@ func (er *OpBranch) InstOpBRAnp(cpu *CPU) {
 		return
 	}
 	cpu.pc = cpu.ar
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpBRAbp is taken-branch T3, backward branch crossing a page: dummy read at PC (the next opcode),
@@ -482,7 +482,7 @@ func (er *OpBranch) InstOpBRAbp1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc + stackAddr); !ok {
 		return
 	}
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpBRAfp is taken-branch T3, forward branch crossing a page: dummy read at PC (the next opcode),
@@ -506,5 +506,5 @@ func (er *OpBranch) InstOpBRAfp1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc - stackAddr); !ok {
 		return
 	}
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }

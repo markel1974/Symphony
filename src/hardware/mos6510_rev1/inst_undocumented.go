@@ -6,18 +6,26 @@ import (
 
 // Undocumented functions
 
-// NOP
+// OpUndocumented handles undocumented operations for a control unit.
+type OpUndocumented struct {
+	cu *ControlUnit
+}
+
+// NewOpUndocumented returns a new OpUndocumented using the provided control unit.
+func NewOpUndocumented(cu *ControlUnit) *OpUndocumented {
+	return &OpUndocumented{cu: cu}
+}
 
 // InstOiNOP is NOP #imm (SKB): $80 $82 $89 $C2 $E2. T2: reads the immediate
 // operand at PC (discarded), PC++; no register or flag changes.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiNOP(cpu *CPU) {
+func (er *OpUndocumented) InstOiNOP(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
 	cpu.pc++
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOaNOP is the last cycle of the NOPs with a memory operand (zp $04 $44 $64,
@@ -25,11 +33,11 @@ func (er *ControlUnit) InstOiNOP(cpu *CPU) {
 // the effective address ar and discards the value; no register or flag changes.
 //
 //go:nosplit
-func (er *ControlUnit) InstOaNOP(cpu *CPU) {
+func (er *OpUndocumented) InstOaNOP(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.ar); !ok {
 		return
 	}
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // Load A/X
@@ -38,7 +46,7 @@ func (er *ControlUnit) InstOaNOP(cpu *CPU) {
 // it into both A and X; sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLAX(cpu *CPU) {
+func (er *OpUndocumented) InstOpLAX(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -47,7 +55,7 @@ func (er *ControlUnit) InstOpLAX(cpu *CPU) {
 	cpu.a = cpu.x
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // Store A/X
@@ -55,9 +63,9 @@ func (er *ControlUnit) InstOpLAX(cpu *CPU) {
 // InstOpSAX is SAX (AXS): $83 $87 $8F $97. Writes A & X to ar; no flags change.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpSAX(cpu *CPU) {
+func (er *OpUndocumented) InstOpSAX(cpu *CPU) {
 	cpu.bus.Write(cpu.ar, cpu.a&cpu.x)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // ASL/ORA
@@ -66,14 +74,14 @@ func (er *ControlUnit) InstOpSAX(cpu *CPU) {
 // rmw <<= 1 (C = old bit 7), writes rmw to ar, then A |= rmw; sets N and Z from A.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpSLO(cpu *CPU) {
+func (er *OpUndocumented) InstOpSLO(cpu *CPU) {
 	cpu.cFlag = cpu.rmw & 0x80
 	cpu.rmw <<= 1
 	cpu.bus.Write(cpu.ar, cpu.rmw)
 	cpu.a |= cpu.rmw
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // ROL/AND
@@ -82,7 +90,7 @@ func (er *ControlUnit) InstOpSLO(cpu *CPU) {
 // left through C (C = old bit 7), writes rmw to ar, then A &= rmw; sets N and Z from A.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpRLA(cpu *CPU) {
+func (er *OpUndocumented) InstOpRLA(cpu *CPU) {
 	tmp := cpu.rmw & 0x80
 	if cpu.cFlag != 0 {
 		cpu.rmw = (cpu.rmw << 1) | 0x1
@@ -94,7 +102,7 @@ func (er *ControlUnit) InstOpRLA(cpu *CPU) {
 	cpu.a &= cpu.rmw
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // LSR/EOR
@@ -103,14 +111,14 @@ func (er *ControlUnit) InstOpRLA(cpu *CPU) {
 // rmw >>= 1 (C = old bit 0), writes rmw to ar, then A ^= rmw; sets N and Z from A.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpSRE(cpu *CPU) {
+func (er *OpUndocumented) InstOpSRE(cpu *CPU) {
 	cpu.cFlag = cpu.rmw & 0x1
 	cpu.rmw >>= 1
 	cpu.bus.Write(cpu.ar, cpu.rmw)
 	cpu.a ^= cpu.rmw
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // ROR/ADC
@@ -119,7 +127,7 @@ func (er *ControlUnit) InstOpSRE(cpu *CPU) {
 // right through C (C = old bit 0), writes rmw to ar, then ADC rmw (doADC, honours D).
 //
 //go:nosplit
-func (er *ControlUnit) InstOpRRA(cpu *CPU) {
+func (er *OpUndocumented) InstOpRRA(cpu *CPU) {
 	tmp := cpu.rmw & 0x1
 	if cpu.cFlag != 0 {
 		cpu.rmw = (cpu.rmw >> 1) | 0x80
@@ -129,7 +137,7 @@ func (er *ControlUnit) InstOpRRA(cpu *CPU) {
 	cpu.cFlag = tmp
 	cpu.bus.Write(cpu.ar, cpu.rmw)
 	cpu.doADC(cpu.rmw)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // DEC/CMP
@@ -139,7 +147,7 @@ func (er *ControlUnit) InstOpRRA(cpu *CPU) {
 // ar is reused to hold the 16-bit subtraction result.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpDCP(cpu *CPU) {
+func (er *OpUndocumented) InstOpDCP(cpu *CPU) {
 	cpu.rmw--
 	cpu.bus.Write(cpu.ar, cpu.rmw)
 	cpu.ar = uint16(cpu.a) - uint16(cpu.rmw)
@@ -151,25 +159,25 @@ func (er *ControlUnit) InstOpDCP(cpu *CPU) {
 	} else {
 		cpu.cFlag = 0
 	}
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpISB is the final write of ISC (ISB/INS): $E3 $E7 $EF $F3 $F7 $FB $FF.
 // rmw++, writes rmw to ar, then SBC rmw (doSBC, honours D).
 //
 //go:nosplit
-func (er *ControlUnit) InstOpISB(cpu *CPU) {
+func (er *OpUndocumented) InstOpISB(cpu *CPU) {
 	cpu.rmw++
 	cpu.bus.Write(cpu.ar, cpu.rmw)
 	cpu.doSBC(cpu.rmw)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOiANC is ANC (AAC) #imm: $0B $2B. T2: reads the operand at PC, PC++;
 // A &= imm, sets N and Z, and C = bit 7 of the result.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiANC(cpu *CPU) {
+func (er *OpUndocumented) InstOiANC(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -179,14 +187,14 @@ func (er *ControlUnit) InstOiANC(cpu *CPU) {
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
 	cpu.cFlag = cpu.nFlag & 0x80
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOiASR is ALR (ASR) #imm: $4B. T2: reads the operand at PC, PC++;
 // A &= imm, then LSR A (C = bit 0 of the AND result); sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiASR(cpu *CPU) {
+func (er *OpUndocumented) InstOiASR(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -197,7 +205,7 @@ func (er *ControlUnit) InstOiASR(cpu *CPU) {
 	cpu.a >>= 1
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOiARR is ARR #imm: $6B. T2: reads the operand at PC, PC++; A = (A & imm)
@@ -205,7 +213,7 @@ func (er *ControlUnit) InstOiASR(cpu *CPU) {
 // Decimal (D=1): N = old C, Z from the rotated value, V = bit 6 changed, then BCD fixups.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiARR(cpu *CPU) {
+func (er *OpUndocumented) InstOiARR(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -242,14 +250,14 @@ func (er *ControlUnit) InstOiARR(cpu *CPU) {
 			cpu.cFlag = 0
 		}
 	}
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOiANE is ANE (XAA) #imm: $8B. T2: reads the operand at PC, PC++;
 // A = (A | $EE) & X & imm (magic constant $EE); sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiANE(cpu *CPU) {
+func (er *OpUndocumented) InstOiANE(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -258,14 +266,14 @@ func (er *ControlUnit) InstOiANE(cpu *CPU) {
 	cpu.a = (cpu.a | 0xee) & cpu.x & data
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOiLXA is LXA (OAL/ATX) #imm: $AB. T2: reads the operand at PC, PC++;
 // A = X = (A | $EE) & imm (magic constant $EE); sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOiLXA(cpu *CPU) {
+func (er *OpUndocumented) InstOiLXA(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -275,14 +283,14 @@ func (er *ControlUnit) InstOiLXA(cpu *CPU) {
 	cpu.a = cpu.x
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOiSBX is SBX (AXS) #imm: $CB. T2: reads the operand at PC, PC++;
 // X = (A & X) - imm (no borrow-in, D ignored); N,Z from X, C = (A & X >= imm).
 //
 //go:nosplit
-func (er *ControlUnit) InstOiSBX(cpu *CPU) {
+func (er *OpUndocumented) InstOiSBX(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.pc)
 	if !ok {
 		return
@@ -298,14 +306,14 @@ func (er *ControlUnit) InstOiSBX(cpu *CPU) {
 	} else {
 		cpu.cFlag = 0
 	}
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpLAS is LAS (LAR): $BB. Reads the operand at ar; SP = A = X = mem & SP;
 // sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpLAS(cpu *CPU) {
+func (er *OpUndocumented) InstOpLAS(cpu *CPU) {
 	data, ok := cpu.bus.Read(cpu.ar)
 	if !ok {
 		return
@@ -315,7 +323,7 @@ func (er *ControlUnit) InstOpLAS(cpu *CPU) {
 	cpu.a = cpu.x
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // unstableStoreAddr returns the write address of the unstable stores SHA, SHX,
@@ -336,39 +344,39 @@ func unstableStoreAddr(cpu *CPU, d uint8) uint16 {
 // unstableStoreAddr; no flags change.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpSHS(cpu *CPU) {
+func (er *OpUndocumented) InstOpSHS(cpu *CPU) {
 	cpu.sp = cpu.a & cpu.x
 	d := uint8((cpu.ar2 + 1) & uint16(cpu.sp))
 	cpu.bus.Write(unstableStoreAddr(cpu, d), d)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpSHY is SHY (SAY): $9C. Writes Y & (H+1) to unstableStoreAddr; no flags change.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpSHY(cpu *CPU) {
+func (er *OpUndocumented) InstOpSHY(cpu *CPU) {
 	d := uint8(uint16(cpu.y) & (cpu.ar2 + 1))
 	cpu.bus.Write(unstableStoreAddr(cpu, d), d)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpSHX is SHX (SXA): $9E. Writes X & (H+1) to unstableStoreAddr; no flags change.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpSHX(cpu *CPU) {
+func (er *OpUndocumented) InstOpSHX(cpu *CPU) {
 	d := uint8(uint16(cpu.x) & (cpu.ar2 + 1))
 	cpu.bus.Write(unstableStoreAddr(cpu, d), d)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpSHA is SHA (AHX/AXA): $93 $9F. Writes A & X & (H+1) to unstableStoreAddr
 // (not always ar: its high byte is replaced on page cross); no flags change.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpSHA(cpu *CPU) {
+func (er *OpUndocumented) InstOpSHA(cpu *CPU) {
 	d := uint8(uint16(cpu.a) & uint16(cpu.x) & (cpu.ar2 + 1))
 	cpu.bus.Write(unstableStoreAddr(cpu, d), d)
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // JAM (KIL/HLT: $02 $12 $22 $32 $42 $52 $62 $72 $92 $B2 $D2 $F2) locks the
@@ -388,7 +396,7 @@ func (er *ControlUnit) InstOpSHA(cpu *CPU) {
 // InstOpJAM is the second cycle of a JAM opcode: the CPU locks up.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpJAM(cpu *CPU) {
+func (er *OpUndocumented) InstOpJAM(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -402,7 +410,7 @@ func (er *ControlUnit) InstOpJAM(cpu *CPU) {
 // InstOpJAM1 reads $FFFF while locked.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpJAM1(cpu *CPU) {
+func (er *OpUndocumented) InstOpJAM1(cpu *CPU) {
 	if er.jamReset(cpu) {
 		return
 	}
@@ -415,7 +423,7 @@ func (er *ControlUnit) InstOpJAM1(cpu *CPU) {
 // InstOpJAM2 reads $FFFE while locked.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpJAM2(cpu *CPU) {
+func (er *OpUndocumented) InstOpJAM2(cpu *CPU) {
 	if er.jamReset(cpu) {
 		return
 	}
@@ -428,7 +436,7 @@ func (er *ControlUnit) InstOpJAM2(cpu *CPU) {
 // InstOpJAM3 reads $FFFE again while locked.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpJAM3(cpu *CPU) {
+func (er *OpUndocumented) InstOpJAM3(cpu *CPU) {
 	if er.jamReset(cpu) {
 		return
 	}
@@ -441,7 +449,7 @@ func (er *ControlUnit) InstOpJAM3(cpu *CPU) {
 // InstOpJAM4 reads $FFFF on every cycle until RESET.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpJAM4(cpu *CPU) {
+func (er *OpUndocumented) InstOpJAM4(cpu *CPU) {
 	if er.jamReset(cpu) {
 		return
 	}
@@ -452,7 +460,7 @@ func (er *ControlUnit) InstOpJAM4(cpu *CPU) {
 // does at the instruction boundary (edge-triggered: clear, then reset).
 //
 //go:nosplit
-func (er *ControlUnit) jamReset(cpu *CPU) bool {
+func (er *OpUndocumented) jamReset(cpu *CPU) bool {
 	if !cpu.interrupts.HasReset() {
 		return false
 	}

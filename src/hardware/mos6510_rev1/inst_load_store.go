@@ -821,7 +821,7 @@ func (er *OpLoad) InstOpLDA(cpu *CPU) {
 	cpu.a = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOiLDA is T2 of LDA #imm: reads the immediate at PC, PC++, loads it into A and sets N/Z.
@@ -836,7 +836,7 @@ func (er *OpLoad) InstOiLDA(cpu *CPU) {
 	cpu.a = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpLDX is the last cycle of LDX with a memory operand: reads ar into X and sets N/Z.
@@ -850,7 +850,7 @@ func (er *OpLoad) InstOpLDX(cpu *CPU) {
 	cpu.x = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOiLDX is T2 of LDX #imm: reads the immediate at PC, PC++, loads it into X and sets N/Z.
@@ -865,7 +865,7 @@ func (er *OpLoad) InstOiLDX(cpu *CPU) {
 	cpu.x = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpLDY is the last cycle of LDY with a memory operand: reads ar into Y and sets N/Z.
@@ -879,7 +879,7 @@ func (er *OpLoad) InstOpLDY(cpu *CPU) {
 	cpu.y = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOiLDY is T2 of LDY #imm: reads the immediate at PC, PC++, loads it into Y and sets N/Z.
@@ -894,7 +894,7 @@ func (er *OpLoad) InstOiLDY(cpu *CPU) {
 	cpu.y = data
 	cpu.nFlag = data
 	cpu.zFlag = data
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // Store
@@ -904,7 +904,7 @@ func (er *OpLoad) InstOiLDY(cpu *CPU) {
 //go:nosplit
 func (er *OpLoad) InstOpSTA(cpu *CPU) {
 	cpu.bus.Write(cpu.ar, cpu.a)
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpSTX is the last cycle of STX: writes X to ar.
@@ -912,7 +912,7 @@ func (er *OpLoad) InstOpSTA(cpu *CPU) {
 //go:nosplit
 func (er *OpLoad) InstOpSTX(cpu *CPU) {
 	cpu.bus.Write(cpu.ar, cpu.x)
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpSTY is the last cycle of STY: writes Y to ar.
@@ -920,7 +920,7 @@ func (er *OpLoad) InstOpSTX(cpu *CPU) {
 //go:nosplit
 func (er *OpLoad) InstOpSTY(cpu *CPU) {
 	cpu.bus.Write(cpu.ar, cpu.y)
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 /*

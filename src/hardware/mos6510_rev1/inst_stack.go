@@ -1,11 +1,19 @@
 package mos6510_rev1
 
-// Stack
+// OpStack manages stack-related operations for a control unit.
+type OpStack struct {
+	cu *ControlUnit
+}
+
+// NewOpStack creates an OpStack bound to the provided control unit.
+func NewOpStack(cu *ControlUnit) *OpStack {
+	return &OpStack{cu: cu}
+}
 
 // InstOpPHA is T2 of PHA ($48): dummy read at PC.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpPHA(cpu *CPU) {
+func (er *OpStack) InstOpPHA(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -15,16 +23,16 @@ func (er *ControlUnit) InstOpPHA(cpu *CPU) {
 // InstOpPHA1 is T3 of PHA: pushes A ($0100+S), S-1.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpPHA1(cpu *CPU) {
+func (er *OpStack) InstOpPHA1(cpu *CPU) {
 	cpu.bus.Write(uint16(cpu.sp)|stackAddr, cpu.a)
 	cpu.sp--
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpPLA is T2 of PLA ($68): dummy read at PC.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpPLA(cpu *CPU) {
+func (er *OpStack) InstOpPLA(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -34,7 +42,7 @@ func (er *ControlUnit) InstOpPLA(cpu *CPU) {
 // InstOpPLA1 is T3 of PLA: dummy read of the stack at $0100+S, then S+1.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpPLA1(cpu *CPU) {
+func (er *OpStack) InstOpPLA1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr); !ok {
 		return
 	}
@@ -45,7 +53,7 @@ func (er *ControlUnit) InstOpPLA1(cpu *CPU) {
 // InstOpPLA2 is T4 of PLA: pulls A from $0100+S; sets N and Z.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpPLA2(cpu *CPU) {
+func (er *OpStack) InstOpPLA2(cpu *CPU) {
 	data, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr)
 	if !ok {
 		return
@@ -53,13 +61,13 @@ func (er *ControlUnit) InstOpPLA2(cpu *CPU) {
 	cpu.a = data
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpPHP is T2 of PHP ($08): dummy read at PC.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpPHP(cpu *CPU) {
+func (er *OpStack) InstOpPHP(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -69,17 +77,17 @@ func (er *ControlUnit) InstOpPHP(cpu *CPU) {
 // InstOpPHP1 is T3 of PHP: pushes P with B and bit 5 set, S-1.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpPHP1(cpu *CPU) {
+func (er *OpStack) InstOpPHP1(cpu *CPU) {
 	data := cpu.pushFlags(true)
 	cpu.bus.Write((uint16(cpu.sp)&0xff)|stackAddr, data)
 	cpu.sp--
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
 
 // InstOpPLP is T2 of PLP ($28): dummy read at PC.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpPLP(cpu *CPU) {
+func (er *OpStack) InstOpPLP(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -89,7 +97,7 @@ func (er *ControlUnit) InstOpPLP(cpu *CPU) {
 // InstOpPLP1 is T3 of PLP: dummy read of the stack at $0100+S, then S+1.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpPLP1(cpu *CPU) {
+func (er *OpStack) InstOpPLP1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr); !ok {
 		return
 	}
@@ -102,7 +110,7 @@ func (er *ControlUnit) InstOpPLP1(cpu *CPU) {
 // OpFlagIrqDisabled / OpFlagIrqEnabled tell the next InstOpINI to use the old value.
 //
 //go:nosplit
-func (er *ControlUnit) InstOpPLP2(cpu *CPU) {
+func (er *OpStack) InstOpPLP2(cpu *CPU) {
 	data, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr)
 	if !ok {
 		return
@@ -114,5 +122,5 @@ func (er *ControlUnit) InstOpPLP2(cpu *CPU) {
 	} else if iFlagPrev != 0 && cpu.iFlag == 0 {
 		cpu.opFlags |= OpFlagIrqEnabled
 	}
-	cpu.next = er.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }

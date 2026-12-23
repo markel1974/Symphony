@@ -89,5 +89,5 @@ func (er *OpIrq) InstOpIRQ6(cpu *CPU) {
 		return
 	}
 	cpu.pc |= uint16(data) << 8
-	cpu.next = er.cu.InstOpINI
+	cpu.next = er.cu.GetInstOpINI()
 }
