@@ -10,50 +10,50 @@ func NewOpStack(cu *ControlUnit) *OpStack {
 	return &OpStack{cu: cu}
 }
 
-// InstOpPHA is T2 of PHA ($48): dummy read at PC.
+// OpPHA is T2 of PHA ($48): dummy read at PC.
 //
 //go:nosplit
-func (er *OpStack) InstOpPHA(cpu *CPU) {
+func (er *OpStack) OpPHA(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
-	cpu.next = er.InstOpPHA1
+	cpu.next = er.microOpPHA1
 }
 
-// InstOpPHA1 is T3 of PHA: pushes A ($0100+S), S-1.
+// microOpPHA1 is T3 of PHA: pushes A ($0100+S), S-1.
 //
 //go:nosplit
-func (er *OpStack) InstOpPHA1(cpu *CPU) {
+func (er *OpStack) microOpPHA1(cpu *CPU) {
 	cpu.bus.Write(uint16(cpu.sp)|stackAddr, cpu.a)
 	cpu.sp--
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOpPLA is T2 of PLA ($68): dummy read at PC.
+// OpPLA is T2 of PLA ($68): dummy read at PC.
 //
 //go:nosplit
-func (er *OpStack) InstOpPLA(cpu *CPU) {
+func (er *OpStack) OpPLA(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
-	cpu.next = er.InstOpPLA1
+	cpu.next = er.microOpPLA1
 }
 
-// InstOpPLA1 is T3 of PLA: dummy read of the stack at $0100+S, then S+1.
+// microOpPLA1 is T3 of PLA: dummy read of the stack at $0100+S, then S+1.
 //
 //go:nosplit
-func (er *OpStack) InstOpPLA1(cpu *CPU) {
+func (er *OpStack) microOpPLA1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr); !ok {
 		return
 	}
 	cpu.sp++
-	cpu.next = er.InstOpPLA2
+	cpu.next = er.microOpPLA2
 }
 
-// InstOpPLA2 is T4 of PLA: pulls A from $0100+S; sets N and Z.
+// microOpPLA2 is T4 of PLA: pulls A from $0100+S; sets N and Z.
 //
 //go:nosplit
-func (er *OpStack) InstOpPLA2(cpu *CPU) {
+func (er *OpStack) microOpPLA2(cpu *CPU) {
 	data, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr)
 	if !ok {
 		return
@@ -61,56 +61,56 @@ func (er *OpStack) InstOpPLA2(cpu *CPU) {
 	cpu.a = data
 	cpu.nFlag = cpu.a
 	cpu.zFlag = cpu.a
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOpPHP is T2 of PHP ($08): dummy read at PC.
+// OpPHP is T2 of PHP ($08): dummy read at PC.
 //
 //go:nosplit
-func (er *OpStack) InstOpPHP(cpu *CPU) {
+func (er *OpStack) OpPHP(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
-	cpu.next = er.InstOpPHP1
+	cpu.next = er.microOpPHP1
 }
 
-// InstOpPHP1 is T3 of PHP: pushes P with B and bit 5 set, S-1.
+// microOpPHP1 is T3 of PHP: pushes P with B and bit 5 set, S-1.
 //
 //go:nosplit
-func (er *OpStack) InstOpPHP1(cpu *CPU) {
+func (er *OpStack) microOpPHP1(cpu *CPU) {
 	data := cpu.pushFlags(true)
 	cpu.bus.Write((uint16(cpu.sp)&0xff)|stackAddr, data)
 	cpu.sp--
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOpPLP is T2 of PLP ($28): dummy read at PC.
+// OpPLP is T2 of PLP ($28): dummy read at PC.
 //
 //go:nosplit
-func (er *OpStack) InstOpPLP(cpu *CPU) {
+func (er *OpStack) OpPLP(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
-	cpu.next = er.InstOpPLP1
+	cpu.next = er.microOpPLP1
 }
 
-// InstOpPLP1 is T3 of PLP: dummy read of the stack at $0100+S, then S+1.
+// microOpPLP1 is T3 of PLP: dummy read of the stack at $0100+S, then S+1.
 //
 //go:nosplit
-func (er *OpStack) InstOpPLP1(cpu *CPU) {
+func (er *OpStack) microOpPLP1(cpu *CPU) {
 	if _, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr); !ok {
 		return
 	}
 	cpu.sp++
-	cpu.next = er.InstOpPLP2
+	cpu.next = er.microOpPLP2
 }
 
-// InstOpPLP2 is T4 of PLP: pulls P from $0100+S (B and bit 5 are not stored). A change
+// microOpPLP2 is T4 of PLP: pulls P from $0100+S (B and bit 5 are not stored). A change
 // of I affects interrupt recognition only after the next instruction:
-// OpFlagIrqDisabled / OpFlagIrqEnabled tell the next InstOpINI to use the old value.
+// OpFlagIrqDisabled / OpFlagIrqEnabled tell the next OpINI to use the old value.
 //
 //go:nosplit
-func (er *OpStack) InstOpPLP2(cpu *CPU) {
+func (er *OpStack) microOpPLP2(cpu *CPU) {
 	data, ok := cpu.bus.Read(uint16(cpu.sp) | stackAddr)
 	if !ok {
 		return
@@ -122,5 +122,5 @@ func (er *OpStack) InstOpPLP2(cpu *CPU) {
 	} else if iFlagPrev != 0 && cpu.iFlag == 0 {
 		cpu.opFlags |= OpFlagIrqEnabled
 	}
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }

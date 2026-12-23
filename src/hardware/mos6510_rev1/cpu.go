@@ -11,7 +11,7 @@ import (
 // control unit). CreateModeTable/CreateOpTable return the 256-entry tables indexed by
 // opcode: addressing-mode micro-ops (entered after the opcode fetch) and operation
 // micro-ops (entered when the address is ready). GetOpId/GetOpFn map micro-ops to names
-// and back (state introspection). The GetInstOp* accessors return the micro-ops the
+// and back (state introspection). The GetOp* accessors return the micro-ops the
 // CPU refers to directly: INI (opcode fetch, T1 of every instruction), Halt (RDY low),
 // NMI and IRQ (interrupt sequences), and the taken-branch continuations BRAbp (backward,
 // page crossed), BRAfp (forward, page crossed), BRAnp (no page crossing).
@@ -26,21 +26,21 @@ type IControlUnit interface {
 
 	GetOpId(func(cpu *CPU)) (string, bool)
 
-	GetInstOpINI() func(cpu *CPU)
+	GetOpINI() func(cpu *CPU)
 
-	GetInstOpHalt() func(cpu *CPU)
+	GetOpHalt() func(cpu *CPU)
 
-	GetInstOpNMI() func(cpu *CPU)
+	GetOpNMI() func(cpu *CPU)
 
-	GetInstOpIRQ() func(cpu *CPU)
+	GetOpIRQ() func(cpu *CPU)
 
-	GetInstOpRESET() func(cpu *CPU)
+	GetOpRESET() func(cpu *CPU)
 
-	GetInstOpBRAbp() func(cpu *CPU)
+	GetOpBRAbp() func(cpu *CPU)
 
-	GetInstOpBRAfp() func(cpu *CPU)
+	GetOpBRAfp() func(cpu *CPU)
 
-	GetInstOpBRAnp() func(cpu *CPU)
+	GetOpBRAnp() func(cpu *CPU)
 }
 
 //https://web.archive.org/web/20221112220344if_/http://archive.6502.org/datasheets/synertek_programming_manual.pdf
@@ -121,14 +121,14 @@ func (cpu *CPU) Setup() error {
 	cpu.opTable = cpu.control.CreateOpTable()
 	cpu.modeTable = cpu.control.CreateModeTable()
 
-	cpu.instOpINI = cpu.control.GetInstOpINI()
-	cpu.instOpHalt = cpu.control.GetInstOpHalt()
-	cpu.instOpNMI = cpu.control.GetInstOpNMI()
-	cpu.instOpIRQ = cpu.control.GetInstOpIRQ()
-	cpu.instOpRESET = cpu.control.GetInstOpRESET()
-	cpu.instOpBRAbp = cpu.control.GetInstOpBRAbp()
-	cpu.instOpBRAfp = cpu.control.GetInstOpBRAfp()
-	cpu.instOpBRAnp = cpu.control.GetInstOpBRAnp()
+	cpu.instOpINI = cpu.control.GetOpINI()
+	cpu.instOpHalt = cpu.control.GetOpHalt()
+	cpu.instOpNMI = cpu.control.GetOpNMI()
+	cpu.instOpIRQ = cpu.control.GetOpIRQ()
+	cpu.instOpRESET = cpu.control.GetOpRESET()
+	cpu.instOpBRAbp = cpu.control.GetOpBRAbp()
+	cpu.instOpBRAfp = cpu.control.GetOpBRAfp()
+	cpu.instOpBRAnp = cpu.control.GetOpBRAnp()
 	return nil
 }
 
@@ -231,7 +231,7 @@ func (cpu *CPU) SetRDYLow(rdyLow bool) {
 }
 
 // setModeHalt stops the CPU (RDY low on a read): it saves the micro-op whose read
-// failed and runs InstOpHalt until SetRDYLow(false).
+// failed and runs OpHalt until SetRDYLow(false).
 func (cpu *CPU) setModeHalt() {
 	if cpu.savedNext == nil {
 		cpu.savedNext = cpu.next

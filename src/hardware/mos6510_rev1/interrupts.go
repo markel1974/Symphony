@@ -150,7 +150,7 @@ func (i *Interrupts) HasNMI() bool {
 	return i.all.BitCheck(intrNmiBit)
 }
 
-// Compute is called by InstOpINI at the instruction boundary and starts the highest
+// Compute is called by OpINI at the instruction boundary and starts the highest
 // priority pending sequence (RESET, then NMI, then IRQ), returning true if one started.
 // An interrupt is recognized only if asserted at least 2 cycles before (3 with
 // OpFlagIntDelayed, e.g. after a taken branch without page crossing). IRQ uses the I

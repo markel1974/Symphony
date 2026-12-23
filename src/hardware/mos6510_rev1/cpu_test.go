@@ -74,7 +74,7 @@ func TestCPU_Reset(t *testing.T) {
 	cpu.sp = 0xff
 	cpu.Reset()
 
-	// Reset() starts the 7-cycle sequence: the CPU is at T1 (InstOpRESET).
+	// Reset() starts the 7-cycle sequence: the CPU is at T1 (OpRESET).
 	assert.True(t, samePtr(cpu.next, cpu.instOpRESET))
 	assert.Equal(t, uint8(0), cpu.opFlags)
 	assert.False(t, cpu.interrupts.HasIrqBreaker())

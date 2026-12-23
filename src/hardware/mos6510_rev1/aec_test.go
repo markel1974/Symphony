@@ -155,7 +155,7 @@ func TestAEC_ReadDirectBypassesDisconnect(t *testing.T) {
 // high and the bus is reconnected.
 func TestAEC_ProgramFetchNoProgressWhileLow(t *testing.T) {
 	// Program: LDA $0200 abs (AD 00 02). With AEC low the fetch at $1000
-	// fails (ok=false), so InstOpINI returns without side effect and the CPU
+	// fails (ok=false), so OpINI returns without side effect and the CPU
 	// repeats it. PC must not move.
 	h := newAECHarness(t, 0xAD, 0x00, 0x02)
 	h.cpu.SetAECLow(true)

@@ -16,14 +16,14 @@ func NewOpBase(cu *ControlUnit) *OpBase {
 	return &OpBase{cu: cu}
 }
 
-// InstOpHalt is the micro-op of a CPU stopped by RDY low: it does nothing and performs
+// OpHalt is the micro-op of a CPU stopped by RDY low: it does nothing and performs
 // no bus access. SetRDYLow(false) restores the micro-op saved by setModeHalt.
 //
 //go:nosplit
-func (er *OpBase) InstOpHalt(_ *CPU) {
+func (er *OpBase) OpHalt(_ *CPU) {
 }
 
-// InstOpINI is T1 of every instruction: the opcode fetch at PC, PC+1, then dispatch to
+// OpINI is T1 of every instruction: the opcode fetch at PC, PC+1, then dispatch to
 // the addressing mode of the opcode (modeTable). Interrupts are recognized here, at the
 // instruction boundary (Interrupts.Compute, using the opFlags left by the previous
 // instruction): RESET, NMI and IRQ replace the fetch with their own sequence. With RDY
@@ -35,7 +35,7 @@ func (er *OpBase) InstOpHalt(_ *CPU) {
 // Writes are not stopped by RDY, as on the 6510.
 //
 //go:nosplit
-func (er *OpBase) InstOpINI(cpu *CPU) {
+func (er *OpBase) OpINI(cpu *CPU) {
 	// https://www.zimmers.net/cbmpics/cbm/c64/vic-ii.txt
 	// Interrupts are only recognized if the RDY line is high
 	if cpu.rdyLow {
@@ -69,16 +69,16 @@ func (er *OpBase) InstOpINI(cpu *CPU) {
 // The three dummy stack reads leave S decremented by 3 (the reset handler starts
 // with S=$FD when reset came from S=$00). The dummy reads model the internal state
 // machine that clears the stack and synchronizes the pipeline; the vector fetches
-// are real bus accesses. After T7 the CPU enters InstOpINI (opcode fetch of the
+// are real bus accesses. After T7 the CPU enters OpINI (opcode fetch of the
 // reset handler).
 //
 // The accesses use bus.Read (not ReadDirect) so that RDY low is honoured during
 // the sequence, matching the behaviour of the real chip.
 
-// InstOpRESET is T1 of the RESET sequence: dummy read at PC, PC not incremented.
+// OpRESET is T1 of the RESET sequence: dummy read at PC, PC not incremented.
 //
 //go:nosplit
-func (er *OpBase) InstOpRESET(cpu *CPU) {
+func (er *OpBase) OpRESET(cpu *CPU) {
 	//internal operation
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
@@ -86,7 +86,7 @@ func (er *OpBase) InstOpRESET(cpu *CPU) {
 	cpu.next = er.microOpRESET1
 }
 
-// InstOpRESET1 is T2: dummy read at PC.
+// OpRESET1 is T2: dummy read at PC.
 //
 //go:nosplit
 func (er *OpBase) microOpRESET1(cpu *CPU) {
@@ -97,7 +97,7 @@ func (er *OpBase) microOpRESET1(cpu *CPU) {
 	cpu.next = er.microOpRESET2
 }
 
-// InstOpRESET2 is T3: dummy read at stack ($0100+S), S-1.
+// OpRESET2 is T3: dummy read at stack ($0100+S), S-1.
 //
 //go:nosplit
 func (er *OpBase) microOpRESET2(cpu *CPU) {
@@ -109,7 +109,7 @@ func (er *OpBase) microOpRESET2(cpu *CPU) {
 	cpu.next = er.microOpRESET3
 }
 
-// InstOpRESET3 is T4: dummy read at stack ($0100+S), S-1.
+// OpRESET3 is T4: dummy read at stack ($0100+S), S-1.
 //
 //go:nosplit
 func (er *OpBase) microOpRESET3(cpu *CPU) {
@@ -121,7 +121,7 @@ func (er *OpBase) microOpRESET3(cpu *CPU) {
 	cpu.next = er.microOpRESET4
 }
 
-// InstOpRESET4 is T5: dummy read at stack ($0100+S), S-1.
+// OpRESET4 is T5: dummy read at stack ($0100+S), S-1.
 //
 //go:nosplit
 func (er *OpBase) microOpRESET4(cpu *CPU) {
@@ -133,7 +133,7 @@ func (er *OpBase) microOpRESET4(cpu *CPU) {
 	cpu.next = er.microOpRESET5
 }
 
-// InstOpRESET5 is T6: reads the RESET vector low byte at $FFFC into PCL.
+// OpRESET5 is T6: reads the RESET vector low byte at $FFFC into PCL.
 //
 //go:nosplit
 func (er *OpBase) microOpRESET5(cpu *CPU) {
@@ -147,7 +147,7 @@ func (er *OpBase) microOpRESET5(cpu *CPU) {
 	cpu.next = er.microOpRESET6
 }
 
-// InstOpRESET6 is T7: reads the RESET vector high byte at $FFFD into PCH and sets
+// OpRESET6 is T7: reads the RESET vector high byte at $FFFD into PCH and sets
 // the I flag; next is the opcode fetch of the reset handler.
 //
 //go:nosplit
@@ -158,5 +158,5 @@ func (er *OpBase) microOpRESET6(cpu *CPU) {
 	}
 	cpu.pc = (cpu.pc & 0x00ff) | uint16(data)<<8
 	cpu.iFlag = 1
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }

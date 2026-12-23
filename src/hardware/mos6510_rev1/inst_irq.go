@@ -10,11 +10,11 @@ func NewOpIrq(cu *ControlUnit) *OpIrq {
 	return &OpIrq{cu: cu}
 }
 
-// InstOpIRQ is T1 of the IRQ sequence (7 cycles, entered from InstOpINI instead of
+// OpIRQ is T1 of the IRQ sequence (7 cycles, entered from OpINI instead of
 // the opcode fetch): dummy read at PC, PC not incremented.
 //
 //go:nosplit
-func (er *OpIrq) InstOpIRQ(cpu *CPU) {
+func (er *OpIrq) OpIRQ(cpu *CPU) {
 	//internal operation
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
@@ -43,7 +43,7 @@ func (er *OpIrq) microOpIRQ2(cpu *CPU) {
 	cpu.next = er.microOpIRQ3
 }
 
-// InstOpIRQ3 is T4: pushes PCL, S-1.
+// OpIRQ3 is T4: pushes PCL, S-1.
 //
 //go:nosplit
 func (er *OpIrq) microOpIRQ3(cpu *CPU) {
@@ -89,5 +89,5 @@ func (er *OpIrq) microOpIRQ6(cpu *CPU) {
 		return
 	}
 	cpu.pc |= uint16(data) << 8
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }

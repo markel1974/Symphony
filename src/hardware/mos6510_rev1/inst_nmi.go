@@ -10,11 +10,11 @@ func NewOpNmi(cu *ControlUnit) *OpNmi {
 	return &OpNmi{cu: cu}
 }
 
-// InstOpNMI is T1 of the NMI sequence (7 cycles, entered from InstOpINI instead of
+// OpNMI is T1 of the NMI sequence (7 cycles, entered from OpINI instead of
 // the opcode fetch): dummy read at PC, PC not incremented.
 //
 //go:nosplit
-func (er *OpNmi) InstOpNMI(cpu *CPU) {
+func (er *OpNmi) OpNMI(cpu *CPU) {
 	//internal operation
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
@@ -89,10 +89,10 @@ func (er *OpNmi) microOpNMI6(cpu *CPU) {
 		return
 	}
 	cpu.pc |= uint16(data) << 8
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOpNMIResetVector reads the low byte of the NMI vector and advances the interrupt sequence.
-func (er *OpNmi) InstOpNMIResetVector(cpu *CPU) {
+// OpNMIResetVector reads the low byte of the NMI vector and advances the interrupt sequence.
+func (er *OpNmi) OpNMIResetVector(cpu *CPU) {
 	er.microOpNMI5(cpu)
 }

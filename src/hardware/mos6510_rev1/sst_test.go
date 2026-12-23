@@ -10,7 +10,7 @@ package mos6510_rev1
 // (testdata/sst/6502/v1/cache/xx.gob) is built on first run and reused.
 //
 // For each case the CPU is loaded with the initial state, one instruction is
-// executed (Emulate until the state machine is back at InstOpINI) and the
+// executed (Emulate until the state machine is back at OpINI) and the
 // result is checked in three independent categories:
 //   - state:  A, X, Y, S, PC, P (bits 4-5 ignored: B and the unused bit are not
 //     stored in the 6502 status register) and the final RAM;
@@ -23,7 +23,7 @@ package mos6510_rev1
 //   - SST_NOBUS=1         do not check the per-cycle bus trace;
 //   - SST_VERBOSE=1       log the first failing case of every opcode in detail.
 //
-// JAM opcodes never return to InstOpINI: they run for the number of cycles in
+// JAM opcodes never return to OpINI: they run for the number of cycles in
 // the fixture and must leave the CPU locked (Jammed).
 // TestSST6502RDY repeats every case with RDY pulled low in the middle of the
 // instruction. Summaries are written to $TMPDIR/sst-6502-results.txt and

@@ -10,48 +10,48 @@ func NewOpFlag(cu *ControlUnit) *OpFlag {
 	return &OpFlag{cu: cu}
 }
 
-// InstOpSEC is T2 of SEC ($38): dummy read at PC, sets C.
+// OpSEC is T2 of SEC ($38): dummy read at PC, sets C.
 //
 //go:nosplit
-func (er *OpFlag) InstOpSEC(cpu *CPU) {
+func (er *OpFlag) OpSEC(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
 	cpu.cFlag = 1
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOpCLC is T2 of CLC ($18): dummy read at PC, clears C.
-func (er *OpFlag) InstOpCLC(cpu *CPU) {
+// OpCLC is T2 of CLC ($18): dummy read at PC, clears C.
+func (er *OpFlag) OpCLC(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
 	cpu.cFlag = 0
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOpSED is T2 of SED ($F8): dummy read at PC, sets D.
-func (er *OpFlag) InstOpSED(cpu *CPU) {
+// OpSED is T2 of SED ($F8): dummy read at PC, sets D.
+func (er *OpFlag) OpSED(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
 	cpu.dFlag = 1
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOpCLD is T2 of CLD ($D8): dummy read at PC, clears D.
-func (er *OpFlag) InstOpCLD(cpu *CPU) {
+// OpCLD is T2 of CLD ($D8): dummy read at PC, clears D.
+func (er *OpFlag) OpCLD(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
 	cpu.dFlag = 0
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOpSEI is T2 of SEI ($78): dummy read at PC, sets I. If I was clear,
+// OpSEI is T2 of SEI ($78): dummy read at PC, sets I. If I was clear,
 // OpFlagIrqDisabled lets a pending IRQ still be taken after SEI (the 6502 samples I
 // before the change).
-func (er *OpFlag) InstOpSEI(cpu *CPU) {
+func (er *OpFlag) OpSEI(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -59,14 +59,14 @@ func (er *OpFlag) InstOpSEI(cpu *CPU) {
 		cpu.opFlags |= OpFlagIrqDisabled
 	}
 	cpu.iFlag = 1
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOpCLI is T2 of CLI ($58): dummy read at PC, clears I. If I was set,
+// OpCLI is T2 of CLI ($58): dummy read at PC, clears I. If I was set,
 // OpFlagIrqEnabled delays a pending IRQ by one instruction: the 6502 samples I before
 // the change, so the instruction after CLI runs before the IRQ (as for PLP; see
 // interrupts_test.go).
-func (er *OpFlag) InstOpCLI(cpu *CPU) {
+func (er *OpFlag) OpCLI(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
@@ -74,23 +74,23 @@ func (er *OpFlag) InstOpCLI(cpu *CPU) {
 		cpu.opFlags |= OpFlagIrqEnabled
 	}
 	cpu.iFlag = 0
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOpCLV is T2 of CLV ($B8): dummy read at PC, clears V.
-func (er *OpFlag) InstOpCLV(cpu *CPU) {
+// OpCLV is T2 of CLV ($B8): dummy read at PC, clears V.
+func (er *OpFlag) OpCLV(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
 	cpu.vFlag = 0
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
 
-// InstOpNOP is T2 of the implied NOPs ($EA and undocumented $1A $3A $5A $7A $DA $FA):
+// OpNOP is T2 of the implied NOPs ($EA and undocumented $1A $3A $5A $7A $DA $FA):
 // dummy read at PC.
-func (er *OpFlag) InstOpNOP(cpu *CPU) {
+func (er *OpFlag) OpNOP(cpu *CPU) {
 	if _, ok := cpu.bus.Read(cpu.pc); !ok {
 		return
 	}
-	cpu.next = er.cu.GetInstOpINI()
+	cpu.next = er.cu.GetOpINI()
 }
