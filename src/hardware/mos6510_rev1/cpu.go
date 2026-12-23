@@ -34,6 +34,8 @@ type IControlUnit interface {
 
 	GetInstOpIRQ() func(cpu *CPU)
 
+	GetInstOpRESET() func(cpu *CPU)
+
 	GetInstOpBRAbp() func(cpu *CPU)
 
 	GetInstOpBRAfp() func(cpu *CPU)
@@ -85,6 +87,7 @@ type CPU struct {
 	instOpHalt  func(cpu *CPU)
 	instOpNMI   func(cpu *CPU)
 	instOpIRQ   func(cpu *CPU)
+	instOpRESET func(cpu *CPU)
 	instOpBRAbp func(cpu *CPU)
 	instOpBRAfp func(cpu *CPU)
 	instOpBRAnp func(cpu *CPU)
@@ -122,6 +125,7 @@ func (cpu *CPU) Setup() error {
 	cpu.instOpHalt = cpu.control.GetInstOpHalt()
 	cpu.instOpNMI = cpu.control.GetInstOpNMI()
 	cpu.instOpIRQ = cpu.control.GetInstOpIRQ()
+	cpu.instOpRESET = cpu.control.GetInstOpRESET()
 	cpu.instOpBRAbp = cpu.control.GetInstOpBRAbp()
 	cpu.instOpBRAfp = cpu.control.GetInstOpBRAfp()
 	cpu.instOpBRAnp = cpu.control.GetInstOpBRAnp()
@@ -150,17 +154,16 @@ func (cpu *CPU) Internal() bool {
 	return false
 }
 
-// Reset clears pending interrupts, reconnects the bus, loads PC from the RESET vector
-// ($FFFC/$FFFD) and restarts from the opcode fetch. Registers and flags are not changed.
-// Simplified: the real 6502 runs a 7-cycle sequence (3 dummy stack reads, S-3) and
-// sets I.
+// Reset clears pending interrupts, reconnects the bus and starts the 7-cycle RESET
+// sequence (inst_reset.go): dummy reads at PC and on the stack, then the RESET vector
+// ($FFFC/$FFFD) is loaded into PC and the I flag is set. Registers other than SP, PC
+// and I are not changed.
 func (cpu *CPU) Reset() {
 	cpu.interrupts.Reset()
 	cpu.bus.Reset()
-	cpu.pc = uint16(cpu.bus.ReadDirect(0xfffc)) | (uint16(cpu.bus.ReadDirect(0xfffd)) << 8) // Operand reset vector
 	cpu.opFlags = 0
 	cpu.jammed = false
-	cpu.next = cpu.instOpINI
+	cpu.next = cpu.instOpRESET
 }
 
 // Jammed reports whether the CPU is locked by a JAM opcode (until RESET).

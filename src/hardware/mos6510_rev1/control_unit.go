@@ -63,6 +63,13 @@ func NewControlUnit(parent references.IComponent, factory references.IComponentF
 	er.addOpId(er.nmi.InstOpNMI4, "instOpNMI4")
 	er.addOpId(er.nmi.InstOpNMI5, "instOpNMI5")
 	er.addOpId(er.nmi.InstOpNMI6, "instOpNMI6")
+	er.addOpId(er.base.InstOpRESET, "instOpRESET")
+	er.addOpId(er.base.InstOpRESET1, "instOpRESET1")
+	er.addOpId(er.base.InstOpRESET2, "instOpRESET2")
+	er.addOpId(er.base.InstOpRESET3, "instOpRESET3")
+	er.addOpId(er.base.InstOpRESET4, "instOpRESET4")
+	er.addOpId(er.base.InstOpRESET5, "instOpRESET5")
+	er.addOpId(er.base.InstOpRESET6, "instOpRESET6")
 	er.addOpId(er.load.InstApZER, "instApZER")
 	er.addOpId(er.load.InstApZERx, "instApZERx")
 	er.addOpId(er.load.InstApZERx1, "instApZERx1")
@@ -302,6 +309,11 @@ func (er *ControlUnit) GetInstOpNMI5() func(cpu *CPU) {
 // GetInstOpIRQ returns the first micro-op of the IRQ sequence.
 func (er *ControlUnit) GetInstOpIRQ() func(cpu *CPU) {
 	return er.irq.InstOpIRQ
+}
+
+// GetInstOpRESET returns the first micro-op of the RESET sequence.
+func (er *ControlUnit) GetInstOpRESET() func(cpu *CPU) {
+	return er.base.InstOpRESET
 }
 
 // GetInstOpBRAbp returns the taken-branch continuation for a backward page crossing.

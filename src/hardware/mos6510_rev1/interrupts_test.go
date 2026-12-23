@@ -46,8 +46,16 @@ func newIRQHarness(t *testing.T, code ...uint8) *irqHarness {
 		t.Fatalf("Bind: %v", err)
 	}
 	cpu.Reset()
+	h := &irqHarness{t: t, cpu: cpu, banks: banks, q: q}
+	// Reset() starts the 7-cycle reset sequence: run it to completion before
+	// executing test code, advancing the quartz so the interrupt-latency
+	// accounting (computeDistance on q.cycle) stays correct.
+	for i := 0; i < 7; i++ {
+		h.step()
+	}
+	cpu.pc = irqTestCode
 	cpu.sp = 0xff
-	return &irqHarness{t: t, cpu: cpu, banks: banks, q: q}
+	return h
 }
 
 func (h *irqHarness) step() {

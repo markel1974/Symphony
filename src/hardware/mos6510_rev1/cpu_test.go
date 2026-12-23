@@ -70,12 +70,39 @@ func TestCPU_Setup(t *testing.T) {
 func TestCPU_Reset(t *testing.T) {
 	banks := &mockBanks{data: map[uint16]uint8{0xfffc: 0x34, 0xfffd: 0x12}}
 	cpu := newTestCPU(t, banks)
+	cpu.pc = 0
+	cpu.sp = 0xff
 	cpu.Reset()
 
-	assert.Equal(t, uint16(0x1234), cpu.pc)
-	assert.True(t, samePtr(cpu.next, cpu.instOpINI))
+	// Reset() starts the 7-cycle sequence: the CPU is at T1 (InstOpRESET).
+	assert.True(t, samePtr(cpu.next, cpu.instOpRESET))
 	assert.Equal(t, uint8(0), cpu.opFlags)
 	assert.False(t, cpu.interrupts.HasIrqBreaker())
+	// No register is changed yet: the sequence starts with dummy reads.
+	assert.Equal(t, uint16(0x0000), cpu.pc)
+	assert.Equal(t, uint8(0xff), cpu.sp)
+	assert.Equal(t, uint8(0), cpu.iFlag)
+
+	// T1 and T2 are dummy reads at PC (PC not incremented).
+	cpu.Emulate()
+	cpu.Emulate()
+	assert.Equal(t, uint16(0x0000), cpu.pc)
+	assert.Equal(t, uint8(0xff), cpu.sp)
+
+	// T3..T5 are dummy reads on the stack: S decremented by 3.
+	cpu.Emulate()
+	cpu.Emulate()
+	cpu.Emulate()
+	assert.Equal(t, uint8(0xfc), cpu.sp)
+
+	// T6 and T7 load the RESET vector and set the I flag.
+	cpu.Emulate()
+	assert.Equal(t, uint16(0x0034), cpu.pc) // T6: low byte only, high byte still 0
+	cpu.Emulate()
+	// T7 done: PC = reset vector, I set, next is the opcode fetch.
+	assert.Equal(t, uint16(0x1234), cpu.pc)
+	assert.True(t, samePtr(cpu.next, cpu.instOpINI))
+	assert.Equal(t, uint8(1), cpu.iFlag)
 }
 
 func TestCPU_SetOverflow(t *testing.T) {
@@ -198,15 +225,26 @@ func TestCPU_JAMLocksUntilReset(t *testing.T) {
 	banks := &mockBanks{data: map[uint16]uint8{
 		0xfffc: 0x00, 0xfffd: 0x20, // reset vector $2000
 		0x1000: 0x02, // JAM
+		0x2000: 0xea, // NOP (after the reset)
 	}}
 	cpu := newTestCPU(t, banks)
 	cpu.Reset()
+	// Run the 7-cycle reset sequence to completion (PC=$2000).
+	for i := 0; i < 7; i++ {
+		cpu.Emulate()
+	}
+	// Now point the CPU at the JAM opcode and fetch it.
 	cpu.pc = 0x1000
+	cpu.Emulate() // T1: fetch 0x02, PC -> 0x1001, dispatch to JAM
+	for i := 0; i < 6; i++ {
+		cpu.Emulate()
+	}
 	a, x, y, sp := cpu.a, cpu.x, cpu.y, cpu.sp
 	for i := 0; i < 50; i++ {
 		cpu.Emulate()
 	}
 	assert.True(t, cpu.Jammed())
+	// T1 of the fetch incremented PC to 0x1001; the lock never advances it again.
 	assert.Equal(t, uint16(0x1001), cpu.pc)
 	assert.Equal(t, []uint8{a, x, y, sp}, []uint8{cpu.a, cpu.x, cpu.y, cpu.sp})
 
@@ -219,8 +257,13 @@ func TestCPU_JAMLocksUntilReset(t *testing.T) {
 	assert.Equal(t, uint16(0x1001), cpu.pc)
 
 	cpu.TriggerReset()
-	cpu.Emulate()
+	// The jam breaks at the next cycle (jamReset in inst_undocumented.go calls
+	// cpu.Reset()), then the 7-cycle reset sequence runs to completion.
+	for i := 0; i < 8; i++ {
+		cpu.Emulate()
+	}
 	assert.False(t, cpu.Jammed())
 	assert.Equal(t, uint16(0x2000), cpu.pc)
 	assert.True(t, samePtr(cpu.next, cpu.instOpINI))
+	assert.Equal(t, uint8(1), cpu.iFlag)
 }

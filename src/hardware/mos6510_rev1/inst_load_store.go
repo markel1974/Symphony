@@ -922,26 +922,3 @@ func (er *OpLoad) InstOpSTY(cpu *CPU) {
 	cpu.bus.Write(cpu.ar, cpu.y)
 	cpu.next = er.cu.GetInstOpINI()
 }
-
-/*
-//go:nosplit
-func (er *OpLoad) InstMpZERy(cpu *CPU) {
-	data, ok := cpu.read(cpu.pc)
-	if !ok {
-		return
-	}
-	cpu.pc++
-	cpu.ar = uint16(data)
-	cpu.next = InstMpZERy1
-}
-
-//go:nosplit
-func (er *OpLoad) InstMpZERy1(cpu *CPU) {
-	data, ok := cpu.read(cpu.ar)
-	if !ok {
-		return
-	}
-	cpu.ar = (cpu.ar + uint16(cpu.y)) & 0xff
-	cpu.next = InstOpRMW
-}
-*/
