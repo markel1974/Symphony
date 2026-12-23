@@ -1,0 +1,86 @@
+package mos6569
+
+// TraceSnapshot is the per-cycle observation of the VIC-II's complete internal
+// state, taken AFTER the current sequencer phase ran and BEFORE advancing to
+// the next one. It exists so an external debugger can watch the chip's real
+// behavior cycle by cycle without the hot path knowing about it.
+type TraceSnapshot struct {
+	Phase       uint8  // sequencer phase number of the function that just ran (SequencerData.cycle)
+	Cycle       uint32 // total cycles since Reset
+	Raster      uint16 // raster line currently being drawn
+	RasterX     uint16 // raster X in pixels within the line
+	Video       uint16 // video matrix pointer
+	CycleBorder uint8  // border phase number
+
+	// Sprites: per-sprite hardware state.
+	Sprites [8]SpriteTrace
+
+	SpriteEnable byte // $d015
+	DmaFlags     byte // $d010 low nibble (sprites currently in DMA)
+	SpriteMmode  byte // $d01c
+	SpriteMmode2 byte // $d01c high nibble ($d01c is a single register; both read it)
+	SpriteExpc   byte // $d01d
+	SpriteEc     byte // $d017
+}
+
+// SpriteTrace is the observable state of one sprite in a TraceSnapshot.
+type SpriteTrace struct {
+	Started          bool
+	Exhausted        bool
+	Reloaded         bool
+	ReloadingInCycle bool
+	FromFetch        bool
+	DataCounter      uint16
+	LatchIndex       int
+	StartX           int
+	Data0            int
+	Data1            int
+	Data2            int
+}
+
+// SetTraceHook installs a function invoked after every sequencer phase with a
+// snapshot of the chip state. Passing nil disables tracing. The hook is on the
+// critical path only when set; production code never sets it.
+func (vic *VIC) SetTraceHook(hook func(*TraceSnapshot)) {
+	vic.traceHook = hook
+}
+
+// trace emits a snapshot if a hook is installed.
+func (vic *VIC) trace() {
+	if vic.traceHook == nil {
+		return
+	}
+	vic.traceHook(vic.snapshot())
+}
+
+func (vic *VIC) snapshot() *TraceSnapshot {
+	video, _ := vic.graphics.GetDisplayAccess()
+	s := &TraceSnapshot{
+		Phase:        vic.curr.cycle,
+		Cycle:        uint32(vic.socketCycle()),
+		Raster:       vic.rasterY,
+		RasterX:      vic.rasterX,
+		Video:        video,
+		CycleBorder:  vic.curr.cycleBorder,
+		SpriteEnable: vic.sprites.ReadMe(),
+		DmaFlags:     vic.sprites.GetDMAFlag(0x0f),
+		SpriteMmode:  vic.sprites.ReadMMc(),
+		SpriteExpc:   vic.sprites.ReadMXe(),
+	}
+	for i := 0; i < 8; i++ {
+		sp := vic.sprites.Sprite(i)
+		st := &s.Sprites[i]
+		st.Started = sp.isStarted()
+		st.Exhausted = sp.exhausted
+		st.Reloaded = sp.reloaded
+		st.ReloadingInCycle = sp.reloadedInCycle
+		st.FromFetch = sp.fromFetch
+		st.DataCounter = sp.Counter()
+		st.LatchIndex = sp.latchIndex
+		st.StartX = sp.start
+		st.Data0 = sp.latch[sp.latchIndex+latchData0]
+		st.Data1 = sp.latch[sp.latchIndex+latchData1]
+		st.Data2 = sp.latch[sp.latchIndex+latchData2]
+	}
+	return s
+}

@@ -188,6 +188,14 @@ func (sp *SpritesUnit) ReadMM1() uint8 {
 	return sp.mm1 | 0xf0
 }
 
+// Sprite returns sprite number index.
+func (sp *SpritesUnit) Sprite(index int) *Sprite {
+	if index < 0 || index >= 8 {
+		return nil
+	}
+	return sp.sprites[index]
+}
+
 // ReadMe returns the current value of the sprite enable flag stored in the 'me' field.
 func (sp *SpritesUnit) ReadMe() uint8 {
 	return sp.me // Sprite enable

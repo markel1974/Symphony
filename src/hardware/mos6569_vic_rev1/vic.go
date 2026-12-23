@@ -30,6 +30,8 @@ type VIC struct {
 	lightPen   *LightPen
 	beam       *RasterBeam
 
+	traceHook func(*TraceSnapshot)
+
 	curr   *SequencerData
 	label  string
 	reads  [RegisterCount]func() uint8
@@ -209,6 +211,7 @@ func (vic *VIC) Emulate() {
 	vic.beam.NewCycle()
 	vic.borders.NewCycle()
 	vic.curr.fn()
+	vic.trace()
 	vic.curr = vic.curr.next
 }
 
