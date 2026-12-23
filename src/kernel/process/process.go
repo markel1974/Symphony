@@ -401,6 +401,11 @@ func (t *Process) SetExit() {
 	t.kRouter.PostKernelRequest(messages.NewMessageExitRequested(-1, -1))
 }
 
+// SetQuit requests the associated process to quit by posting a quit request to the kernel router.
+func (t *Process) SetQuit() {
+	t.kRouter.PostKernelRequest(messages.NewMessageProcessQuitRequested(-1, -1))
+}
+
 // PostMessage sends the provided message to the message channel for processing.
 func (t *Process) PostMessage(msg interfaces.IMessage) {
 	if len(t.gatekeeperChan) >= gatekeeperQueueMax {

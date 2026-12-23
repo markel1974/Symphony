@@ -7,24 +7,15 @@ import (
 	"github.com/markel1974/symphony/src/kernel/process"
 )
 
-// IContainer provides access to text content as a byte slice.
-type IContainer interface {
-	GetText() []byte
-
-	AdaptText(rune) rune
-
-	KeyboardSetCommand(cmd string)
-}
-
 // Viewer displays text content from a container and refreshes its rendered output through a user process.
 type Viewer struct {
 	process   interfaces.IUserProcess
 	data      []byte
-	container IContainer
+	container IView
 }
 
 // NewViewer creates a Viewer that reads display data from the provided container.
-func NewViewer(container IContainer) *Viewer {
+func NewViewer(container IView) *Viewer {
 	plt := &Viewer{
 		data:      nil,
 		container: container,
@@ -48,22 +39,6 @@ func (plt *Viewer) Start() {
 // onKey handles keyboard input for the viewer.
 func (plt *Viewer) onKey(_ int, key rune) {
 	plt.container.KeyboardSetCommand(string(key))
-	//plt.container.KeyboardSetKey(false, int(key))
-	//TODO
-	//interval := math.Abs(plt.maxVal - plt.minVal)
-	//scale := (interval * 10) / 100
-	//switch key {
-	//case 'a', '+':
-	//	plt.auto = false
-	//		plt.maxVal += scale
-	//		plt.minVal -= scale
-	//	case 'z', '-':
-	//		plt.auto = false
-	//		plt.maxVal -= scale
-	//		plt.minVal += scale
-	//	case 'r':
-	//		plt.auto = !plt.auto
-	//	}
 }
 
 // onTimer refreshes viewer data from the container and requests repaint when the content changes.
@@ -93,7 +68,7 @@ func (plt *Viewer) onPaint(surface interfaces.ISurface) {
 }
 
 // CreateViewer creates a viewer command that displays text from the provided container.
-func CreateViewer(container IContainer) interfaces.ICommand {
+func CreateViewer(container IView) interfaces.ICommand {
 	run := func(process interfaces.IUserProcess, args []string) error {
 		plt := NewViewer(container)
 		plt.Setup(process)

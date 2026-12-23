@@ -104,6 +104,8 @@ type IUserProcess interface {
 
 	SetExit()
 
+	SetQuit()
+
 	Suggestion(in string, cursor int) (string, []string, bool)
 
 	Help(arg string) (string, error)

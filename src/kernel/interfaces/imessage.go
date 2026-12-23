@@ -89,6 +89,7 @@ const (
 	MessageTypeWindowsSelectionNext
 	MessageTypeWindowsSelectionPrevious
 	MessageTypeWindowsSelectionOptions
+	MessageTypeProcessQuitRequested
 	MessageTypeProcessExec
 	MessageTypeProcessStart
 	MessageTypeProcessActivate

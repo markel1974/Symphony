@@ -11,3 +11,13 @@ func NewMessageExitRequested(source int, destination int) *MessageExitRequested 
 		IMessage: interfaces.NewMessageNoAck(source, destination, interfaces.MessageTypeExitRequested),
 	}
 }
+
+type MessageProcessQuitRequested struct {
+	interfaces.IMessage
+}
+
+func NewMessageProcessQuitRequested(source int, destination int) *MessageProcessQuitRequested {
+	return &MessageProcessQuitRequested{
+		IMessage: interfaces.NewMessageNoAck(source, destination, interfaces.MessageTypeProcessQuitRequested),
+	}
+}

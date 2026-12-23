@@ -50,6 +50,7 @@ func NewLibrary(factory objects.IGateKeeper, process *Process) *Library {
 		defRestoreCursor            = "RestoreCursor"
 		defClearScreen              = "ClearScreen"
 		defSetExit                  = "SetExit"
+		defSetQuit                  = "SetQuit"
 		defSuggestion               = "Suggestion"
 		defHelp                     = "Help"
 	)
@@ -277,6 +278,13 @@ func (l *Library) doSuggestion(gk objects.IGateKeeper, _ int, args ...objects.IO
 // Accepts no arguments; an error is returned if arguments are provided.
 func (l *Library) doSetExit(_ objects.IGateKeeper, _ int, args ...objects.IObject) (uint, objects.IObject, error) {
 	l.process.SetExit()
+	return 0, nil, nil
+}
+
+// doSetExit sets the exit condition for the associated process and returns nil if successful or an error otherwise.
+// Accepts no arguments; an error is returned if arguments are provided.
+func (l *Library) doSetQuit(_ objects.IGateKeeper, _ int, args ...objects.IObject) (uint, objects.IObject, error) {
+	l.process.SetQuit()
 	return 0, nil, nil
 }
 

@@ -88,6 +88,7 @@ func (c *Kernel) Setup(servers []interfaces.IServer) error {
 	c.kernelTable[interfaces.MessageTypeProcessKillForeground] = c.handleProcessKillForeground
 	c.kernelTable[interfaces.MessageTypeProcessListRequest] = c.handleProcessList
 	c.kernelTable[interfaces.MessageTypeProcessIsRunningRequest] = c.handleProcessIsRunning
+	c.kernelTable[interfaces.MessageTypeProcessQuitRequested] = c.handleProcessQuitRequested
 	c.kernelTable[interfaces.MessageTypeExitRequested] = c.handleExitRequested
 	c.kernelTable[interfaces.MessageTypeProcessSetSelfForeground] = c.handleProcessSetSelfForeground
 
@@ -214,6 +215,19 @@ func (c *Kernel) handleExitRequested(msg interfaces.IMessage) {
 		return
 	}
 	c.exit = true
+}
+
+// handleProcessQuitRequested kills the running process that sent a quit-requested message.
+func (c *Kernel) handleProcessQuitRequested(msg interfaces.IMessage) {
+	mt, ok := msg.(*messages.MessageProcessQuitRequested)
+	if !ok {
+		return
+	}
+	kProc, _ := c.running[mt.Source()]
+	if kProc == nil {
+		return
+	}
+	kProc.Kill(kProc.PID())
 }
 
 // eventLoop implements the kernel's main execution cycle, processing messages and timer

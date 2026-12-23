@@ -65,6 +65,8 @@ func createShell(target references.IComponent) error {
 	cmd := target.GetCommand()
 	_ = t.AddCommand(cmd)
 	_ = t.AddCommand(viewer.CreateViewer(target))
+	_ = t.AddCommand(viewer.CreatePrint(target))
+	_ = t.AddCommand(viewer.CreateCommand(target))
 
 	auth := authenticator.NewSimpleAuthenticator()
 	if err := auth.Setup(user, pass); err != nil {

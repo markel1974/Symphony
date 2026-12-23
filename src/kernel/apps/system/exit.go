@@ -24,7 +24,7 @@ func CreateExit() interfaces.ICommand {
 		task.SetExit()
 		return nil
 	}
-	root := process.NewCommand("exit", interfaces.CommandTypeFile, []string{"quit"}, false, run)
+	root := process.NewCommand("exit", interfaces.CommandTypeFile, []string{"exit"}, false, run)
 	root.SetHelp("Exit", "Exit")
 
 	return root
