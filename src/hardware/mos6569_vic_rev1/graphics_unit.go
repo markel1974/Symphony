@@ -467,6 +467,10 @@ func (gr *GraphicsUnit) readGraphics(rasterY uint16) {
 	gr.setColorData(colorData)
 
 	if gr.rowCounter == 0 {
+		// The VIC-II video counter is a 10-bit counter that wraps at 1024
+		// (same mask used for the screen/color RAM accesses above); mask it
+		// before indexing the text buffer so an over-counting frame cannot
+		// run past the end of the buffer.
 		gr.textBuffer.Set(gr.videoCounter, charData)
 	}
 

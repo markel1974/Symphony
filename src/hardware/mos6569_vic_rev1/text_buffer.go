@@ -2,21 +2,27 @@ package mos6569
 
 import "fmt"
 
+const (
+	textBufferCounterBits = 10
+	textBufferLength      = 1 << textBufferCounterBits
+	textBufferMask        = textBufferLength - 1
+)
+
 // TextBuffer stores text screen bytes for rendering and inspection.
 type TextBuffer struct {
 	textBuffer []byte
 }
 
 // NewTextBuffer creates a text buffer sized for the given raster height and column count.
-func NewTextBuffer(rasterYMax int, columnsMax int) *TextBuffer {
+func NewTextBuffer() *TextBuffer {
 	return &TextBuffer{
-		textBuffer: make([]uint8, (rasterYMax/8)*columnsMax),
+		textBuffer: make([]uint8, textBufferLength),
 	}
 }
 
 // Set stores v at index i in the text buffer.
 func (gr *TextBuffer) Set(i uint16, v byte) {
-	gr.textBuffer[i] = v
+	gr.textBuffer[i&textBufferMask] = v
 }
 
 // Get returns the byte stored at index i in the text buffer.

@@ -13,7 +13,7 @@ func TestMachineBoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.run(3_000_000)
-	text := string(m.board.GetText())
+	text := screenText(m.board.GetText())
 	if !strings.Contains(text, "READY") {
 		t.Fatalf("no READY on screen:\n%s", text)
 	}

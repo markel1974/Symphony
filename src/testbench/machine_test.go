@@ -158,6 +158,29 @@ type graphicFactory struct{}
 
 // ---------------------------------------------------------------- machine
 
+// screenText converts the VIC screen codes of a GetText() buffer into the
+// text the C64 would print on screen. At power-on the VIC uses the
+// upper/graphics charset ($D018=$15), in which screen codes $01-$1A are the
+// uppercase letters 'A'-'Z', $20-$3F match the printable ASCII range and $00
+// is '@' (the BASIC banner "READY." is stored as $12 $05 $01 $04 $19 $2E).
+// Codes outside the printable range become '#'.
+func screenText(raw []byte) string {
+	out := make([]byte, 0, len(raw))
+	for _, c := range raw {
+		switch {
+		case c == 0x00:
+			out = append(out, '@')
+		case c >= 0x01 && c <= 0x1A:
+			out = append(out, byte('A'+c-0x01))
+		case c >= 0x20 && c <= 0x3F:
+			out = append(out, c)
+		default:
+			out = append(out, '#')
+		}
+	}
+	return string(out)
+}
+
 type machine struct {
 	board  references.IC64Board
 	ram    references.IC64Ram
@@ -242,7 +265,7 @@ func (m *machine) autostart(program []byte, maxCycles int) (int, error) {
 		cycles++
 		if m.frames != frames {
 			frames = m.frames
-			if strings.Contains(string(m.board.GetText()), "READY.") {
+			if strings.Contains(screenText(m.board.GetText()), "READY.") {
 				break
 			}
 		}

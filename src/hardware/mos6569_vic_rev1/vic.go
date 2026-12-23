@@ -103,7 +103,7 @@ func (vic *VIC) Bind(socket references.IMos6569Socket) error {
 	} else {
 		sequencer = NewSequencerNtsc(vic)
 	}
-	vic.textBuffer = NewTextBuffer(int(sequencer.GetRasterYMax()), columnsMax)
+	vic.textBuffer = NewTextBuffer() //(int(sequencer.GetRasterYMax()), columnsMax)
 
 	vic.curr = sequencer.Start()
 	vic.rasterYMax = sequencer.GetRasterYMax()
