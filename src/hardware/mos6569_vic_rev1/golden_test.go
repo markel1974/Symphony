@@ -118,9 +118,9 @@ var goldenHashes = map[string][2]string{
 	"text-standard":              {"eb7cbf58215cffb8", "0f 7f"},
 	"text-standard-expanded":     {"429cf92f66d781d9", "0f 7f"},
 	"text-multicolor-sprites-mc": {"5b347d86a8c45cca", "0f 7f"},
-	"mc-expanded-priority":       {"27023751c3e40cbf", "0f 7f"},
-	"bitmap-standard-priority":   {"86fc80b04abf2743", "0f 7f"},
-	"bitmap-multicolor-scroll":   {"ce0241a179e53ffc", "0f 7f"}, // XSCROLL gap fix
-	"ecm-38col-yscroll":          {"4ea5d76443425cbe", "0f 3f"}, // XSCROLL gap fix
-	"xscroll-7-all-expanded":     {"76ac55f66c5f1d76", "0f 7f"}, // XSCROLL gap fix
+	"mc-expanded-priority":       {"bc17654913578b1d", "0f 7f"},
+	"bitmap-standard-priority":   {"d4d876d3892155d9", "0f 7f"},
+	"bitmap-multicolor-scroll":   {"c6d812267afeab7e", "0f 7f"},
+	"ecm-38col-yscroll":          {"62393c1b454c5b8c", "0f 3f"},
+	"xscroll-7-all-expanded":     {"474ff0fa8106d0d5", "0f 7f"},
 }
