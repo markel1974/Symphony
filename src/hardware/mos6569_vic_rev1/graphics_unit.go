@@ -20,11 +20,14 @@ const (
 	characterPixelWidth = 8
 )
 
-// graphicsTailPixel : first pixel (beam x, from the start of the column) of the
-// graphics generated after the CPU access of the cycle: on the chip the mode
-// bits are latched from pixel 4 (draw_graphics8). The sprites split the
-// column at the same pixel (spriteTailPixel).
-const graphicsTailPixel = 4
+// phase2Pixel: first pixel of a beam column output in φ2, the second half of
+// the cycle (8 pixels per cycle, 4 per half cycle), after the CPU bus access.
+// Graphics, sprites and border generate pixels 0-3 of the column of a cycle
+// in φ1 and pixels 4-7 in φ2 (VIC.Emulate): a register written by the CPU in
+// a cycle is seen from pixel 4 of its column by the stages that read it there
+// (mode bits, draw_graphics8; sprite bits, draw_sprites8; border comparator
+// at pixel 7).
+const phase2Pixel = 4
 
 // GraphicsUnit represents the core structure handling graphical rendering and related operations in the system.
 // It includes components for managing video memory, collisions, display buffer, and other graphical parameters.
@@ -67,7 +70,7 @@ type GraphicsUnit struct {
 	sequencerFirstDmaLine uint16
 	sequencerLastDmaLine  uint16
 	gsr                   *GraphicsShiftRegister // pixel generator of the foreground graphics
-	tail                  *GraphicsColumn        // pixels of the last column generated after the CPU access
+	tail                  *GraphicsColumn        // the column of this cycle, completed in φ2 (Phase2)
 	modeLatch             *GraphicsModeLatch     // display mode bits latched inside the cycle
 	backgroundSequencer   []func(int)
 	memoryRead            [memoryUnitSize]func(uint16)
@@ -425,7 +428,6 @@ func (gr *GraphicsUnit) CommitFakeColor() {
 // DrawBackground renders the background using the current display mode
 // and updates the bgrState offset and collision state.
 func (gr *GraphicsUnit) DrawBackground() {
-	gr.flushTail()
 	// The shift register keeps shifting out the rest of the last byte (XSCROLL
 	// > 0): those pixels still take part in the sprite-background collisions,
 	// while the column shows the background (covered by the border on the
@@ -447,7 +449,7 @@ func (gr *GraphicsUnit) DrawBackground() {
 }
 
 // DrawForeground generates the graphics of the beam column of this cycle:
-// pixels 0-3 now, pixels 4-7 after the CPU access (flushTail), with the mode
+// pixels 0-3 in φ1, pixels 4-7 in φ2 after the CPU access (Phase2), with the mode
 // bits latched inside the cycle (GraphicsModeLatch). The g-access data are
 // loaded into the shift register at pixel XSCROLL of the column; the pixels
 // before it continue the previous byte; once that is shifted out the register
@@ -455,10 +457,9 @@ func (gr *GraphicsUnit) DrawBackground() {
 // (first column with XSCROLL > 0, XSCROLL increased in the middle of the
 // line).
 func (gr *GraphicsUnit) DrawForeground() {
-	gr.flushTail()
 	colStart := gr.baseOffset
 	gr.tail.Update(colStart, colStart+int(gr.xScroll), gr.gfxData, gr.charData, gr.colorData)
-	gr.drawPixels(colStart, colStart+graphicsTailPixel)
+	gr.drawPixels(colStart, colStart+phase2Pixel)
 	gr.drawnEnd = colStart + int(gr.xScroll) + characterPixelWidth
 	gr.baseOffset += characterPixelWidth
 	gr.collisions.IncrementBackgroundOffset()
@@ -639,7 +640,7 @@ func (gr *GraphicsUnit) pixelColor(src uint8) uint8 {
 	}
 }
 
-// drawPixels generates the graphics pixels [x0, x1) of the column of the tail.
+// drawPixels generates the graphics pixels [x0, x1) of the column of this cycle.
 //
 //go:nosplit
 func (gr *GraphicsUnit) drawPixels(x0, x1 int) {
@@ -682,12 +683,13 @@ func (gr *GraphicsUnit) drawPixels(x0, x1 int) {
 	}
 }
 
-// flushTail generates the pending pixels 4-7 of the column of the previous cycle.
+// Phase2 generates the φ2 half (pixels 4-7) of the graphics column of the
+// cycle, after the CPU access. Called by VIC.Emulate before the next cycle.
 //
 //go:nosplit
-func (gr *GraphicsUnit) flushTail() {
+func (gr *GraphicsUnit) Phase2() {
 	if !gr.tail.PendingAck() {
 		return
 	}
-	gr.drawPixels(gr.tail.colStart+graphicsTailPixel, gr.tail.colStart+characterPixelWidth)
+	gr.drawPixels(gr.tail.colStart+phase2Pixel, gr.tail.colStart+characterPixelWidth)
 }

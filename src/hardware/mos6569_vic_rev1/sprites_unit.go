@@ -28,21 +28,20 @@ const (
 	bitSprite7 = 0x80
 )
 
-// spriteTailPixel: first pixel of a column generated after the CPU access of
-// the cycle (the graphics split the column at the same pixel: the sprites
-// need the foreground of the pixels they cover).
-const spriteTailPixel = graphicsTailPixel
-
 // Pixels of a cycle at which the chip latches $D01B/$D01D (6) and $D01C (7,
-// 6569): both inside the tail of the column.
+// 6569): both in the φ2 half of the column.
 const (
 	spriteLatchPixel   = 6
 	spriteLatchMcPixel = 7
 )
 
-// SpriteColumn : the last pixels of the column drawn in the previous
-// cycle (from pixel 4), generated at the start of the next drawing call, so
-// that they see the registers written by the CPU in that cycle.
+// SpriteColumn : the beam column of the cycle between its φ1 half (pixels
+// 0-3, DrawColumn/StepHBlank/StepOffscreen) and its φ2 half (pixels 4-7,
+// Phase2): its position, the cycle flags of the sprite DMA (VICE
+// cycle_flags_pipe) and the X comparator values of the cycle. The comparators
+// keep the X registers of the start of the cycle for the whole column: a CPU
+// write to X is seen from the next cycle (comparing the current registers in
+// φ2 breaks spritesplit/ss-xpos and spritex/testsuite).
 type SpriteColumn struct {
 	pending   bool
 	x0, x1    int
@@ -101,7 +100,7 @@ type SpritesUnit struct {
 	// (dmaData), one bit per sprite.
 	dmaPtr  uint8
 	dmaData uint8
-	tail    *SpriteColumn
+	tail    *SpriteColumn // the column of this cycle, completed in φ2
 }
 
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
@@ -187,8 +186,6 @@ func (sp *SpritesUnit) Reset() {
 }
 
 func (sp *SpritesUnit) Prepare() {
-	// pixels 4-7 of the last column of the previous line
-	sp.flushTail()
 	// Sprites displayed on this line (pending for the X comparator):
 	// currentSpriteFlags does not change from cycle 58 of the previous line
 	// to cycle 57 of this one, where it becomes spriteFlags. A sprite still
@@ -760,22 +757,20 @@ func (sp *SpritesUnit) StepOffscreen(offsetFromRight int, flushToEnd bool) {
 	sp.column(x0, x1, &xPos, 0, false)
 }
 
-// column generates the sprite pixels of the column [x0, x1) of this cycle:
-// first the last pixels of the previous column (pending from pixel 4, they
-// see the CPU write of the previous cycle), then the pixels of this column up
-// to pixel 4; the rest stays pending until the next drawing call. The sprite
-// DMA cycles marked in this cycle belong to this column.
+// column generates the φ1 half of the sprite pixels of the column [x0, x1)
+// of this cycle (pixels 0-3); the rest is generated in φ2 (Phase2). The
+// sprite DMA cycles marked in this cycle belong to this column.
 //
 //go:nosplit
 func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, vc uint16, inDisplay bool) {
-	sp.flushTail()
-	head := x0 + spriteTailPixel
+	head := x0 + phase2Pixel
 	sp.drawSprites(x0, head, x0, xPos, sp.dmaPtr, sp.dmaData, vc, inDisplay)
 	t := sp.tail
 	t.pending = true
 	t.x0 = head
 	t.x1 = x1
 	t.colStart = x0
+	//TODO BETTER IMPLEMENTATION
 	t.xPos = *xPos
 	t.vc = vc
 	t.inDisplay = inDisplay
@@ -785,14 +780,14 @@ func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, vc uint16, in
 	sp.dmaData = 0
 }
 
-// flushTail generates the pending pixels (4 to 7, or up to the flush end) of
-// the column of the previous cycle, with the bits the chip latches there:
-// $D01B/$D01D before pixel 6, $D01C before pixel 7 (6569: a toggled bit
-// resets the multicolor flip-flop of the sprite). Their collisions become
-// visible now, like those of the rest of that column (VIC.Emulate).
+// Phase2 generates the φ2 half of the column of the cycle (pixels 4-7, or up
+// to the flush end), after the CPU access, with the bits the chip latches
+// there: $D01B/$D01D before pixel 6, $D01C before pixel 7 (6569: a toggled
+// bit resets the multicolor flip-flop of the sprite). Called by VIC.Emulate
+// before the next cycle.
 //
 //go:nosplit
-func (sp *SpritesUnit) flushTail() {
+func (sp *SpritesUnit) Phase2() {
 	t := sp.tail
 	if !t.pending {
 		return
@@ -816,8 +811,6 @@ func (sp *SpritesUnit) flushTail() {
 		sp.latchMmc = sp.mmc
 	}
 	sp.drawSprites(p7, t.x1, t.colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
-	sp.collisions.CommitSprite()
-	sp.collisions.CommitBackground()
 }
 
 // drawSprites generates the pixels [x0, x1) of the sprites that are

@@ -251,8 +251,8 @@ func (seq *Sequencer) finalize() {
 	}
 }
 
-// drawColumnBackground draws 8 background pixels and then the sprite pixels of
-// the same beam column (sprites are generated cycle by cycle, after the graphics).
+// drawColumnBackground generates the φ1 half of the beam column of this
+// cycle: background, then sprites, then border (φ2: VIC.Emulate).
 //
 //go:nosplit
 func (vic *VIC) drawColumnBackground() {
@@ -262,11 +262,12 @@ func (vic *VIC) drawColumnBackground() {
 	//vc := (vic.graphics.videoCounter - 1) & 0x03ff
 	vc, da := vic.graphics.GetDisplayAccess()
 	vic.sprites.DrawColumn(vc, da, x0)
+	vic.borders.DrawColumn()
 }
 
-// drawColumnDisplay draws 8 graphics pixels (background when vertical border
-// inhibited the G-access, foreground otherwise) and then the sprite pixels of
-// the same column.
+// drawColumnDisplay generates the φ1 half of the beam column of this cycle:
+// graphics (background when the vertical border inhibited the g-access,
+// foreground otherwise), then sprites, then border (φ2: VIC.Emulate).
 //
 //go:nosplit
 func (vic *VIC) drawColumnDisplay() {
@@ -279,6 +280,7 @@ func (vic *VIC) drawColumnDisplay() {
 	}
 	vc, da := vic.graphics.GetDisplayAccess()
 	vic.sprites.DrawColumn(vc, da, x0)
+	vic.borders.DrawColumn()
 }
 
 // phaseSprite3DMAPhase1AndInit: This cycle marks the beginning of the horizontal blanking period. The raster line counter (sequencerRasterY)
@@ -298,7 +300,6 @@ func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
 		vic.graphics.BadLineVerify(vic.rasterY, vic.borders.GetDen())
 		vic.drawLine = (vic.rasterY >= vic.firstDisplayedLine) && (vic.rasterY <= vic.lastDisplayedLine)
 	}
-	vic.borders.ColumnInitialize()
 	vic.sprites.DMAPointerCycle(3, vic.drawLine)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
@@ -563,7 +564,7 @@ func (vic *VIC) phaseSetupBadLineCheck() {
 //go:nosplit
 func (vic *VIC) phaseSetupRasterXReset() {
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
 	}
 	vic.memory.AccessRefresh()
@@ -582,7 +583,7 @@ func (vic *VIC) phaseSetupRasterXReset() {
 //go:nosplit
 func (vic *VIC) phaseSetupVCounterLoad() {
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
 	}
 	vic.memory.AccessRefresh()
@@ -602,7 +603,7 @@ func (vic *VIC) phaseSetupVCounterLoad() {
 //go:nosplit
 func (vic *VIC) phaseSetupRCounterCheckAndSpritePipe1() {
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
 	}
 	vic.memory.AccessRefresh()
@@ -631,7 +632,7 @@ func (vic *VIC) phaseSetupRCounterCheckAndSpritePipe1() {
 //go:nosplit
 func (vic *VIC) phaseDisplayFirstFetchAndSpritePipe2() {
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
 	}
 	vic.graphics.LatchVerticalBorder(vic.borders.VerticalFlipFlop())
@@ -661,7 +662,7 @@ func (vic *VIC) phaseDisplayFirstFetchAndSpritePipe2() {
 func (vic *VIC) phaseDisplayMainFetchC40() {
 	vic.borders.Column40Update(vic.rasterY)
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnDisplay()
 	}
 	vic.graphics.FetchMemoryOnLine(vic.rasterY)
@@ -690,7 +691,7 @@ func (vic *VIC) phaseDisplayMainFetchC38() {
 	vic.borders.Column38Update(vic.rasterY)
 
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnDisplay()
 	}
 	vic.graphics.FetchMemoryOnLine(vic.rasterY)
@@ -719,7 +720,7 @@ func (vic *VIC) phaseDisplayMainFetchC38() {
 //go:nosplit
 func (vic *VIC) phaseDisplayMainFetch() {
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnDisplay()
 	}
 	// Pipelining
@@ -749,7 +750,7 @@ func (vic *VIC) phaseDisplayMainFetch() {
 func (vic *VIC) phaseDMASetupAndTeardownLastFetch() {
 	vic.borders.Column55Apply()
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnDisplay()
 	}
 	vic.graphics.FetchMemoryOnLine(vic.rasterY)
@@ -772,7 +773,7 @@ func (vic *VIC) phaseDMASetupAndTeardownLastFetch() {
 func (vic *VIC) phaseTeardownIdle() {
 	vic.borders.Column38Apply()
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnDisplay()
 	}
 	vic.memory.AccessIdle()
@@ -794,7 +795,7 @@ func (vic *VIC) phaseTeardownCommitSpriteFlags() {
 	vic.borders.Column40Apply()
 	vic.sprites.CommitSpriteFlags()
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
 	}
 	vic.memory.AccessIdle()
@@ -812,7 +813,7 @@ func (vic *VIC) phaseTeardownCommitSpriteFlags() {
 func (vic *VIC) phaseSprite0DMAPhase1AndScanLineEnd() {
 	vic.sprites.DMAPointerCycle(0, vic.drawLine)
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
 	}
 	vic.sprites.PrepareSpriteFlags(vic.rasterY)
@@ -840,7 +841,7 @@ func (vic *VIC) phaseSprite0DMAPhase2() {
 	}
 	vic.sprites.DMADataCycle(0, vic.drawLine)
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
 	}
 	if vic.sprites.GetDMAFlag(bitSprite2) != 0 {
@@ -856,7 +857,7 @@ func (vic *VIC) phaseSprite0DMAPhase2() {
 func (vic *VIC) phaseSprite1DMAPhase1() {
 	vic.sprites.DMAPointerCycle(1, vic.drawLine)
 	if vic.drawLine {
-		vic.borders.AcquireColor(vic.curr.cycleBorder)
+		vic.borders.BeginColumn(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
 	}
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -937,10 +938,6 @@ func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
 	}
 	if vic.drawLine {
 		vic.sprites.StepOffscreen(16, false)
-		// The sprites were generated cycle by cycle (DrawColumn). The border is
-		// painted here, over everything: its color and flip-flop state were
-		// sampled pixel by pixel in every cycle.
-		vic.borders.Draw()
 		vic.beam.Commit()
 	}
 

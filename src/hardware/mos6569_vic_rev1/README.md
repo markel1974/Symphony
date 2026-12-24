@@ -56,7 +56,9 @@ An element that does not pass the test is technical debt: it is listed below, wi
 | `Sprite` | one sprite: X comparator, data counters, data pointer |
 | `SpriteLatch` | the sprite data registers written by the sprite DMA (3 bytes) |
 | `SpriteShiftRegister` | the 24-bit sprite shift register, the X-expansion and multicolor flip-flops, the pixel register |
-| `BordersUnit` | the main and vertical border flip-flops and their comparators |
+| `BordersUnit` | the main and vertical border flip-flops and their comparators; the border pixels, drawn in the cycle over graphics and sprites |
+| `VIC.Emulate`, `Phase2`, `phase2Pixel` | the two halves of the cycle: φ1 (pixels 0-3 of the column, VIC bus access) and φ2 (pixels 4-7, CPU bus access). The CPU is emulated after the VIC in every cycle, so φ2 of a cycle runs at the start of the next `VIC.Emulate` |
+| `GraphicsColumn`, `SpriteColumn` | the column of the cycle between φ1 and φ2: the g-access data waiting for the load at XSCROLL; the sprite DMA cycle flags and the X comparator values of the cycle |
 | `CollisionsUnit` | the sprite-sprite and sprite-background collision registers ($D01E/$D01F) |
 | `Interrupts` | the interrupt latch and enable registers ($D019/$D01A) |
 | `LightPen` | the light pen latch |
@@ -66,8 +68,6 @@ An element that does not pass the test is technical debt: it is listed below, wi
 
 | Element | Why it exists | Hardware structure that replaces it |
 |---|---|---|
-| `GraphicsColumn`, `spriteColumnTail` | pixels 4-7 of a cycle are generated after the CPU access | the two halves of the cycle, φ1 (pixels 0-3) and φ2 (pixels 4-7, CPU bus access) |
-| `colorWriteDelay` in `BordersUnit.WriteEc` | the border is painted at the end of the line, outside the color resolution stage, so a $D020 write corrects the sampled colors from pixel 1 | the border drawn in its cycle, its pixels carrying $D020 into the color resolution stage |
 | `CollisionsUnit.bgrBuffer` (line buffer) | foreground mask for the sprite-background collisions | the priority bit travelling with the pixel |
 | `TextBuffer`, sprite marker `'*'` | debugging aid | none (instrumentation, to be kept outside the chip model) |
 

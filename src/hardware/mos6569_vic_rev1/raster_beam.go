@@ -31,23 +31,18 @@ type Palette [RGBABytesPerPixel][16]uint8
 // vicii-draw-cycle.c, pixel_buffer/cregs).
 const (
 	srcLiteral = iota
-	srcB0C     // $D021
-	srcB1C     // $D022
-	srcB2C     // $D023
-	srcB3C     // $D024
-	srcMM0     // $D025
-	srcMM1     // $D026
-	srcSprite0 // $D027..$D02E: srcSprite0 + sprite number
+	srcB0C                                 // $D021
+	srcB1C                                 // $D022
+	srcB2C                                 // $D023
+	srcB3C                                 // $D024
+	srcMM0                                 // $D025
+	srcMM1                                 // $D026
+	srcSprite0                             // $D027..$D02E: srcSprite0 + sprite number
+	srcEC      = srcSprite0 + spriteNumber // $D020
 )
 
-// colorWriteDelay is the pixel, within the 8 border pixels sampled in the
-// cycle of the write, from which a $D020 write is visible. Only BordersUnit
-// uses it: the border is painted at the end of the line, outside the color
-// resolution stage (technical debt, see README).
-const colorWriteDelay = 1
-
 // colorRegisters: number of color sources resolved by the beam (srcXXX).
-const colorRegisters = srcSprite0 + spriteNumber
+const colorRegisters = srcEC + 1
 
 // sourced returns the color value of register src holding color data.
 //
@@ -198,8 +193,7 @@ func (s *RasterBeam) ResetLineOffset() {
 }
 
 // put stores the pixel at offset (color source in the high nibble). A pixel
-// generated where the stage has already resolved (the border, painted at the
-// end of the line) is resolved at once.
+// generated where the stage has already resolved is resolved at once.
 //
 //go:nosplit
 func (s *RasterBeam) put(offset int, color uint8) {

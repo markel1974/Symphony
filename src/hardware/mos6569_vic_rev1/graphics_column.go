@@ -1,8 +1,9 @@
 package mos6569
 
-// GraphicsColumn : the beam column whose pixels from graphicsTailPixel on
-// are generated after the CPU access of the cycle, with the g-access data to
-// load into the shift register at beam x loadX (column start + XSCROLL).
+// GraphicsColumn : the beam column of the cycle between its φ1 half (pixels
+// 0-3) and its φ2 half (pixels 4-7, from phase2Pixel, after the CPU access):
+// its position and the g-access data (gbuf/vbuf/cbuf) waiting to be loaded
+// into the shift register at beam x loadX (column start + XSCROLL).
 type GraphicsColumn struct {
 	pending  bool
 	colStart int  // beam x of the column
@@ -13,7 +14,7 @@ type GraphicsColumn struct {
 	cBuf     uint8
 }
 
-// NewGraphicsColumnTail creates and returns a new graphics column tail with no pending state.
+// NewGraphicsColumnTail creates a GraphicsColumn with no column in progress.
 func NewGraphicsColumnTail() *GraphicsColumn {
 	return &GraphicsColumn{}
 }
@@ -29,13 +30,14 @@ func (t *GraphicsColumn) Update(colStart, loadX int, gBuf, vBuf, cBuf uint8) {
 	t.cBuf = cBuf
 }
 
-// Reset clears any pending graphics column tail.
+// Reset clears the column in progress.
 func (t *GraphicsColumn) Reset() {
 	t.pending = false
 	t.load = false
 }
 
-// PendingAck reports whether a tail is pending and clears the pending state.
+// PendingAck reports whether a column is waiting for its φ2 half and clears
+// the state.
 func (t *GraphicsColumn) PendingAck() bool {
 	if !t.pending {
 		return false
