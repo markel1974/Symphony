@@ -32,7 +32,6 @@ type Sequencer struct {
 	displaySize        int
 	borderFirstCycle   uint8
 	data               []*SequencerData
-	//curr               *SequencerData
 }
 
 // NewSequencerPal initializes the PAL video timing cycle data.
@@ -252,6 +251,36 @@ func (seq *Sequencer) finalize() {
 	}
 }
 
+// drawColumnBackground draws 8 background pixels and then the sprite pixels of
+// the same beam column (sprites are generated cycle by cycle, after the graphics).
+//
+//go:nosplit
+func (vic *VIC) drawColumnBackground() {
+	x0 := vic.graphics.offset()
+	vic.beam.BeginColumn(x0)
+	vic.graphics.DrawBackground()
+	//vc := (vic.graphics.videoCounter - 1) & 0x03ff
+	vc, da := vic.graphics.GetDisplayAccess()
+	vic.sprites.DrawColumn(vc, da, x0)
+}
+
+// drawColumnDisplay draws 8 graphics pixels (background when vertical border
+// inhibited the G-access, foreground otherwise) and then the sprite pixels of
+// the same column.
+//
+//go:nosplit
+func (vic *VIC) drawColumnDisplay() {
+	x0 := vic.graphics.offset()
+	vic.beam.BeginColumn(x0)
+	if vic.graphics.InhibitGraphics() {
+		vic.graphics.DrawBackground()
+	} else {
+		vic.graphics.DrawForeground()
+	}
+	vc, da := vic.graphics.GetDisplayAccess()
+	vic.sprites.DrawColumn(vc, da, x0)
+}
+
 // phaseSprite3DMAPhase1AndInit: This cycle marks the beginning of the horizontal blanking period. The raster line counter (sequencerRasterY)
 // is checked against the maximum value. If it matches, a V-Blank is scheduled for the next cycle. Otherwise,
 // sequencerRasterY is incremented for the new scanline. Sprite 3 DMA for the upcoming line begins if enabled, fetching
@@ -264,6 +293,7 @@ func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
 		vic.vBlankNextCycle = true
 	} else {
 		vic.rasterY++
+		vic.borders.UpdateVerticalFlipFlop(vic.rasterY)
 		vic.interrupts.VerifyRasterY(vic.rasterY)
 		vic.graphics.BadLineVerify(vic.rasterY, vic.borders.GetDen())
 		vic.drawLine = (vic.rasterY >= vic.firstDisplayedLine) && (vic.rasterY <= vic.lastDisplayedLine)
@@ -274,6 +304,9 @@ func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
 		vic.sprites.ActivateSprite(3)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
+	}
+	if vic.drawLine {
+		vic.sprites.StepHBlank(-96)
 	}
 	if vic.sprites.GetDMAFlag(bitSprite3|bitSprite4) == 0 {
 		vic.ClearBALow()
@@ -295,6 +328,7 @@ func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
 		vic.memory.ResetRefreshCounter()
 
 		vic.rasterY = 0
+		vic.borders.UpdateVerticalFlipFlop(vic.rasterY)
 		vic.interrupts.VerifyRasterY(vic.rasterY)
 		vic.graphics.BadLineVerify(vic.rasterY, vic.borders.GetDen())
 		vic.drawLine = (vic.rasterY >= vic.firstDisplayedLine) && (vic.rasterY <= vic.lastDisplayedLine)
@@ -312,6 +346,9 @@ func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	if vic.drawLine {
+		vic.sprites.StepHBlank(-88)
+	}
 	if vic.sprites.GetDMAFlag(bitSprite5) != 0 {
 		vic.SetBALow()
 	}
@@ -328,6 +365,9 @@ func (vic *VIC) phaseSprite4DMAPhase1() {
 		vic.sprites.ActivateSprite(4)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
+	}
+	if vic.drawLine {
+		vic.sprites.StepHBlank(-80)
 	}
 	if vic.sprites.GetDMAFlag(bitSprite4|bitSprite5) == 0 {
 		vic.ClearBALow()
@@ -348,6 +388,9 @@ func (vic *VIC) phaseSprite4DMAPhase2() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	if vic.drawLine {
+		vic.sprites.StepHBlank(-72)
+	}
 	if vic.sprites.GetDMAFlag(bitSprite6) != 0 {
 		vic.SetBALow()
 	}
@@ -364,6 +407,9 @@ func (vic *VIC) phaseSprite5DMAPhase1() {
 		vic.sprites.ActivateSprite(5)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
+	}
+	if vic.drawLine {
+		vic.sprites.StepHBlank(-64)
 	}
 	if vic.sprites.GetDMAFlag(bitSprite5|bitSprite6) == 0 {
 		vic.ClearBALow()
@@ -384,6 +430,9 @@ func (vic *VIC) phaseSprite5DMAPhase2() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	if vic.drawLine {
+		vic.sprites.StepHBlank(-56)
+	}
 	if vic.sprites.GetDMAFlag(bitSprite7) != 0 {
 		vic.SetBALow()
 	}
@@ -400,6 +449,9 @@ func (vic *VIC) phaseSprite6DMAPhase1() {
 		vic.sprites.ActivateSprite(6)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
+	}
+	if vic.drawLine {
+		vic.sprites.StepHBlank(-48)
 	}
 	if vic.sprites.GetDMAFlag(bitSprite6|bitSprite7) == 0 {
 		vic.ClearBALow()
@@ -419,6 +471,9 @@ func (vic *VIC) phaseSprite6DMAPhase2() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	if vic.drawLine {
+		vic.sprites.StepHBlank(-40)
+	}
 	vic.rasterX += 8
 }
 
@@ -432,6 +487,9 @@ func (vic *VIC) phaseSprite7DMAPhase1() {
 		vic.sprites.ActivateSprite(7)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 		vic.sprites.ReadData(0)                         //ph2
+	}
+	if vic.drawLine {
+		vic.sprites.StepHBlank(-32)
 	}
 	if vic.sprites.GetDMAFlag(bitSprite7) == 0 {
 		vic.ClearBALow()
@@ -452,6 +510,9 @@ func (vic *VIC) phaseSprite7DMAPhase2() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	if vic.drawLine {
+		vic.sprites.StepHBlank(-24)
+	}
 	vic.rasterX += 8
 }
 
@@ -463,6 +524,9 @@ func (vic *VIC) phaseRefresh() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	vic.ClearBALow()
 	vic.memory.AccessRefresh()
+	if vic.drawLine && vic.curr.cycle < 13 {
+		vic.sprites.StepHBlank(-16)
+	}
 	vic.rasterX += 8
 }
 
@@ -474,6 +538,9 @@ func (vic *VIC) phaseRefresh() {
 func (vic *VIC) phaseSetupBadLineCheck() {
 	vic.memory.AccessRefresh()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
+	if vic.drawLine {
+		vic.sprites.StepHBlank(-8)
+	}
 	if vic.graphics.BadLine() {
 		vic.SetBALow()
 	}
@@ -557,7 +624,8 @@ func (vic *VIC) phaseDisplayFirstFetchAndSpritePipe2() {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
 	}
-	vic.graphics.FetchMemory(vic.rasterY)
+	vic.graphics.LatchVerticalBorder(vic.borders.VerticalFlipFlop())
+	vic.graphics.FetchMemoryOnLine(vic.rasterY)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	vic.sprites.CommitIncrementCounterBase()
 	if vic.graphics.BadLine() {
@@ -586,7 +654,7 @@ func (vic *VIC) phaseDisplayMainFetchC40() {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
 		vic.drawColumnDisplay()
 	}
-	vic.graphics.FetchMemory(vic.rasterY)
+	vic.graphics.FetchMemoryOnLine(vic.rasterY)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.graphics.BadLine() {
 		vic.SetBALow()
@@ -615,7 +683,7 @@ func (vic *VIC) phaseDisplayMainFetchC38() {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
 		vic.drawColumnDisplay()
 	}
-	vic.graphics.FetchMemory(vic.rasterY)
+	vic.graphics.FetchMemoryOnLine(vic.rasterY)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.graphics.BadLine() {
 		vic.SetBALow()
@@ -645,7 +713,7 @@ func (vic *VIC) phaseDisplayMainFetch() {
 		vic.drawColumnDisplay()
 	}
 	// Pipelining
-	vic.graphics.FetchMemory(vic.rasterY) //phi1
+	vic.graphics.FetchMemoryOnLine(vic.rasterY) //phi1
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.graphics.BadLine() {
 		vic.SetBALow()
@@ -669,11 +737,12 @@ func (vic *VIC) phaseDisplayMainFetch() {
 //
 //go:nosplit
 func (vic *VIC) phaseDMASetupAndTeardownLastFetch() {
+	vic.borders.Column55Apply()
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
 		vic.drawColumnDisplay()
 	}
-	vic.graphics.FetchMemory(vic.rasterY)
+	vic.graphics.FetchMemoryOnLine(vic.rasterY)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	vic.sprites.dmaStartedCycle55 = 0
 	vic.sprites.UpdateDMA(vic.rasterY)
@@ -682,6 +751,7 @@ func (vic *VIC) phaseDMASetupAndTeardownLastFetch() {
 	} else {
 		vic.ClearBALow()
 	}
+	vic.graphics.CommitCharData()
 	vic.rasterX += 8
 }
 
@@ -850,44 +920,14 @@ func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
 		vic.SetBALow()
 	}
 	if vic.drawLine {
-		vic.sprites.StepOffscreen(16, true)
+		vic.sprites.StepOffscreen(16, false)
 		// The sprites were generated cycle by cycle (DrawColumn). The border is
-		// painted here, over everything: its color was sampled in every cycle
-		// (AcquireColor) and its flip-flops at the start of each segment, so
-		// painting it now gives the same pixels as painting it cycle by cycle.
+		// painted here, over everything: its color and flip-flop state were
+		// sampled pixel by pixel in every cycle.
 		vic.borders.Draw()
 		vic.beam.Commit()
 	}
 
 	vic.socketLastCycle()
 	vic.rasterX += 8
-}
-
-// drawColumnBackground draws 8 background pixels and then the sprite pixels of
-// the same beam column (sprites are generated cycle by cycle, after the graphics).
-//
-//go:nosplit
-func (vic *VIC) drawColumnBackground() {
-	x0 := vic.graphics.offset()
-	vic.beam.BeginColumn(x0)
-	vic.graphics.DrawBackground()
-	//vc := (vic.graphics.videoCounter - 1) & 0x03ff
-	vc, da := vic.graphics.GetDisplayAccess()
-	vic.sprites.DrawColumn(vc, da, x0)
-}
-
-// drawColumnDisplay draws 8 graphics pixels (background inside the vertical
-// border, foreground otherwise) and then the sprite pixels of the same column.
-//
-//go:nosplit
-func (vic *VIC) drawColumnDisplay() {
-	x0 := vic.graphics.offset()
-	vic.beam.BeginColumn(x0)
-	if vic.borders.VerticalFlipFlop() {
-		vic.graphics.DrawBackground()
-	} else {
-		vic.graphics.DrawForeground()
-	}
-	vc, da := vic.graphics.GetDisplayAccess()
-	vic.sprites.DrawColumn(vc, da, x0)
 }

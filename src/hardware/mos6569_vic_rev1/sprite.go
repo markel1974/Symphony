@@ -57,6 +57,7 @@ type Sprite struct {
 	counterIncrement uint16
 	latchIndex       int
 	started          bool // the X comparator matched on this line: the sprite shift register is running
+	carried          bool // shift register carried across cycle 63 -> cycle 1 HBLANK wrap
 	start            int  // beam x at which the sprite started on this line
 	exhausted        bool // the sprite has output all its pixels on this line (shift register empty)
 	reloaded         bool // after being exhausted, the sprite DMA has refilled the shift register
@@ -113,6 +114,7 @@ func (sp *Sprite) Internal() bool {
 // Reset reinitializes the sprite's internal state, counters, and data to their default configuration.
 func (sp *Sprite) Reset() {
 	sp.started = false
+	sp.carried = false
 	sp.exhausted = false
 	sp.reloaded = false
 	sp.reloadedInCycle = false
@@ -197,15 +199,46 @@ func (sp *Sprite) CommitCounterBase() {
 	sp.counter = sp.counterBase
 }
 
-// startLine re-arms the X comparator at the beginning of a raster line.
+// clearLatch zeroes the 3 bytes of latch slot idx before sprite DMA in cycles 1..10.
 //
 //go:nosplit
-func (sp *Sprite) startLine() {
+func (sp *Sprite) clearLatch(idx int) {
+	sp.latch[idx+latchData0] = 0
+	sp.latch[idx+latchData1] = 0
+	sp.latch[idx+latchData2] = 0
+}
+
+// resetLine clears all per-line shift state when a sprite is not displayed on the new line.
+//
+//go:nosplit
+func (sp *Sprite) resetLine() {
 	sp.started = false
+	sp.carried = false
 	sp.exhausted = false
 	sp.reloaded = false
 	sp.reloadedInCycle = false
 	sp.fromFetch = false
+}
+
+// startLine re-arms the X comparator at the beginning of a raster line, while
+// carrying over any shift register still active across the cycle 63 -> cycle 1 seam.
+//
+//go:nosplit
+func (sp *Sprite) startLine(carryEnd, xLimit int, expandedH bool) {
+	width := spriteUnexpandedPixels
+	if expandedH {
+		width = spriteExpandedPixels
+	}
+	if sp.started && sp.start+width > carryEnd {
+		sp.start -= xLimit
+		sp.carried = true
+		sp.exhausted = false
+		sp.reloaded = false
+		sp.reloadedInCycle = false
+		sp.fromFetch = false
+		return
+	}
+	sp.resetLine()
 }
 
 // isStarted reports whether the sprite shift register is currently active on this line.
@@ -240,7 +273,12 @@ func (sp *Sprite) drawRange(latchIndex int, x0, x1, xPos int, multiColor, expand
 	// Shift register exhausted.
 	if sp.started && x0 >= sp.start+width {
 		sp.started = false
-		sp.exhausted = true
+		if sp.carried {
+			sp.carried = false
+			sp.exhausted = false
+		} else {
+			sp.exhausted = true
+		}
 		sp.fromFetch = false
 	}
 

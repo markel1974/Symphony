@@ -112,8 +112,9 @@ func TestGoldenStaticScenes(t *testing.T) {
 // goldenHashes: recorded with the end-of-line sprite renderer (before per-cycle
 // rendering). The three scenes with XSCROLL > 0 were re-recorded after the
 // fix of the first pixels of the window (x 32..32+XSCROLL-1 were not drawn
-// and kept the previous line, now background color): only those pixels
-// changed, the collision registers did not.
+// and kept the previous line, now background color), and ecm-38col-yscroll
+// after aligning 38-column border comparators to X=$01F (beam x=39) and
+// X=$14F (beam x=343); collision registers did not change.
 var goldenHashes = map[string][2]string{
 	"text-standard":              {"eb7cbf58215cffb8", "0f 7f"},
 	"text-standard-expanded":     {"429cf92f66d781d9", "0f 7f"},
@@ -121,6 +122,6 @@ var goldenHashes = map[string][2]string{
 	"mc-expanded-priority":       {"bdbb981097f2fd75", "0f 7f"},
 	"bitmap-standard-priority":   {"86fc80b04abf2743", "0f 7f"},
 	"bitmap-multicolor-scroll":   {"ce0241a179e53ffc", "0f 7f"},
-	"ecm-38col-yscroll":          {"4ea5d76443425cbe", "0f 3f"},
+	"ecm-38col-yscroll":          {"cdff9834cd8df4e0", "0f 3f"},
 	"xscroll-7-all-expanded":     {"76ac55f66c5f1d76", "0f 7f"},
 }

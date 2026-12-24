@@ -192,5 +192,8 @@ func (c *CollisionsUnit) UpdateBackground(a uint8, b uint8) {
 //
 //go:nosplit
 func (c *CollisionsUnit) foregroundAt(x int) bool {
+	if uint(x) >= collisionsSize<<3 {
+		return false
+	}
 	return c.bgrBuffer[x>>3]&(0x80>>(x&7)) != 0
 }

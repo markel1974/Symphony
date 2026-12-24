@@ -29,6 +29,14 @@ const (
 	borderColorCount     = 1 << 8
 )
 
+// Border cycle stages for intra-cycle Phi2 $D016/$D011 updates on pixel 7
+// comparators (X=$01F at beam x=39 in cycle 17, X=$14F at beam x=343 in cycle 55).
+const (
+	borderStageNone uint8 = iota
+	borderStageCycle17
+	borderStageCycle55
+)
+
 // BordersUnit is a type responsible for managing and updating border data, configurations, and states for a display system.
 type BordersUnit struct {
 	*component.BaseComponent
@@ -37,7 +45,11 @@ type BordersUnit struct {
 	horizontalFlipFlop uint8
 	verticalFlipFlop   uint8
 	colors             [borderColorCount * borderWidth]uint8 // border color of every pixel of the line
-	acquired           int                                   // column whose color was sampled in the current cycle (-1: none)
+	mask               [borderColorCount * borderWidth]uint8 // border active flag (0/1) of every pixel of the line
+	displayWidth       int
+	acquired           int   // column whose color was sampled in the current cycle (-1: none)
+	cycleStage         uint8 // active X-comparator pixel-7 stage in the current cycle
+	ffBeforePx7        uint8 // horizontalFlipFlop value on pixels 0..6 of cycle 17 / cycle 55
 	left               []int
 	midLeft            int
 	center             []int
@@ -59,6 +71,7 @@ func NewBorder(parent references.IComponent, factory references.IComponentFactor
 	gr := &BordersUnit{
 		BaseComponent:      component.NewBaseComponent(),
 		beam:               beam,
+		displayWidth:       displayX,
 		ec:                 0,
 		horizontalFlipFlop: 0,
 		verticalFlipFlop:   0,
@@ -137,11 +150,32 @@ func (b *BordersUnit) WriteEc(data uint8) {
 //go:nosplit
 func (b *BordersUnit) NewCycle() {
 	b.acquired = -1
+	b.cycleStage = borderStageNone
 }
 
 // SetColumnSel sets the column selection mode to the specified state, enabling or disabling related behaviors.
+// When called during Phi2 of cycle 17 (X=$01F, beam x=39) or cycle 55 (X=$14F, beam x=343),
+// pixel 7 of that cycle has not been reached yet and is re-evaluated with the new CSEL state.
 func (b *BordersUnit) SetColumnSel(columnSel bool) {
 	b.columnSel = columnSel
+	switch b.cycleStage {
+	case borderStageCycle17:
+		b.horizontalFlipFlop = b.ffBeforePx7
+		if !b.columnSel && b.verticalFlipFlop == 0 {
+			b.horizontalFlipFlop = 0
+		}
+		if b.acquired >= 0 {
+			b.mask[b.acquired*borderWidth+borderWidth-1] = b.horizontalFlipFlop
+		}
+	case borderStageCycle55:
+		b.horizontalFlipFlop = b.ffBeforePx7
+		if !b.columnSel {
+			b.horizontalFlipFlop = 1
+		}
+		if b.acquired >= 0 {
+			b.mask[b.acquired*borderWidth+borderWidth-1] = b.horizontalFlipFlop
+		}
+	}
 }
 
 // SetDYTop sets the top comparison value for the vertical border logic, used in determining vertical flip-flop behavior.
@@ -162,43 +196,52 @@ func (b *BordersUnit) ColumnInitialize() {
 }
 
 // Column38Update updates the sequencer state for column 38 based on the horizontal and vertical flip-flop states.
-// If column mode is not selected, it updates the vertical flip-flop value and adjusts the horizontal flip-flop accordingly.
+// Note: on the MOS 6569, the 38-column left comparison (X=$01F, beam x=39) already occurred on pixel 7 of cycle 17.
 func (b *BordersUnit) Column38Update(rasterY uint16) {
-	if !b.columnSel {
-		b.UpdateVerticalFlipFlop(rasterY)
-		if b.verticalFlipFlop == 0 {
-			b.horizontalFlipFlop = 0
-		}
-	}
+	b.UpdateVerticalFlipFlop(rasterY)
 	const bitNumber = borderBitCenter
 	b.sequencerState &^= 1 << bitNumber
 	b.sequencerState |= b.horizontalFlipFlop << bitNumber
 }
 
-// Column40Update updates the state of the mid-left border column based on the flip-flop and column selection logic.
+// Column40Update evaluates the left horizontal border comparators in cycle 17 (beam x=32..39):
+//   - CSEL=1 (40 columns): X=$018 -> beam x=32 (pixel 0 of cycle 17)
+//   - CSEL=0 (38 columns): X=$01F -> beam x=39 (pixel 7 of cycle 17)
 func (b *BordersUnit) Column40Update(rasterY uint16) {
-	if b.columnSel {
-		b.UpdateVerticalFlipFlop(rasterY)
-		if b.verticalFlipFlop == 0 {
-			b.horizontalFlipFlop = 0
-		}
+	b.UpdateVerticalFlipFlop(rasterY)
+	if b.columnSel && b.verticalFlipFlop == 0 {
+		b.horizontalFlipFlop = 0
+	}
+	b.ffBeforePx7 = b.horizontalFlipFlop
+	b.cycleStage = borderStageCycle17
+	if !b.columnSel && b.verticalFlipFlop == 0 {
+		b.horizontalFlipFlop = 0
 	}
 	const bitNumber = borderBitMidLeft
 	b.sequencerState &^= 1 << bitNumber
-	b.sequencerState |= b.horizontalFlipFlop << bitNumber
+	b.sequencerState |= b.ffBeforePx7 << bitNumber
 }
 
-// Column38Apply updates the sequence state for the mid-right border bit, conditionally setting the horizontal flip-flop.
-func (b *BordersUnit) Column38Apply() {
+// Column55Apply evaluates the 38-column right border comparator in cycle 55 (X=$14F -> beam x=343, pixel 7 of cycle 55).
+//
+//go:nosplit
+func (b *BordersUnit) Column55Apply() {
+	b.ffBeforePx7 = b.horizontalFlipFlop
+	b.cycleStage = borderStageCycle55
 	if !b.columnSel {
 		b.horizontalFlipFlop = 1
 	}
+}
+
+// Column38Apply updates the sequence state for the mid-right border bit in cycle 56.
+// Note: on the MOS 6569, X=$14F (beam x=343) already occurred on pixel 7 of cycle 55.
+func (b *BordersUnit) Column38Apply() {
 	const bitNumber = borderBitMidRight
 	b.sequencerState &^= 1 << bitNumber
 	b.sequencerState |= b.horizontalFlipFlop << bitNumber
 }
 
-// Column40Apply updates the sequencer state for the right border column, adjusting horizontal flip-flop if conditions are met.
+// Column40Apply evaluates the 40-column right border comparator in cycle 57 (X=$158 -> beam x=352, pixel 0 of cycle 57).
 func (b *BordersUnit) Column40Apply() {
 	if b.columnSel {
 		b.horizontalFlipFlop = 1
@@ -218,13 +261,21 @@ func (b *BordersUnit) GetDen() bool {
 	return b.den
 }
 
-// AcquireColor assigns a color to the specified index in the borders color array using the current execution context.
+// AcquireColor samples the border color and per-pixel border flip-flop mask for the 8 pixels of column idx.
 func (b *BordersUnit) AcquireColor(idx uint8) {
 	base := int(idx) * borderWidth
 	c := b.ec & colorMax
-	for x := base; x < base+borderWidth; x++ {
-		b.colors[x] = c
+	ff06 := b.horizontalFlipFlop
+	if b.cycleStage == borderStageCycle17 || b.cycleStage == borderStageCycle55 {
+		ff06 = b.ffBeforePx7
 	}
+	for x := base; x < base+borderWidth-1; x++ {
+		b.colors[x] = c
+		b.mask[x] = ff06
+	}
+	last := base + borderWidth - 1
+	b.colors[last] = c
+	b.mask[last] = b.horizontalFlipFlop
 	b.acquired = int(idx)
 }
 
@@ -240,13 +291,18 @@ func (b *BordersUnit) drawColumn(v int) {
 
 // UpdateVerticalFlipFlop updates the vertical border flip-flop state based on the current raster Y coordinate and control flags.
 func (b *BordersUnit) UpdateVerticalFlipFlop(rasterY uint16) {
-	//3.9. The border unit
+	// 3.9. The border unit: vertical border comparators are active every cycle.
 	if b.dyBottom == rasterY {
-		//2. If the Y coordinate reaches the bottom comparison value in cycle 63 (pal), the vertical border flip-flop is set.
 		b.verticalFlipFlop = 1
 	} else if b.dyTop == rasterY && b.den {
-		//3. If the Y coordinate reaches the top comparison value in cycle 63 (pal) and the DEN bit in register $d011 is set, the vertical border flip-flop is reset.
 		b.verticalFlipFlop = 0
+	}
+	if b.cycleStage == borderStageCycle17 && b.acquired >= 0 {
+		b.horizontalFlipFlop = b.ffBeforePx7
+		if !b.columnSel && b.verticalFlipFlop == 0 {
+			b.horizontalFlipFlop = 0
+		}
+		b.mask[b.acquired*borderWidth+borderWidth-1] = b.horizontalFlipFlop
 	}
 }
 
@@ -255,10 +311,12 @@ func (b *BordersUnit) VerticalFlipFlop() bool {
 	return b.verticalFlipFlop != 0
 }
 
-// Draw executes a sequence of rendering functions based on the current sequencer state of the BordersUnit instance.
+// Draw paints every pixel of the line where the main border flip-flop was active.
 func (b *BordersUnit) Draw() {
-	for idx := 0; idx < len(b.sequencer[b.sequencerState]); idx++ {
-		b.sequencer[b.sequencerState][idx]()
+	for x := 0; x < b.displayWidth; x++ {
+		if b.mask[x] != 0 {
+			b.beam.Draw(x, b.colors[x])
+		}
 	}
 }
 

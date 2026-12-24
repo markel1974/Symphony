@@ -56,6 +56,8 @@ type GraphicsUnit struct {
 	b3c                   uint8 // VIC register - bgrState
 	badLineEnabler        bool  // Bad Lines enabled for this frame
 	badLine               bool  // Current line is bad line
+	inhibitGfx            bool  // Vertical border flip-flop state at the G-access feeding the next column
+	verticalBorder        bool  // Vertical border flip-flop state during the current G-access
 	sequencerFirstDmaLine uint16
 	sequencerLastDmaLine  uint16
 	foregroundSequencer   []func(int)
@@ -368,7 +370,35 @@ func (gr *GraphicsUnit) TryAcquireDisplayAccessOnScanlineEnd() {
 
 // FetchMemory retrieves memory for a given raster line (rasterY) using the display access method.
 func (gr *GraphicsUnit) FetchMemory(rasterY uint16) {
+	gr.verticalBorder = false
+	gr.inhibitGfx = false
 	gr.memoryRead[gr.displayAccess](rasterY)
+}
+
+// LatchVerticalBorder latches the vertical border flip-flop state at the first
+// G-access of the line (cycle 16): if the vertical border is active at the
+// start of the display window, all G-accesses of the line output 0 and preserve
+// the character/color latches; if it turns on mid-line (after cycle 17 Phi1),
+// the already-active display line finishes shifting its 40 characters.
+//
+//go:nosplit
+func (gr *GraphicsUnit) LatchVerticalBorder(verticalBorder bool) {
+	gr.verticalBorder = verticalBorder
+	gr.inhibitGfx = verticalBorder
+}
+
+// FetchMemoryOnLine performs a G-access using the line's latched vertical-border inhibit state.
+//
+//go:nosplit
+func (gr *GraphicsUnit) FetchMemoryOnLine(rasterY uint16) {
+	gr.memoryRead[gr.displayAccess](rasterY)
+}
+
+// InhibitGraphics reports whether the last G-access occurred while the vertical border flip-flop was set.
+//
+//go:nosplit
+func (gr *GraphicsUnit) InhibitGraphics() bool {
+	return gr.inhibitGfx
 }
 
 // FetchData reads a character code from the video matrix at a calculated address based on videoCounter and base offset.
@@ -473,11 +503,16 @@ func (gr *GraphicsUnit) readGraphics(rasterY uint16) {
 		// Extended Color Mode (ECM): Mask the address to use only the lower 13 bits of the character ROM address.
 		addr &= 0xf9ff
 	}
-	gr.gfxData = gr.memory.ReadByte(addr)    // Operand the bgrState data (pixel data or character pattern).
+	rawGfx := gr.memory.ReadByte(addr)       // Operand the bgrState data (pixel data or character pattern).
 	charData := gr.videoMatrix[gr.lineIndex] // Get the character code from the video matrix.
 	colorData := gr.colorLine[gr.lineIndex]  // Get the color data from the color RAM.
-	gr.setCharData(charData)
-	gr.setColorData(colorData)
+	if gr.verticalBorder {
+		gr.gfxData = 0
+	} else {
+		gr.gfxData = rawGfx
+		gr.setCharData(charData)
+		gr.setColorData(colorData)
+	}
 
 	if gr.rowCounter == 0 {
 		// The VIC-II video counter is a 10-bit counter that wraps at 1024
@@ -493,13 +528,19 @@ func (gr *GraphicsUnit) readGraphics(rasterY uint16) {
 
 // readGraphicsFake performs a fake read operation on memory, emulating data fetch based on ECM mode and resetting bgrState data.
 func (gr *GraphicsUnit) readGraphicsFake( /*rasterY*/ _ uint16) {
+	var rawGfx uint8
 	if gr.ecm {
-		gr.gfxData = gr.memory.ReadByte(0x39ff) // Fake read (ECM).
+		rawGfx = gr.memory.ReadByte(0x39ff) // Fake read (ECM).
 	} else {
-		gr.gfxData = gr.memory.ReadByte(0x3fff) // Fake read (non-ECM).
+		rawGfx = gr.memory.ReadByte(0x3fff) // Fake read (non-ECM).
 	}
-	gr.setColorData(0) // Fake values.
-	gr.setCharData(0)  // Fake values.
+	if gr.verticalBorder {
+		gr.gfxData = 0
+	} else {
+		gr.gfxData = rawGfx
+		gr.setColorData(0) // Fake values.
+		gr.setCharData(0)  // Fake values.
+	}
 }
 
 // backgroundColorB0C: "0" pixels in text standard/multicolor and bitmap multicolor: $D021.

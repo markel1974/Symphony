@@ -71,6 +71,7 @@ var PaletteOriginal = Palette{
 type RasterBeam struct {
 	*component.BaseComponent
 	reflect            *RasterBeamReflect
+	lineWidth          int
 	lineWidthRGBA      int
 	lineOffsetRGBA     int
 	displayBufferArray func(idx int, data *[]uint8, width int)
@@ -101,6 +102,7 @@ func NewBeam(parent references.IComponent, factory references.IComponentFactory,
 	scanline := make([]uint8, scanlineSize)
 	s := &RasterBeam{
 		BaseComponent:      component.NewBaseComponent(),
+		lineWidth:          width,
 		lineWidthRGBA:      lineWidthRGBA,
 		lineOffsetRGBA:     0,
 		displayBufferArray: displayBuffer.SetArray,
@@ -191,6 +193,9 @@ func (s *RasterBeam) ResetLineOffset() {
 //
 //go:nosplit
 func (s *RasterBeam) Draw(offset int, color uint8) {
+	if uint(offset) >= uint(s.lineWidth) {
+		return
+	}
 	copy((*s.scanline)[offset*RGBABytesPerPixel:], s.colorsRGBA[color][:])
 	s.source[offset] = color >> 4
 	if offset >= s.drawnEnd {

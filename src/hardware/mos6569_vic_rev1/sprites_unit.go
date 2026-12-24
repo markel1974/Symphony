@@ -162,12 +162,22 @@ func (sp *SpritesUnit) Prepare() {
 
 	// Sprites displayed on this line: currentSpriteFlags does not change from
 	// cycle 58 of the previous line to cycle 57 of this one, where it becomes
-	// spriteFlags. Their X comparators are re-armed.
+	// spriteFlags. Their X comparators are re-armed (carrying over any shift
+	// register still running past cycle 63 into cycle 1).
 	sp.lineFlags = sp.currentSpriteFlags
-	if sp.lineFlags != 0 {
-		for _, sNum := range sp.spritesData[sp.lineFlags] {
-			sp.sprites[sNum].startLine()
+	carryEnd := sp.lineWidth + 3*characterPixelWidth
+	for sNum := 0; sNum < spriteNumber; sNum++ {
+		mask := uint8(1) << sNum
+		if sp.lineFlags&mask != 0 {
+			sp.sprites[sNum].startLine(carryEnd, sp.xLimit, sp.mxe&mask != 0)
+		} else {
+			sp.sprites[sNum].resetLine()
 		}
+	}
+	for i := 3; i < spriteNumber; i++ {
+		sp.sprites[i].clearLatch(latchIndex)
+	}
+	if sp.lineFlags != 0 {
 		sp.collisions.Prepare()
 	}
 }
@@ -655,14 +665,20 @@ func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 	x1 := x0 + characterPixelWidth
 	latchIndex := _latchStates[sp.bufferIndex]
 	inDisplay := x0 >= 32 && x0 <= 344 && displayAccess && vc > 0
+	wrapBase := sp.xLimit - spriteNumber
 	//vc := (sp.graphics.videoCounter - 1) & 0x03ff
 	for _, sNum := range sp.spritesData[sp.lineFlags] {
-		xPos := int(sp.mXx[sNum]) + spriteNumber
-		if int(sp.mXx[sNum]) >= sp.xLimit {
+		rawX := int(sp.mXx[sNum])
+		var xPos int
+		if rawX >= sp.xLimit {
 			if !sp.sprites[sNum].isStarted() {
 				continue // never matched by the X comparator
 			}
-			xPos = -1 // finish the already-running shift register without restarting
+			xPos = -9999 // finish the already-running shift register without restarting
+		} else if x0 <= 0 {
+			xPos = rawX - wrapBase
+		} else {
+			xPos = rawX + spriteNumber
 		}
 		mask := uint8(1) << sNum
 		if sp.sprites[sNum].drawRange(latchIndex, x0, x1, xPos, sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0) {
@@ -671,6 +687,33 @@ func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 				sp.textBuffer.Set(vcIndex, '*') //spriteMarker
 			}
 		}
+	}
+}
+
+// StepHBlank advances active sprites across a pre-display HBLANK cycle [x0, x0+8)
+// in cycles 1..12 (x0 in [-96..-8], matching VIC X coordinates [xLimit-104..xLimit-9]).
+//
+//go:nosplit
+func (sp *SpritesUnit) StepHBlank(x0 int) {
+	if sp.lineFlags == 0 {
+		return
+	}
+	x1 := x0 + characterPixelWidth
+	latchIndex := _latchStates[sp.bufferIndex]
+	wrapBase := sp.xLimit - spriteNumber
+	for _, sNum := range sp.spritesData[sp.lineFlags] {
+		rawX := int(sp.mXx[sNum])
+		var xPos int
+		if rawX >= sp.xLimit {
+			if !sp.sprites[sNum].isStarted() {
+				continue
+			}
+			xPos = -9999
+		} else {
+			xPos = rawX - wrapBase
+		}
+		mask := uint8(1) << sNum
+		sp.sprites[sNum].drawRange(latchIndex, x0, x1, xPos, sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0)
 	}
 }
 
@@ -694,7 +737,7 @@ func (sp *SpritesUnit) StepOffscreen(offsetFromRight int, flushToEnd bool) {
 			if !sp.sprites[sNum].isStarted() {
 				continue
 			}
-			xPos = -1
+			xPos = -9999
 		}
 		mask := uint8(1) << sNum
 		sp.sprites[sNum].drawRange(latchIndex, x0, x1, xPos, sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0)

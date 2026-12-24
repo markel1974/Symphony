@@ -1,10 +1,10 @@
 // TODO — differences from the MOS 6569 found with the VICE testprogs
 // (testprogs/VICII, run by src/testbench: go test -run TestViceVICII ./src/testbench/).
 // Results file: testdata/vice-testprogs/results-vicii.txt.
-// Status at the time of writing: 111/168 (exitcode 20/29, screenshot 91/139).
-// Remaining 57: border 10, colorsplit 1, dentest 5, rasterirq_hold 1,
-// sb_sprite_fetch 1 (29 px), split-tests 2 screenshot + 2 exitcode,
-// spritebug 2 (4 px each), spriteenable 3, spritefetchbug 1, spritesplit 11,
+// Status at the time of writing: 126/168 (exitcode 20/29, screenshot 106/139).
+// Remaining 42: colorsplit 1, rasterirq_hold 1, sb_sprite_fetch 1 (29 px),
+// split-tests 2 screenshot + 2 exitcode, spritebug 2 (4 px each),
+// spriteenable 3, spritefetchbug 1 (246 px), spritesplit 12,
 // vicii_timing 3, videomode 7, plus 7 more exitcode failures (phi1timing,
 // spritevssprite, demusinterruptus, spritey, spritegap2/3, vsp-tester).
 //
@@ -50,32 +50,29 @@
 //     reload armed on pixel 7 of the fetch cycle (spritex/testsuite.prg: 29/29 pass),
 //     and HBLANK cycles 61-63 stepped per cycle. Note: spritevssprite.prg and
 //     demusinterruptus.prg both write $D011 mid-line (late badline / FLD -> see #4).
-//  6. Border (10 failures), the border is painted at the end of the line
-//     (BordersUnit.Draw) with the colors sampled per pixel: equivalent for the
-//     colors, but the flip-flops are evaluated per 8-pixel segment.
-//     Sub-groups:
-//       - border-250/251: 1 px each at x=343 (last pixel of border column 42,
-//         display/border boundary). Not the ghostbyte ($3FFF fill): a ghost
-//         would change the whole border, not one boundary pixel. It is the
-//         per-cycle right-border-open timing (border opens at cycle 56 of
-//         line n; $D021 bit 6 cannot be modelled as a per-line flag).
-//       - border-bm-idle/bm-ysh/bm-ysh2: bitmap tests with X=$C8 scrolled
-//         border, thousands of px; the idle/ghost byte fetch in the opened
-//         border and the per-segment X-scroll boundary.
-//       - vborder2-22/36: 1280/960 px starting x=32 (second border column);
-//         the vertical flip-flop (DYCMP top/bottom) resolution point.
-//       - hvborder1/2, border-mcbm: horizontal open/close timing and the
-//         mc-bitmap "double width pixel" border.
+//  6. [done] Border (19/19 pass, +10 tests, zero regressions):
+//       - Per-pixel border flip-flop mask recorded in BordersUnit alongside
+//         per-pixel border colors, with exact 6569 X comparators: CSEL=1 at
+//         X=$018 (beam x=32) / X=$158 (beam x=352), CSEL=0 at X=$01F (beam x=39,
+//         cycle 17 px 7) / X=$14F (beam x=343, cycle 55 px 7), including Phi2
+//         $D016/$D011 re-evaluation before pixel 7 (border-250/251/252).
+//       - Vertical border flip-flop evaluated on cycle 1/2 raster transitions
+//         and on $D011 writes (except cycle 63 Phi2 where the internal raster
+//         counter is already advancing to the next line), plus vertical-border
+//         inhibit latched at cycle 16 and cycle 55 CommitCharData preserving
+//         bitmap background latches across open vertical borders
+//         (vborder-*, vborder2-*, border-bm-idle/ysh/ysh2).
+//       - Pre-display HBLANK cycles 1..12 and cycle 13 wrap-around sprite X
+//         ($190..$1F7 -> beam x -96..+7) stepped cycle by cycle
+//         (hvborder1/2, border-mcbm; also reduced spritefetchbug from 1867 px
+//         to 246 px).
 //  7. Outside the VIC: the keyboard (c64_keyboard_rev1) pops one event per CIA
 //     port read, so press and release are consumed within one KERNAL scan and
 //     the PRG autostart ("RUN") is not seen. The testbench works around it by
 //     writing the KERNAL keyboard buffer ($0277/$C6).
-//  8. dentest/denrsel-* (4x 87040 px, first differ x=32 y=0) and
-//     den10-51-1 (64000 px): DEN changes selected mid-line by $D016 bit 4 /
-//     $D011 bit 4 (RSel) — the whole display area is off/shifted from line 0,
-//     so DEN is applied at the wrong time of the line (likely same root cause
-//     as #3: register writes applied one column late, but DEN must take
-//     effect immediately, even mid-fetch).
+//  8. [done] dentest (21/21 pass, +5 tests: den10-51-1, denrsel-1/2/s1/s2):
+//     resolved by evaluating UpdateVerticalFlipFlop at cycle 1 Phi1 upon rasterY
+//     increment before cycle 1 Phi2 $D011 writes.
 //  9. colorsplit (88 px, first at x=204 y=172): mid-line $D016/$D011 mode
 //     cycling every raster with border color pokes 8 cycles apart — same root
 //     cause as #3 (mode write timing), screen area only.

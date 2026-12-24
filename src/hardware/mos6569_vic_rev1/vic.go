@@ -280,6 +280,12 @@ func (vic *VIC) WriteCR1(data uint8) {
 		vic.borders.SetDYBottom(vic.row24YStop)
 	}
 	vic.borders.SetDen((vic.cr1 & 0x10) != 0)
+	// In cycle 63 Phi2 (vic.curr.cycle == 1), the 6569 internal raster counter
+	// is already transitioning to the next line, so cycle 1 Phi1 will evaluate
+	// UpdateVerticalFlipFlop against rasterY+1.
+	if vic.curr.cycle != 1 {
+		vic.borders.UpdateVerticalFlipFlop(vic.rasterY)
+	}
 	vic.graphics.SetBmm((vic.cr1 & 0x20) != 0)
 	vic.graphics.SetEcm((vic.cr1 & 0x40) != 0)
 	//rst8 := (vic.cr1 & 0x80) != 0
