@@ -267,7 +267,7 @@ func (sp *Sprite) clearMultiColorFlop() {
 // collision otherwise).
 //
 //go:nosplit
-func (sp *Sprite) drawRange(latchIndex int, x0, x1, colStart, xPos int, head, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) bool {
+func (sp *Sprite) drawRange(latchIndex int, snap *[2]uint32, x0, x1, colStart, xPos int, head, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) bool {
 	// Shift register exhausted.
 	if sp.started && sp.sr.Empty() {
 		sp.started = false
@@ -317,17 +317,25 @@ func (sp *Sprite) drawRange(latchIndex int, x0, x1, colStart, xPos int, head, mu
 		}
 	}
 
-	// Select the DMA data currently driving the shift register.
-	if sp.fromFetch {
-		latchIndex = sp.latch.GetIndex()
-	}
-
 	from := x0
 	if sp.start > from {
 		from = sp.start
 	}
 
-	sp.sr.Load(latchIndex)
+	// Select the DMA data currently driving the shift register: the latch
+	// now, or (snap) the latch as it was when the column started (pixels
+	// 4-5, generated in the next cycle, after a sprite DMA may have
+	// rewritten it): [0] slot latchIndex, [1] slot being fetched.
+	switch {
+	case snap != nil && sp.fromFetch:
+		sp.sr.LoadData(snap[1])
+	case snap != nil:
+		sp.sr.LoadData(snap[0])
+	case sp.fromFetch:
+		sp.sr.Load(sp.latch.GetIndex())
+	default:
+		sp.sr.Load(latchIndex)
+	}
 
 	draw := false
 	for x := from; x < x1; x++ {

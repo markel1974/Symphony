@@ -20,6 +20,52 @@ const (
 	characterPixelWidth = 8
 )
 
+// graphicsTailPixel: first pixel (beam x, from the start of the column) of the
+// graphics generated after the CPU access of the cycle: on the chip the mode
+// bits are latched from pixel 4 (VICE draw_graphics8). The sprites split the
+// column at the same pixel (spriteTailPixel).
+const graphicsTailPixel = 4
+
+// GraphicsColumnTail tracks deferred rendering metadata for the trailing pixels of a graphics column.
+type GraphicsColumnTail struct {
+	pending    bool
+	x0, x1     int // beam x range
+	mode       uint8
+	multiColor bool
+}
+
+func NewGraphicsColumnTail() *GraphicsColumnTail {
+	return &GraphicsColumnTail{}
+}
+
+// Update marks a pending graphics column tail with the beam range, display mode, and multicolor state.
+func (gr *GraphicsColumnTail) Update(x0, x1 int, mode uint8, multiColor bool) {
+	gr.pending = true
+	gr.x0 = x0
+	gr.x1 = x1
+	gr.mode = mode
+	gr.multiColor = multiColor
+}
+
+// Reset clears any pending graphics column tail update.
+func (gr *GraphicsColumnTail) Reset() {
+	gr.pending = false
+}
+
+// PendingAck reports whether an update is pending and clears the pending state when acknowledged.
+func (gr *GraphicsColumnTail) PendingAck() bool {
+	if !gr.pending {
+		return false
+	}
+	gr.pending = false
+	return true
+}
+
+// Get returns the stored x range, graphics mode, and multicolor flag.
+func (gr *GraphicsColumnTail) Get() (int, int, uint8, bool) {
+	return gr.x0, gr.x1, gr.mode, gr.multiColor
+}
+
 // GraphicsUnit represents the core structure handling graphical rendering and related operations in the system.
 // It includes components for managing video memory, collisions, display buffer, and other graphical parameters.
 // This struct encapsulates the state and behavior necessary for emulating the VIC-II's bgrState rendering process.
@@ -61,6 +107,7 @@ type GraphicsUnit struct {
 	sequencerFirstDmaLine uint16
 	sequencerLastDmaLine  uint16
 	gsr                   *GraphicsShiftRegister // pixel generator of the foreground graphics
+	tail                  *GraphicsColumnTail    // pixels of the last column generated after the CPU access
 	backgroundSequencer   []func(int)
 	backgroundColor       []func() uint8 // color of the "0" pixels of each display mode (same index as backgroundSequencer)
 	memoryRead            [memoryUnitSize]func(uint16)
@@ -103,6 +150,7 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 		badLine:               false,
 		badLineEnabler:        false,
 		textBuffer:            textBuffer,
+		tail:                  NewGraphicsColumnTail(),
 	}
 	for x := range gr.memoryRead {
 		gr.memoryRead[x] = gr.readGraphics
@@ -310,6 +358,7 @@ func (gr *GraphicsUnit) offset() int {
 func (gr *GraphicsUnit) ResetOffset() {
 	gr.baseOffset = 0
 	gr.drawnEnd = 0
+	gr.tail.Reset()
 }
 
 // CommitCharData processes the character data latch and updates the ECM background color based on bits 7 and 6 of the latch.
@@ -425,6 +474,7 @@ func (gr *GraphicsUnit) CommitFakeColor() {
 // DrawBackground renders the background using the current display mode
 // and updates the bgrState offset and collision state.
 func (gr *GraphicsUnit) DrawBackground() {
+	gr.flushTail()
 	gr.backgroundSequencer[gr.displayMode](gr.baseOffset)
 	gr.baseOffset += characterPixelWidth
 	if gr.baseOffset > gr.drawnEnd {
@@ -436,6 +486,7 @@ func (gr *GraphicsUnit) DrawBackground() {
 // DrawForeground renders the foreground bgrState based on the current display mode and x-scroll offset.
 // It also increments the offset and updates the collisions.
 func (gr *GraphicsUnit) DrawForeground() {
+	gr.flushTail()
 	start := gr.baseOffset + int(gr.xScroll)
 	// The 8 pixels are delayed by XSCROLL. The pixels between the end of what
 	// was drawn on this line and the start of this column (first column with
@@ -451,16 +502,15 @@ func (gr *GraphicsUnit) DrawForeground() {
 	mode := gr.displayMode
 	gr.gsr.Load(gr.gfxData, gr.charData, gr.colorData)
 	multiColor := multiColorPixels(mode, gr.gsr.CBuf())
-	colors := &graphicsColors[mode]
-	for x := start; x < start+characterPixelWidth; x++ {
-		px := gr.gsr.Step(multiColor)
-		if px&2 != 0 {
-			// foreground pixel: sprite-background collisions and priority
-			gr.collisions.SetForegroundAt(x)
-		}
-		gr.beam.Draw(x, gr.pixelColor(colors[px]))
-	}
-	gr.drawnEnd = start + characterPixelWidth
+	end := start + characterPixelWidth
+	// The pixels from pixel 4 of the column (beam x) are generated after the
+	// CPU access of the cycle (flushTail).
+	split := gr.baseOffset + graphicsTailPixel
+	gr.drawPixels(start, min(end, split), mode, multiColor)
+
+	gr.tail.Update(max(start, split), end, mode, multiColor)
+
+	gr.drawnEnd = end
 	gr.baseOffset += characterPixelWidth
 	gr.collisions.IncrementBackgroundOffset()
 }
@@ -623,8 +673,45 @@ func (gr *GraphicsUnit) pixelColor(src uint8) uint8 {
 	case gColVBufH:
 		return gr.gsr.VBuf() >> 4
 	case gColECM:
-		return gr.ecmForegroundColor
+		// ECM: the background register selected by bits 6-7 of the
+		// character latched with the graphics data, read now (VICE
+		// COL_D02X_EXT: the register, not its value, is latched).
+		switch gr.gsr.VBuf() >> 6 {
+		case 0b11:
+			return gr.b3c
+		case 0b10:
+			return gr.b2c
+		case 0b01:
+			return gr.b1c
+		default:
+			return gr.b0c
+		}
 	default:
 		return 0
 	}
+}
+
+// drawPixels generates the graphics pixels [x0, x1) from the shift register.
+//
+//go:nosplit
+func (gr *GraphicsUnit) drawPixels(x0, x1 int, mode uint8, multiColor bool) {
+	colors := &graphicsColors[mode]
+	for x := x0; x < x1; x++ {
+		px := gr.gsr.Step(multiColor)
+		if px&2 != 0 {
+			// foreground pixel: sprite-background collisions and priority
+			gr.collisions.SetForegroundAt(x)
+		}
+		gr.beam.Draw(x, gr.pixelColor(colors[px]))
+	}
+}
+
+// flushTail generates the pending graphics pixels of the previous column.
+//
+//go:nosplit
+func (gr *GraphicsUnit) flushTail() {
+	if !gr.tail.PendingAck() {
+		return
+	}
+	gr.drawPixels(gr.tail.Get())
 }

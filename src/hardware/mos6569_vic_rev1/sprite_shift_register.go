@@ -116,6 +116,12 @@ func (r *SpriteShiftRegister) Load(latchIndex int) {
 	r.data = r.latch.GetData(latchIndex)
 }
 
+// LoadData takes data (24 bits, MSB at bit 31) as the data being output: the
+// latch content saved earlier (SpriteLatch.GetData).
+func (r *SpriteShiftRegister) LoadData(data uint32) {
+	r.data = data
+}
+
 // Finished reports whether the 24 bits have been shifted out and the
 // X-expansion flip-flop allows the next shift (24 pixels, 48 with X
 // expansion, any mix if $D01D changes meanwhile).

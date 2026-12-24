@@ -82,6 +82,7 @@ type spriteColumnTail struct {
 	skip      uint8 // sprites not matched by the X comparator in this column
 	vc        uint16
 	inDisplay bool
+	data      [spriteNumber][2]uint32 // latch at the start of the column: [0] slot drawn, [1] slot being fetched
 }
 
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
@@ -672,10 +673,17 @@ func (sp *SpritesUnit) CommitSpriteFlags() {
 	}
 }
 
-// spriteLatchPixel: first pixel of a cycle at which the chip latches $D01B
-// and $D01D (pixel 7: $D01C, 6569). The pixels of a column from here on are
-// generated after the CPU access of the cycle.
-const spriteLatchPixel = 6
+// spriteTailPixel: first pixel of a column generated after the CPU access of
+// the cycle (the graphics split the column at the same pixel: the sprites
+// need the foreground of the pixels they cover).
+const spriteTailPixel = graphicsTailPixel
+
+// Pixels of a cycle at which the chip latches $D01B/$D01D (6) and $D01C (7,
+// 6569): both inside the tail of the column.
+const (
+	spriteLatchPixel   = 6
+	spriteLatchMcPixel = 7
+)
 
 // DrawColumn generates the pixels of the displayed sprites for the beam column
 // starting at x0 (8 pixels, called in every drawn cycle right after the
@@ -758,28 +766,32 @@ func (sp *SpritesUnit) StepOffscreen(offsetFromRight int, flushToEnd bool) {
 }
 
 // column generates the sprite pixels of the column [x0, x1) of this cycle:
-// first the last pixels of the previous column (pending from pixel 6, they
+// first the last pixels of the previous column (pending from pixel 4, they
 // see the CPU write of the previous cycle), then the pixels of this column up
-// to pixel 6; the rest stays pending until the next drawing call.
+// to pixel 4; the rest stays pending until the next drawing call.
 //
 //go:nosplit
 func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, skip uint8, vc uint16, inDisplay bool) {
 	sp.flushTail()
-	head := x0 + spriteLatchPixel
-	sp.drawSprites(x0, head, x0, xPos, skip, true, vc, inDisplay)
-	sp.tail = spriteColumnTail{
-		pending:   true,
-		x0:        head,
-		x1:        x1,
-		colStart:  x0,
-		xPos:      *xPos,
-		skip:      skip,
-		vc:        vc,
-		inDisplay: inDisplay,
+	head := x0 + spriteTailPixel
+	sp.drawSprites(x0, head, x0, xPos, skip, true, nil, vc, inDisplay)
+	t := &sp.tail
+	t.pending = true
+	t.x0 = head
+	t.x1 = x1
+	t.colStart = x0
+	t.xPos = *xPos
+	t.skip = skip
+	t.vc = vc
+	t.inDisplay = inDisplay
+	latchIndex := _latchStates[sp.bufferIndex]
+	for _, sNum := range sp.spritesData[sp.lineFlags] {
+		l := sp.sprites[sNum].latch
+		t.data[sNum] = [2]uint32{l.GetData(latchIndex), l.GetData(l.GetIndex())}
 	}
 }
 
-// flushTail generates the pending pixels (6 and 7, or up to the flush end) of
+// flushTail generates the pending pixels (4 to 7, or up to the flush end) of
 // the column of the previous cycle, with the bits the chip latches there:
 // $D01B/$D01D before pixel 6, $D01C before pixel 7 (6569: a toggled bit
 // resets the multicolor flip-flop of the sprite). Their collisions become
@@ -792,10 +804,14 @@ func (sp *SpritesUnit) flushTail() {
 		return
 	}
 	t.pending = false
+	p6 := t.colStart + spriteLatchPixel
+	p7 := t.colStart + spriteLatchMcPixel
+	// pixels 4-5: bits latched in the previous cycle, DMA data of that cycle
+	sp.drawSprites(t.x0, p6, t.colStart, &t.xPos, t.skip, false, &t.data, t.vc, t.inDisplay)
 	// pixel 6
 	sp.latchMdp = sp.mdp
 	sp.latchMxe = sp.mxe
-	sp.drawSprites(t.x0, t.x0+1, t.colStart, &t.xPos, t.skip, false, t.vc, t.inDisplay)
+	sp.drawSprites(p6, p7, t.colStart, &t.xPos, t.skip, false, nil, t.vc, t.inDisplay)
 	// pixel 7
 	if toggled := sp.mmc ^ sp.latchMmc; toggled != 0 {
 		for sNum := 0; sNum < spriteNumber; sNum++ {
@@ -805,7 +821,7 @@ func (sp *SpritesUnit) flushTail() {
 		}
 		sp.latchMmc = sp.mmc
 	}
-	sp.drawSprites(t.x0+1, t.x1, t.colStart, &t.xPos, t.skip, false, t.vc, t.inDisplay)
+	sp.drawSprites(p7, t.x1, t.colStart, &t.xPos, t.skip, false, nil, t.vc, t.inDisplay)
 	sp.collisions.CommitSprite()
 	sp.collisions.CommitBackground()
 }
@@ -814,7 +830,7 @@ func (sp *SpritesUnit) flushTail() {
 // latched multicolor/expansion/priority bits and the current colors.
 //
 //go:nosplit
-func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spriteNumber]int, skip uint8, head bool, vc uint16, inDisplay bool) {
+func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spriteNumber]int, skip uint8, head bool, snap *[spriteNumber][2]uint32, vc uint16, inDisplay bool) {
 	if sp.lineFlags == 0 || x0 >= x1 {
 		return
 	}
@@ -824,7 +840,11 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spriteNumber]int
 		if skip&mask != 0 {
 			continue
 		}
-		if sp.sprites[sNum].drawRange(latchIndex, x0, x1, colStart, xPos[sNum], head, sp.latchMmc&mask != 0, sp.latchMxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.latchMdp&mask != 0) {
+		var sd *[2]uint32
+		if snap != nil {
+			sd = &snap[sNum]
+		}
+		if sp.sprites[sNum].drawRange(latchIndex, sd, x0, x1, colStart, xPos[sNum], head, sp.latchMmc&mask != 0, sp.latchMxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.latchMdp&mask != 0) {
 			if inDisplay {
 				vcIndex := (vc - 1) & 0x03ff
 				sp.textBuffer.Set(vcIndex, '*') //spriteMarker
