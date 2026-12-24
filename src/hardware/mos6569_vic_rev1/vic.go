@@ -214,6 +214,7 @@ func (vic *VIC) Emulate() {
 	// collisions generated in the previous cycle become visible now
 	vic.collisions.CommitSprite()
 	vic.collisions.CommitBackground()
+	vic.collisions.NewColumn()
 	vic.beam.NewCycle()
 	vic.borders.NewCycle()
 	vic.curr.fn()

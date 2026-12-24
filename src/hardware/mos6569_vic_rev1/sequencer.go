@@ -338,7 +338,6 @@ func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
 		vic.lightPen.TriggerClear()
 		vic.socketVBlank()
 	}
-	vic.collisions.ClearBackground()
 	vic.graphics.ResetOffset()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
@@ -889,7 +888,7 @@ func (vic *VIC) phaseSprite1DMAPhase2() {
 	}
 	vic.sprites.DMADataCycle(1, vic.drawLine)
 	if vic.drawLine {
-		vic.sprites.StepOffscreen(0, false)
+		vic.sprites.StepOffscreen(0)
 	}
 	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
 		vic.SetBALow()
@@ -910,7 +909,7 @@ func (vic *VIC) phaseSprite2DMAPhase1() {
 		vic.sprites.ReadData(0)                         //ph2
 	}
 	if vic.drawLine {
-		vic.sprites.StepOffscreen(8, false)
+		vic.sprites.StepOffscreen(8)
 	}
 	if vic.sprites.GetDMAFlag(bitSprite2|bitSprite3) == 0 {
 		vic.ClearBALow()
@@ -937,7 +936,7 @@ func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
 		vic.SetBALow()
 	}
 	if vic.drawLine {
-		vic.sprites.StepOffscreen(16, false)
+		vic.sprites.StepOffscreen(16)
 		vic.beam.Commit()
 	}
 

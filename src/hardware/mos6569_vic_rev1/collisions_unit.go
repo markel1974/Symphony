@@ -5,43 +5,34 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
-const (
-	collisionsSize = 1 << 10
-	collisionsMask = collisionsSize - 1
-)
-
-// CollisionsUnit encapsulate collision detection functionality between sprites and bgrState within a VIC system.
-// It includes buffers for handling sprite-sprite and sprite-bgrState collision data as well as priorities.
-// The struct also manages foreground masks and offsets for sprite-bgrState collision computations.
+// CollisionsUnit is the collision logic of the pixel output and the collision
+// registers $D01E/$D01F. At every pixel the chip sees together the priority
+// bit of the graphics pixel (foreground: pixel value "1x") and the outputs of
+// the 8 sprite pixel generators. Graphics and sprites are generated one after
+// the other for each half of the column of a cycle, so the unit keeps these
+// signals for the 8 pixels of the column of the cycle (VICE pri_buffer),
+// cleared at every new column (NewColumn).
 type CollisionsUnit struct {
 	*component.BaseComponent
-	reflect          *CollisionsUnitReflect
-	irqEmit          func(irq uint8)
-	bgrState         uint8   // bgrState represents the collision state of all graphics in the current line.
-	sprState         uint8   // sprState represent the state and collision mask of all active sprites in the current line.
-	sprPresence      []uint8 // sprPresence stores the state of sprite presence at each pixel, used for collision detection within the line.
-	bgrBuffer        []uint8 // bgrBuffer holds the collision state for background bgrState.
-	bgrBufferOffset  int     // bgrBufferOffset tracks the current position in the bgrState buffer for collision updates.
-	spr2BgrClx       uint8   // spr2BgrClx sprite to background collision
-	spr2SprClx       uint8   // spr2SprClx sprite to sprite collision
-	sprPresenceEmpty []uint8 // sprPresenceEmpty is the initialized buffer used to reset sprite collision states for each line.
-	bgrBufferEmpty   []uint8 // bgrBufferEmpty holds an initialized empty buffer for resetting or clearing bgrState collision data.
+	reflect     *CollisionsUnitReflect
+	irqEmit     func(irq uint8)
+	bgrState    uint8                      // bgrState represents the collision state of all graphics in the current line.
+	sprState    uint8                      // sprState represent the state and collision mask of all active sprites in the current line.
+	spr2BgrClx  uint8                      // spr2BgrClx sprite to background collision
+	spr2SprClx  uint8                      // spr2SprClx sprite to sprite collision
+	foreground  uint8                      // priority bit of the graphics pixels of the column (bit 7: pixel 0)
+	sprPresence [characterPixelWidth]uint8 // sprites with a non-transparent pixel at each pixel of the column
 }
 
 // NewCollisions creates and returns a new CollisionsUnit instance, associated with the given VIC core.
 func NewCollisions(parent references.IComponent, factory references.IComponentFactory, label string, instance int, irqEmit func(irq uint8)) *CollisionsUnit {
 	c := &CollisionsUnit{
-		BaseComponent:    component.NewBaseComponent(),
-		irqEmit:          irqEmit,
-		sprState:         0,
-		sprPresence:      make([]uint8, collisionsSize),
-		sprPresenceEmpty: make([]uint8, collisionsSize),
-		spr2SprClx:       0,
-		spr2BgrClx:       0,
-		bgrState:         0,
-		bgrBuffer:        make([]uint8, collisionsSize),
-		bgrBufferEmpty:   make([]uint8, collisionsSize),
-		bgrBufferOffset:  0,
+		BaseComponent: component.NewBaseComponent(),
+		irqEmit:       irqEmit,
+		sprState:      0,
+		spr2SprClx:    0,
+		spr2BgrClx:    0,
+		bgrState:      0,
 	}
 	//c.BaseComponent.Register(factory, parent, "collisionsUnit", instance, c, references.IdInternalComponent(label, instance, "CollisionsUnit"))
 	c.reflect = NewCollisionsUnitReflect(c, factory, parent, "collisionsUnit", instance, references.IdInternalComponent(label, instance, "CollisionsUnit"))
@@ -101,15 +92,22 @@ func (c *CollisionsUnit) SetBackground(data uint8) {
 	c.spr2BgrClx = data
 }
 
-// Prepare resets the per-pixel sprite presence of the line and the pending collision bits.
+// Prepare resets the pending collision bits.
 // Called at the beginning of each raster line with displayed sprites.
 func (c *CollisionsUnit) Prepare() {
 	// Reset the sprite-to-sprite collision result.
 	c.sprState = 0
 	// Reset the sprite-to-background collision result.
 	c.bgrState = 0
-	// Reset the sprite buffer by copying the empty buffer.  This is *much* faster than iterating.
-	copy(c.sprPresence, c.sprPresenceEmpty)
+}
+
+// NewColumn starts the column of a new cycle: no graphics foreground pixel
+// and no sprite pixel yet.
+//
+//go:nosplit
+func (c *CollisionsUnit) NewColumn() {
+	c.foreground = 0
+	c.sprPresence = [characterPixelWidth]uint8{}
 }
 
 // SetSprite2BackgroundPresence sets a collision bit for bgrState by performing a bitwise OR operation with the given bit.
@@ -123,7 +121,7 @@ func (c *CollisionsUnit) SetSprite2BackgroundPresence(sBit uint8) {
 // If a collision occurs, it updates the sprite collision state;
 // otherwise, it updates the sprite buffer with the new bit.
 func (c *CollisionsUnit) SetSprite2SpritePresence(index int, spriteBit uint8) bool {
-	idx := index & collisionsMask
+	idx := index & (characterPixelWidth - 1)
 	sBitPresence := c.sprPresence[idx]
 	c.sprPresence[idx] = sBitPresence | spriteBit
 	if sBitPresence == 0 {
@@ -166,45 +164,19 @@ func (c *CollisionsUnit) CommitBackground() {
 	c.bgrState = 0
 }
 
-// IncrementBackgroundOffset increments the bgrBufferOffset field
-// to track the bgrState buffer position during updates.
-func (c *CollisionsUnit) IncrementBackgroundOffset() {
-	// Increment the offset (in bytes).
-	c.bgrBufferOffset++
-}
-
-// ClearBackground resets the bgrState collision buffer and its offset to their initial empty states.
-// Called at the *beginning* of each frame.
-func (c *CollisionsUnit) ClearBackground() {
-	c.bgrBufferOffset = 0
-	copy(c.bgrBuffer, c.bgrBufferEmpty)
-}
-
-// UpdateBackground updates the bgrState collision buffer with provided foreground mask values a and b at the current offset.
-// Called during *background* rendering.  'a' and 'b' represent the pixel data for two *consecutive* pixels.
-func (c *CollisionsUnit) UpdateBackground(a uint8, b uint8) {
-	c.bgrBuffer[c.bgrBufferOffset] |= a   // Reset the bgrState buffer by copying the empty buffer.
-	c.bgrBuffer[c.bgrBufferOffset+1] |= b // Reset the offset.
-}
-
-// SetForegroundAt marks the graphics pixel at beam x as foreground (pixel
-// value "1x" of the graphics shift register: VICE pri_buffer).
+// SetForegroundAt marks the graphics pixel at beam x of the column as
+// foreground (pixel value "1x" of the graphics shift register: VICE
+// pri_buffer).
 //
 //go:nosplit
 func (c *CollisionsUnit) SetForegroundAt(x int) {
-	if uint(x) >= collisionsSize<<3 {
-		return
-	}
-	c.bgrBuffer[x>>3] |= 0x80 >> (x & 7)
+	c.foreground |= 0x80 >> (x & (characterPixelWidth - 1))
 }
 
-// foregroundAt reports whether the graphics pixel at beam x is foreground
-// (bgrBuffer: one byte per 8-pixel column, MSB first).
+// foregroundAt reports whether the graphics pixel at beam x of the column is
+// foreground.
 //
 //go:nosplit
 func (c *CollisionsUnit) foregroundAt(x int) bool {
-	if uint(x) >= collisionsSize<<3 {
-		return false
-	}
-	return c.bgrBuffer[x>>3]&(0x80>>(x&7)) != 0
+	return c.foreground&(0x80>>(x&(characterPixelWidth-1))) != 0
 }

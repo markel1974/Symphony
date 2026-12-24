@@ -445,7 +445,6 @@ func (gr *GraphicsUnit) DrawBackground() {
 	if gr.baseOffset > gr.drawnEnd {
 		gr.drawnEnd = gr.baseOffset
 	}
-	gr.collisions.IncrementBackgroundOffset()
 }
 
 // DrawForeground generates the graphics of the beam column of this cycle:
@@ -462,7 +461,6 @@ func (gr *GraphicsUnit) DrawForeground() {
 	gr.drawPixels(colStart, colStart+phase2Pixel)
 	gr.drawnEnd = colStart + int(gr.xScroll) + characterPixelWidth
 	gr.baseOffset += characterPixelWidth
-	gr.collisions.IncrementBackgroundOffset()
 }
 
 func (gr *GraphicsUnit) PrintText() {

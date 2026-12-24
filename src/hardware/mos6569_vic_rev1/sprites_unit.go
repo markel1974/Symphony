@@ -10,10 +10,6 @@ const (
 	spriteNumber    = 8
 	spriteIndex     = spriteNumber - 1
 	spritesDataSize = 1 << 8
-	// spritesFlushEnd: in the last drawn column the sprites are also generated
-	// beyond the visible line (X up to 511 + 8, expanded: + 48), so that their
-	// collisions are detected as on the chip.
-	spritesFlushEnd = 640
 )
 
 // bitSprite0 to bitSprite7 represent bitmask values for individual sprite identifiers.
@@ -740,12 +736,9 @@ func (sp *SpritesUnit) StepHBlank(x0 int) {
 // [lineWidth+offsetFromRight, end), detecting off-screen collisions per cycle.
 //
 //go:nosplit
-func (sp *SpritesUnit) StepOffscreen(offsetFromRight int, flushToEnd bool) {
+func (sp *SpritesUnit) StepOffscreen(offsetFromRight int) {
 	x0 := sp.lineWidth + offsetFromRight
 	x1 := x0 + characterPixelWidth
-	if flushToEnd {
-		x1 = spritesFlushEnd
-	}
 	var xPos [spriteNumber]int
 	for sNum := 0; sNum < spriteNumber; sNum++ {
 		if int(sp.mXx[sNum]) >= sp.xLimit {
@@ -780,10 +773,10 @@ func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, vc uint16, in
 	sp.dmaData = 0
 }
 
-// Phase2 generates the φ2 half of the column of the cycle (pixels 4-7, or up
-// to the flush end), after the CPU access, with the bits the chip latches
-// there: $D01B/$D01D before pixel 6, $D01C before pixel 7 (6569: a toggled
-// bit resets the multicolor flip-flop of the sprite). Called by VIC.Emulate
+// Phase2 generates the φ2 half of the column of the cycle (pixels 4-7),
+// after the CPU access, with the bits the chip latches there: $D01B/$D01D
+// before pixel 6, $D01C before pixel 7 (6569: a toggled bit resets the
+// multicolor flip-flop of the sprite). Called by VIC.Emulate
 // before the next cycle.
 //
 //go:nosplit

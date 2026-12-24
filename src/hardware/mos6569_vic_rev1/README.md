@@ -59,7 +59,7 @@ An element that does not pass the test is technical debt: it is listed below, wi
 | `BordersUnit` | the main and vertical border flip-flops and their comparators; the border pixels, drawn in the cycle over graphics and sprites |
 | `VIC.Emulate`, `Phase2`, `phase2Pixel` | the two halves of the cycle: φ1 (pixels 0-3 of the column, VIC bus access) and φ2 (pixels 4-7, CPU bus access). The CPU is emulated after the VIC in every cycle, so φ2 of a cycle runs at the start of the next `VIC.Emulate` |
 | `GraphicsColumn`, `SpriteColumn` | the column of the cycle between φ1 and φ2: the g-access data waiting for the load at XSCROLL; the sprite DMA cycle flags and the X comparator values of the cycle |
-| `CollisionsUnit` | the sprite-sprite and sprite-background collision registers ($D01E/$D01F) |
+| `CollisionsUnit` | the collision logic of the pixel output (at each pixel: the priority bit of the graphics pixel and the 8 sprite outputs, kept for the 8 pixels of the column of the cycle, VICE `pri_buffer`) and the collision registers ($D01E/$D01F) |
 | `Interrupts` | the interrupt latch and enable registers ($D019/$D01A) |
 | `LightPen` | the light pen latch |
 | `RasterBeam` | the pixel output: the color resolution stage (pixels carry their color register, resolved while the previous pixel is output, with the color registers as seen by the stage) and the video output |
@@ -68,7 +68,6 @@ An element that does not pass the test is technical debt: it is listed below, wi
 
 | Element | Why it exists | Hardware structure that replaces it |
 |---|---|---|
-| `CollisionsUnit.bgrBuffer` (line buffer) | foreground mask for the sprite-background collisions | the priority bit travelling with the pixel |
 | `TextBuffer`, sprite marker `'*'` | debugging aid | none (instrumentation, to be kept outside the chip model) |
 
 ### 2. Architectural Optimization (Compiler-Friendly Design)
