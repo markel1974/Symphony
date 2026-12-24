@@ -78,11 +78,12 @@ func (vic *VIC) snapshot() *TraceSnapshot {
 		st.ReloadingInCycle = sp.reloadedInCycle
 		st.FromFetch = sp.fromFetch
 		st.DataCounter = sp.Counter()
-		st.LatchIndex = sp.latchIndex
+		li := sp.latch.GetIndex()
+		st.LatchIndex = li
 		st.StartX = sp.start
-		st.Data0 = sp.latch[sp.latchIndex+latchData0]
-		st.Data1 = sp.latch[sp.latchIndex+latchData1]
-		st.Data2 = sp.latch[sp.latchIndex+latchData2]
+		st.Data0 = sp.latch.data[li+latchData0]
+		st.Data1 = sp.latch.data[li+latchData1]
+		st.Data2 = sp.latch.data[li+latchData2]
 	}
 	return s
 }

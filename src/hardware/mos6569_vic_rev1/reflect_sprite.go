@@ -105,27 +105,27 @@ func (s *SpriteReflect) setMask(v uint8) error {
 
 // getLatch is the generated getter for the latch.
 func (s *SpriteReflect) getLatch() []int {
-	return s.ref.latch
+	return s.ref.latch.data
 }
 
 // setLatch is the generated setter for the latch field.
 func (s *SpriteReflect) setLatch(v []int) error {
-	copy(s.ref.latch, v)
+	copy(s.ref.latch.data, v)
 	return nil
 }
 
 // getLatchEntry is the generated indexed getter for the latch.
 func (s *SpriteReflect) getLatchEntry(idx int) (int, error) {
-	if idx >= 0 && idx < len(s.ref.latch) {
-		return s.ref.latch[idx], nil
+	if idx >= 0 && idx < len(s.ref.latch.data) {
+		return s.ref.latch.data[idx], nil
 	}
 	return *new(int), s.outOfBoundsError
 }
 
 // setLatchEntry is the generated indexed setter for the latch.
 func (s *SpriteReflect) setLatchEntry(idx int, v int) error {
-	if idx >= 0 && idx < len(s.ref.latch) {
-		s.ref.latch[idx] = v
+	if idx >= 0 && idx < len(s.ref.latch.data) {
+		s.ref.latch.data[idx] = v
 		return nil
 	}
 	return errors.New("index out of bounds")
@@ -177,7 +177,7 @@ func (s *SpriteReflect) setCounterIncrement(v uint16) error {
 
 // getLatchIndex is the generated getter for the latchIndex.
 func (s *SpriteReflect) getLatchIndex() int {
-	return s.ref.latchIndex
+	return s.ref.latch.GetIndex()
 }
 
 // setLatchIndex is the generated setter for the latchIndex field.

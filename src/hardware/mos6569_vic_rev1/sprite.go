@@ -17,22 +17,6 @@ const (
 	dataAlignment = 3
 )
 
-const (
-	LatchCount  = 2
-	LatchOffset = 8
-	LatchIndex0 = 0
-	LatchIndex1 = 1 * LatchOffset
-)
-
-// Latched sprite data (the three bytes fetched by the sprite DMA for the line).
-// Color, multicolor, expansion, priority and X are NOT latched: they are read
-// from the registers while the pixels are generated, as on the real chip.
-const (
-	latchData0 = iota
-	latchData1
-	latchData2
-)
-
 // Sprite represents a hardware sprite object used for rendering graphical elements on a screen.
 // sNum is the sprite number, identifying the specific sprite.
 // sBit is the sprite bit, used for masking and collision flag operations
@@ -50,12 +34,11 @@ type Sprite struct {
 	num              uint8
 	max              int
 	mask             uint8
-	latch            []int
+	latch            *SpriteLatch
 	ptr              uint16
 	counter          uint16
 	counterBase      uint16
 	counterIncrement uint16
-	latchIndex       int
 	started          bool // the X comparator matched on this line: the sprite shift register is running
 	carried          bool // shift register carried across cycle 63 -> cycle 1 HBLANK wrap
 	start            int  // beam x at which the sprite started on this line
@@ -64,18 +47,7 @@ type Sprite struct {
 	reloadedInCycle  bool // DMA completed in the current cycle: shift register can start only at pixel 7 of this cycle
 	fromFetch        bool // the current display uses the data just fetched (restart after a reload)
 	reloadMinX       int  // after a reload: first beam x at which the X comparator may restart the sprite
-	// Shift register state (VICE vicii-draw-cycle.c): bits already shifted
-	// out, X-expansion flip-flop (the register shifts only when it is set),
-	// multicolor flip-flop (a bit pair is loaded only when it is set) and the
-	// pixel register (0: transparent, 1: $D025, 2: sprite color, 3: $D026).
-	shifted int
-	expFlop bool
-	mcFlop  bool
-	pixel   uint8
-	// residual: pixels the pixel register still outputs after the last bit
-	// (a multicolor pair not reloaded because the multicolor flip-flop is
-	// clear: 1 pixel, 2 with X expansion; VICE spritesplit/ss-hires-mc).
-	residual int
+	sr               *SpriteShiftRegister
 }
 
 // noReloadMinX: no pending restriction on the X comparator after a reload.
@@ -90,15 +62,15 @@ func NewSprite(parent references.IComponent, factory references.IComponentFactor
 		beam:             beam,
 		num:              sNum,
 		mask:             uint8(1) << sNum,
-		latch:            make([]int, (LatchCount*LatchOffset)+1),
+		latch:            NewSpriteLatch(), //make([]int, (LatchCount*LatchOffset)+1),
 		counterBase:      0,
 		counterIncrement: 0,
 		counter:          dataCounterLastByte, // Initialize sprite data counter to the last byte.
 		ptr:              0,
 		max:              sMax,
-		latchIndex:       LatchIndex0,
 		reloadMinX:       noReloadMinX,
 	}
+	sp.sr = NewShiftRegister(sp.latch)
 	sp.reflect = NewSpriteReflect(sp, factory, parent, "sprite", instance, references.IdInternalComponent(label, instance, "Sprite"))
 	return sp
 }
@@ -138,23 +110,16 @@ func (sp *Sprite) Reset() {
 	sp.fromFetch = false
 	sp.reloadMinX = noReloadMinX
 	sp.start = 0
-	sp.shifted = 0
-	sp.expFlop = false
-	sp.mcFlop = false
-	sp.pixel = 0
-	sp.residual = 0
+	sp.sr.Reset()
 	sp.counter = dataCounterLastByte
 	sp.ptr = 0
 	sp.counterBase = 0
 	sp.counterIncrement = 0
-	sp.latchIndex = LatchIndex0
-	for i := range sp.latch {
-		sp.latch[i] = 0
-	}
+	sp.latch.Reset()
 }
 
 func (sp *Sprite) SetLatchIndex(index int) {
-	sp.latchIndex = index
+	sp.latch.SetIndex(index)
 }
 
 // Number returns the unique identifier of the sprite as an 8-bit unsigned integer.
@@ -181,7 +146,8 @@ func (sp *Sprite) Mask() uint8 {
 
 func (sp *Sprite) SetData(bNum int, data uint8) {
 	//latch
-	sp.latch[sp.latchIndex+bNum] = int(data)
+	sp.latch.SetData(bNum, data)
+	//sp.latch[sp.latchIndex+bNum] = int(data)
 	sp.counter = (sp.counter + 1) & dataCounterLastByte
 	if bNum == latchData2 && sp.exhausted {
 		sp.reloaded = true
@@ -226,9 +192,7 @@ func (sp *Sprite) CommitCounterBase() {
 //
 //go:nosplit
 func (sp *Sprite) clearLatch(idx int) {
-	sp.latch[idx+latchData0] = 0
-	sp.latch[idx+latchData1] = 0
-	sp.latch[idx+latchData2] = 0
+	sp.latch.Clear(idx)
 }
 
 // resetLine clears all per-line shift state when a sprite is not displayed on the new line.
@@ -242,7 +206,7 @@ func (sp *Sprite) resetLine() {
 	sp.reloadedInCycle = false
 	sp.fromFetch = false
 	sp.reloadMinX = noReloadMinX
-	sp.residual = 0
+	sp.sr.Reset()
 }
 
 // startLine re-arms the X comparator at the beginning of a raster line, while
@@ -254,7 +218,7 @@ func (sp *Sprite) startLine(carryEnd, xLimit int, expandedH bool) {
 	if expandedH {
 		width = spriteExpandedPixels
 	}
-	if sp.started && !sp.finished() && sp.start+width > carryEnd {
+	if sp.started && !sp.sr.Finished() && sp.start+width > carryEnd {
 		sp.start -= xLimit
 		sp.carried = true
 		sp.exhausted = false
@@ -274,21 +238,13 @@ func (sp *Sprite) isStarted() bool {
 	return sp.started
 }
 
-// finished reports whether the shift register has output all its pixels: the
-// 24 bits have been shifted out and the X-expansion flip-flop allows the next
-// shift (24 pixels, 48 with X expansion, any mix if $D01D changes meanwhile).
-//
-//go:nosplit
-func (sp *Sprite) finished() bool {
-	return sp.shifted >= spriteUnexpandedPixels && sp.expFlop
-}
-
-// clearMultiColorFlop resets the multicolor flip-flop: on the 6569 this
-// happens when the sprite's $D01C bit toggles (latched at pixel 7 of a cycle).
+// clearMultiColorFlop resets the multicolor flip-flop of the shift register:
+// on the 6569 this happens when the sprite's $D01C bit toggles (latched at
+// pixel 7 of a cycle).
 //
 //go:nosplit
 func (sp *Sprite) clearMultiColorFlop() {
-	sp.mcFlop = false
+	sp.sr.ClearMultiColorFlop()
 }
 
 // drawRange generates the sprite pixels whose beam x is in [x0, x1) of the
@@ -302,15 +258,8 @@ func (sp *Sprite) clearMultiColorFlop() {
 // start it again, with the data just fetched (the "9 sprites" trick of
 // Krestage 3, VICE spritex/testsuite cases 14-17). head is false for the last
 // pixels of a column, generated in the following cycle: a DMA completed in
-// that cycle belongs to the next column.
-//
-// The shift register works as on the chip (VICE vicii-draw-cycle.c,
-// draw_sprites): a pixel is loaded when the X-expansion flip-flop is set (a
-// bit pair, in multicolor, only when the multicolor flip-flop is set too),
-// then the register shifts if the X-expansion flip-flop is set, and the
-// flip-flop toggles with X expansion or stays set without it. So changing
-// $D01C/$D01D in the middle of a sprite continues from the current bit
-// (VICE spritesplit).
+// that cycle belongs to the next column. The pixels come from the
+// SpriteShiftRegister, loaded from the SpriteLatch.
 //
 // Per pixel: sprite-background collision where a foreground pixel is under a
 // non-transparent sprite pixel; with priority behind the foreground the pixel
@@ -320,7 +269,7 @@ func (sp *Sprite) clearMultiColorFlop() {
 //go:nosplit
 func (sp *Sprite) drawRange(latchIndex int, x0, x1, colStart, xPos int, head, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) bool {
 	// Shift register exhausted.
-	if sp.started && sp.finished() && sp.residual == 0 {
+	if sp.started && sp.sr.Empty() {
 		sp.started = false
 		if sp.carried {
 			sp.carried = false
@@ -360,11 +309,7 @@ func (sp *Sprite) drawRange(latchIndex int, x0, x1, colStart, xPos int, head, mu
 		sp.started = true
 		sp.start = xPos
 		sp.reloadMinX = noReloadMinX
-		sp.shifted = 0
-		sp.expFlop = true
-		sp.mcFlop = true
-		sp.pixel = 0
-		sp.residual = 0
+		sp.sr.Start()
 
 		if sp.exhausted {
 			sp.fromFetch = true
@@ -374,7 +319,7 @@ func (sp *Sprite) drawRange(latchIndex int, x0, x1, colStart, xPos int, head, mu
 
 	// Select the DMA data currently driving the shift register.
 	if sp.fromFetch {
-		latchIndex = sp.latchIndex
+		latchIndex = sp.latch.GetIndex()
 	}
 
 	from := x0
@@ -382,44 +327,17 @@ func (sp *Sprite) drawRange(latchIndex int, x0, x1, colStart, xPos int, head, mu
 		from = sp.start
 	}
 
-	// The 24-bit sprite shift register, MSB at bit 31.
-	data := uint32(sp.latch[latchIndex+latchData0])<<24 | uint32(sp.latch[latchIndex+latchData1])<<16 | uint32(sp.latch[latchIndex+latchData2])<<8
+	sp.sr.Load(latchIndex)
 
 	draw := false
 	for x := from; x < x1; x++ {
-		if sp.finished() {
-			if sp.residual == 0 {
-				break
-			}
-			sp.residual-- // the pixel register keeps its value
-		} else {
-			if sp.expFlop {
-				if multiColor {
-					if sp.mcFlop {
-						sp.pixel = uint8(data>>(30-sp.shifted)) & 3
-					}
-					sp.mcFlop = !sp.mcFlop
-				} else {
-					sp.pixel = uint8(data>>(31-sp.shifted)) & 1 << 1
-				}
-				sp.shifted++
-				if sp.shifted == spriteUnexpandedPixels && multiColor && !sp.mcFlop {
-					// the next load is skipped: the last pair stays out longer
-					sp.residual = 1
-					if expandedH {
-						sp.residual = 2
-					}
-				}
-			}
-			if expandedH {
-				sp.expFlop = !sp.expFlop
-			} else {
-				sp.expFlop = true
-			}
+		pixel, ok := sp.sr.Step(multiColor, expandedH)
+		if !ok {
+			break
 		}
 
 		var c uint8
-		switch sp.pixel {
+		switch pixel {
 		case 0:
 			continue
 		case 1:
