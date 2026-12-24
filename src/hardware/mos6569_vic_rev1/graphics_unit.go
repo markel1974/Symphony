@@ -220,25 +220,25 @@ func (gr *GraphicsUnit) ReadB3c() uint8 {
 // WriteB0c sets the value of the b0c field in the GraphicsUnit instance to the specified data value.
 func (gr *GraphicsUnit) WriteB0c(data uint8) {
 	gr.b0c = sourced(srcB0C, data)
-	gr.beam.Patch(srcB0C, gr.b0c)
+	gr.beam.SetColorRegister(srcB0C, gr.b0c)
 }
 
 // WriteB1c sets the value of the b1c field in the GraphicsUnit struct to the provided uint8 data.
 func (gr *GraphicsUnit) WriteB1c(data uint8) {
 	gr.b1c = sourced(srcB1C, data)
-	gr.beam.Patch(srcB1C, gr.b1c)
+	gr.beam.SetColorRegister(srcB1C, gr.b1c)
 }
 
 // WriteB2c sets the value of the b2c field with the provided data parameter.
 func (gr *GraphicsUnit) WriteB2c(data uint8) {
 	gr.b2c = sourced(srcB2C, data)
-	gr.beam.Patch(srcB2C, gr.b2c)
+	gr.beam.SetColorRegister(srcB2C, gr.b2c)
 }
 
 // WriteB3c sets the b3c property of the GraphicsUnit object to the given data value.
 func (gr *GraphicsUnit) WriteB3c(data uint8) {
 	gr.b3c = sourced(srcB3C, data)
-	gr.beam.Patch(srcB3C, gr.b3c)
+	gr.beam.SetColorRegister(srcB3C, gr.b3c)
 }
 
 // SetXScroll sets the horizontal scroll offset for the bgrState rendering system to the specified value.
@@ -602,7 +602,7 @@ func (gr *GraphicsUnit) drawDefault(offset int, a uint8) {
 }
 
 // pixelColor resolves a color source of graphicsColors (with the source of the
-// color register in the high nibble, for RasterBeam.Patch).
+// color register in the high nibble, resolved by the beam).
 //
 //go:nosplit
 func (gr *GraphicsUnit) pixelColor(src uint8) uint8 {

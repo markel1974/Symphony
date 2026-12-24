@@ -24,12 +24,11 @@ const (
 
 type Palette [RGBABytesPerPixel][16]uint8
 
-// Color sources. A color passed to the beam carries its source in the high
-// nibble (the low nibble is the color): 0 for colors that do not come from a
-// color register (color RAM, video matrix, constants), otherwise the register.
-// The beam records the source of every pixel, so that a color register written
-// by the CPU in the middle of a cycle can change the pixels of that cycle that
-// come from it (see Patch).
+// Color sources. A pixel passed to the beam carries its source in the high
+// nibble: 0 for colors that do not come from a color register (color RAM,
+// video matrix, constants; the color is the low nibble), otherwise the color
+// register, resolved by the color resolution stage of the beam (VICE
+// vicii-draw-cycle.c, pixel_buffer/cregs).
 const (
 	srcLiteral = iota
 	srcB0C     // $D021
@@ -41,10 +40,14 @@ const (
 	srcSprite0 // $D027..$D02E: srcSprite0 + sprite number
 )
 
-// colorWriteDelay is the pixel, within the 8 pixels output in the cycle of the
-// write, from which a color register written by the CPU is visible (6569:
-// the first pixel still has the old color).
+// colorWriteDelay is the pixel, within the 8 border pixels sampled in the
+// cycle of the write, from which a $D020 write is visible. Only BordersUnit
+// uses it: the border is painted at the end of the line, outside the color
+// resolution stage (technical debt, see README).
 const colorWriteDelay = 1
+
+// colorRegisters: number of color sources resolved by the beam (srcXXX).
+const colorRegisters = srcSprite0 + spriteNumber
 
 // sourced returns the color value of register src holding color data.
 //
@@ -76,9 +79,14 @@ type RasterBeam struct {
 	lineOffsetRGBA     int
 	displayBufferArray func(idx int, data *[]uint8, width int)
 	scanline           *[]uint8
-	source             []uint8 // source (srcXXX) of every pixel of the line
-	columnStart        int     // first pixel of the column drawn in the current cycle (-1: none)
-	drawnEnd           int     // end of the pixels drawn in the current cycle
+	// Color resolution stage: the pixels of the line as generated (color
+	// source in the high nibble), the color registers as seen by the stage,
+	// and the pixels already resolved into scanline ([0, resolved)).
+	pixels             []uint8
+	cregs              [colorRegisters]uint8
+	resolved           int
+	drawnEnd           int // end of the pixels generated so far on the line
+	columnStart        int // first pixel of the column drawn in the current cycle (-1: none)
 	colorsRGBA         [paletteSize][RGBABytesPerPixel]uint8
 	standardColorIndex [standardIndexSize][8]uint8
 	multiColorIndex    [multicolorIndexSize][8]uint8
@@ -107,7 +115,7 @@ func NewBeam(parent references.IComponent, factory references.IComponentFactory,
 		lineOffsetRGBA:     0,
 		displayBufferArray: displayBuffer.SetArray,
 		scanline:           &scanline,
-		source:             make([]uint8, int(scanlineSize)/RGBABytesPerPixel),
+		pixels:             make([]uint8, int(scanlineSize)/RGBABytesPerPixel),
 		columnStart:        -1,
 	}
 	for idx := range s.colorsRGBA {
@@ -189,6 +197,62 @@ func (s *RasterBeam) ResetLineOffset() {
 	s.lineOffsetRGBA = 0
 }
 
+// put stores the pixel at offset (color source in the high nibble). A pixel
+// generated where the stage has already resolved (the border, painted at the
+// end of the line) is resolved at once.
+//
+//go:nosplit
+func (s *RasterBeam) put(offset int, color uint8) {
+	s.pixels[offset] = color
+	if offset < s.resolved {
+		s.resolve(offset)
+	}
+}
+
+// resolve outputs the pixel at offset: a color register is replaced by the
+// value the stage holds now.
+//
+//go:nosplit
+func (s *RasterBeam) resolve(offset int) {
+	c := s.pixels[offset]
+	if src := c >> 4; src != srcLiteral {
+		c = s.cregs[src]
+	}
+	copy((*s.scanline)[offset*RGBABytesPerPixel:], s.colorsRGBA[c&colorMax][:])
+}
+
+// resolveTo resolves the pixels up to end (excluded).
+//
+//go:nosplit
+func (s *RasterBeam) resolveTo(end int) {
+	if end > s.lineWidth {
+		end = s.lineWidth
+	}
+	for x := s.resolved; x < end; x++ {
+		s.resolve(x)
+	}
+	if end > s.resolved {
+		s.resolved = end
+	}
+}
+
+// SetColorRegister is the CPU write of color register src (VICE
+// color_reg_store). The 6569 resolves the color of a pixel while outputting
+// the previous one, so in the cycle of the write the first pixel of the
+// column still has the old value: the pixels up to it are resolved before
+// the stage takes the new value, those after it (generated in this cycle or
+// later) will be resolved with it.
+//
+//go:nosplit
+func (s *RasterBeam) SetColorRegister(src uint8, data uint8) {
+	end := s.drawnEnd
+	if s.columnStart >= 0 {
+		end = s.columnStart + 1
+	}
+	s.resolveTo(end)
+	s.cregs[src] = data & colorMax
+}
+
 // Draw sets the pixel at offset to color (source in the high nibble).
 //
 //go:nosplit
@@ -196,8 +260,7 @@ func (s *RasterBeam) Draw(offset int, color uint8) {
 	if uint(offset) >= uint(s.lineWidth) {
 		return
 	}
-	copy((*s.scanline)[offset*RGBABytesPerPixel:], s.colorsRGBA[color][:])
-	s.source[offset] = color >> 4
+	s.put(offset, color)
 	if offset >= s.drawnEnd {
 		s.drawnEnd = offset + 1
 	}
@@ -207,10 +270,8 @@ func (s *RasterBeam) Draw(offset int, color uint8) {
 //
 //go:nosplit
 func (s *RasterBeam) Draw8(offset int, color uint8) {
-	src := color >> 4
 	for i := 0; i < 8; i++ {
-		copy((*s.scanline)[(offset+i)*RGBABytesPerPixel:], s.colorsRGBA[color][:])
-		s.source[offset+i] = src
+		s.put(offset+i, color)
 	}
 	if offset+8 > s.drawnEnd {
 		s.drawnEnd = offset + 8
@@ -224,9 +285,7 @@ func (s *RasterBeam) DrawStandard(offset int, a uint8, b uint8, data uint8) {
 	cb := [2]uint8{a, b}
 	si := s.standardColorIndex[data]
 	for i := 0; i < 8; i++ {
-		c := cb[si[i]]
-		copy((*s.scanline)[(offset+i)*RGBABytesPerPixel:], s.colorsRGBA[c][:])
-		s.source[offset+i] = c >> 4
+		s.put(offset+i, cb[si[i]])
 	}
 	if offset+8 > s.drawnEnd {
 		s.drawnEnd = offset + 8
@@ -240,9 +299,7 @@ func (s *RasterBeam) DrawMultiColor(offset int, a uint8, b uint8, c uint8, d uin
 	cb := [4]uint8{a, b, c, d}
 	mi := s.multiColorIndex[data]
 	for i := 0; i < 8; i++ {
-		col := cb[mi[i]]
-		copy((*s.scanline)[(offset+i)*RGBABytesPerPixel:], s.colorsRGBA[col][:])
-		s.source[offset+i] = col >> 4
+		s.put(offset+i, cb[mi[i]])
 	}
 	if offset+8 > s.drawnEnd {
 		s.drawnEnd = offset + 8
@@ -254,7 +311,6 @@ func (s *RasterBeam) DrawMultiColor(offset int, a uint8, b uint8, c uint8, d uin
 //go:nosplit
 func (s *RasterBeam) NewCycle() {
 	s.columnStart = -1
-	s.drawnEnd = 0
 }
 
 // BeginColumn records the first pixel of the column drawn in this cycle.
@@ -271,27 +327,12 @@ func (s *RasterBeam) ColumnStart() int {
 	return s.columnStart
 }
 
-// Patch is called when the CPU writes color register src (color: the new value
-// with its source): the VIC has already drawn the pixels of this cycle with
-// the old value, while on the chip the new value is output from pixel
-// colorWriteDelay of the cycle. The pixels from there to the last pixel drawn
-// in this cycle that come from src take the new color.
-//
-//go:nosplit
-func (s *RasterBeam) Patch(src uint8, color uint8) {
-	if s.columnStart < 0 {
-		return
-	}
-	for x := s.columnStart + colorWriteDelay; x < s.drawnEnd; x++ {
-		if s.source[x] == src {
-			copy((*s.scanline)[x*RGBABytesPerPixel:], s.colorsRGBA[color][:])
-		}
-	}
-}
-
 // Commit transfers the completed scanline from the internal buffer to the final display buffer.
 // This should be called once at the very end of a scanline's rendering cycle.
 func (s *RasterBeam) Commit() {
+	s.resolveTo(s.lineWidth)
+	s.resolved = 0
+	s.drawnEnd = 0
 	s.displayBufferArray(s.lineOffsetRGBA, s.scanline, s.lineWidthRGBA)
 	s.lineOffsetRGBA += s.lineWidthRGBA
 }

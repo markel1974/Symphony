@@ -407,13 +407,13 @@ func (sp *SpritesUnit) ReadMX8() uint8 {
 // WriteMM0 assigns the provided 8-bit unsigned integer value to the mm0 field of the SpritesUnit instance.
 func (sp *SpritesUnit) WriteMM0(data uint8) {
 	sp.mm0 = sourced(srcMM0, data)
-	sp.beam.Patch(srcMM0, sp.mm0)
+	sp.beam.SetColorRegister(srcMM0, sp.mm0)
 }
 
 // WriteMM1 sets the value of the mm1 property in the SpritesUnit instance using the provided 8-bit unsigned integer.
 func (sp *SpritesUnit) WriteMM1(data uint8) {
 	sp.mm1 = sourced(srcMM1, data)
-	sp.beam.Patch(srcMM1, sp.mm1)
+	sp.beam.SetColorRegister(srcMM1, sp.mm1)
 }
 
 // WriteMe sets the sprite enable register to the provided data value.
@@ -538,49 +538,49 @@ func (sp *SpritesUnit) WriteMX8(data uint8) { //MSBs of X coordinates
 // WriteMXc0 assigns the provided uint8 data value to the first element of the mXc array in the SpritesUnit.
 func (sp *SpritesUnit) WriteMXc0(data uint8) {
 	sp.mXc[0] = sourced(srcSprite0+0, data)
-	sp.beam.Patch(srcSprite0+0, sp.mXc[0])
+	sp.beam.SetColorRegister(srcSprite0+0, sp.mXc[0])
 }
 
 // WriteMXc1 sets the second element of the mXc slice to the provided data value.
 func (sp *SpritesUnit) WriteMXc1(data uint8) {
 	sp.mXc[1] = sourced(srcSprite0+1, data)
-	sp.beam.Patch(srcSprite0+1, sp.mXc[1])
+	sp.beam.SetColorRegister(srcSprite0+1, sp.mXc[1])
 }
 
 // WriteMXc2 sets the third element (index 2) of the mXc array in the SpritesUnit to the specified data value.
 func (sp *SpritesUnit) WriteMXc2(data uint8) {
 	sp.mXc[2] = sourced(srcSprite0+2, data)
-	sp.beam.Patch(srcSprite0+2, sp.mXc[2])
+	sp.beam.SetColorRegister(srcSprite0+2, sp.mXc[2])
 }
 
 // WriteMXc3 assigns the given data to the fourth index of the mXc array in the SpritesUnit.
 func (sp *SpritesUnit) WriteMXc3(data uint8) {
 	sp.mXc[3] = sourced(srcSprite0+3, data)
-	sp.beam.Patch(srcSprite0+3, sp.mXc[3])
+	sp.beam.SetColorRegister(srcSprite0+3, sp.mXc[3])
 }
 
 // WriteMXc4 writes a uint8 value to the fifth element of the mXc array within the SpritesUnit struct.
 func (sp *SpritesUnit) WriteMXc4(data uint8) {
 	sp.mXc[4] = sourced(srcSprite0+4, data)
-	sp.beam.Patch(srcSprite0+4, sp.mXc[4])
+	sp.beam.SetColorRegister(srcSprite0+4, sp.mXc[4])
 }
 
 // WriteMXc5 updates the fifth element of the mXc slice with the provided 8-bit unsigned integer data.
 func (sp *SpritesUnit) WriteMXc5(data uint8) {
 	sp.mXc[5] = sourced(srcSprite0+5, data)
-	sp.beam.Patch(srcSprite0+5, sp.mXc[5])
+	sp.beam.SetColorRegister(srcSprite0+5, sp.mXc[5])
 }
 
 // WriteMXc6 writes the provided data to the 6th index of the mXc slice in the SpritesUnit.
 func (sp *SpritesUnit) WriteMXc6(data uint8) {
 	sp.mXc[6] = sourced(srcSprite0+6, data)
-	sp.beam.Patch(srcSprite0+6, sp.mXc[6])
+	sp.beam.SetColorRegister(srcSprite0+6, sp.mXc[6])
 }
 
 // WriteMXc7 sets the 7th index of the mXc array to the provided uint8 data value.
 func (sp *SpritesUnit) WriteMXc7(data uint8) {
 	sp.mXc[7] = sourced(srcSprite0+7, data)
-	sp.beam.Patch(srcSprite0+7, sp.mXc[7])
+	sp.beam.SetColorRegister(srcSprite0+7, sp.mXc[7])
 }
 
 // UpdateYExpansion adjusts the sprite's vertical expansion state based on the MYE register using an inversion technique.

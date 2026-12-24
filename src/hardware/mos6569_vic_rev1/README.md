@@ -60,14 +60,14 @@ An element that does not pass the test is technical debt: it is listed below, wi
 | `CollisionsUnit` | the sprite-sprite and sprite-background collision registers ($D01E/$D01F) |
 | `Interrupts` | the interrupt latch and enable registers ($D019/$D01A) |
 | `LightPen` | the light pen latch |
-| `RasterBeam` | the pixel output (color resolution and video output) |
+| `RasterBeam` | the pixel output: the color resolution stage (pixels carry their color register, resolved while the previous pixel is output, with the color registers as seen by the stage) and the video output |
 
 #### Known technical debt (elements without a hardware counterpart)
 
 | Element | Why it exists | Hardware structure that replaces it |
 |---|---|---|
 | `GraphicsColumn`, `spriteColumnTail` | pixels 4-7 of a cycle are generated after the CPU access | the two halves of the cycle, φ1 (pixels 0-3) and φ2 (pixels 4-7, CPU bus access) |
-| `RasterBeam.Patch`, `colorWriteDelay` | correct colors already drawn when a color register is written | the color resolution stage: the pixel carries the register, resolved one pixel later |
+| `colorWriteDelay` in `BordersUnit.WriteEc` | the border is painted at the end of the line, outside the color resolution stage, so a $D020 write corrects the sampled colors from pixel 1 | the border drawn in its cycle, its pixels carrying $D020 into the color resolution stage |
 | `CollisionsUnit.bgrBuffer` (line buffer) | foreground mask for the sprite-background collisions | the priority bit travelling with the pixel |
 | `TextBuffer`, sprite marker `'*'` | debugging aid | none (instrumentation, to be kept outside the chip model) |
 

@@ -7,7 +7,8 @@ package mos6569
 //
 // A register written by the harness after runTo(line, n) is a CPU write in
 // cycle n-1. Color registers: on the 6569 the new color is output from the
-// second pixel (colorWriteDelay) of the column of that cycle.
+// second pixel of the column of that cycle (the color resolution stage of
+// RasterBeam resolves a pixel while outputting the previous one).
 
 import "testing"
 
