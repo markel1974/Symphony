@@ -187,6 +187,17 @@ func (c *CollisionsUnit) UpdateBackground(a uint8, b uint8) {
 	c.bgrBuffer[c.bgrBufferOffset+1] |= b // Reset the offset.
 }
 
+// SetForegroundAt marks the graphics pixel at beam x as foreground (pixel
+// value "1x" of the graphics shift register: VICE pri_buffer).
+//
+//go:nosplit
+func (c *CollisionsUnit) SetForegroundAt(x int) {
+	if uint(x) >= collisionsSize<<3 {
+		return
+	}
+	c.bgrBuffer[x>>3] |= 0x80 >> (x & 7)
+}
+
 // foregroundAt reports whether the graphics pixel at beam x is foreground
 // (bgrBuffer: one byte per 8-pixel column, MSB first).
 //

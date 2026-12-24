@@ -60,7 +60,7 @@ type GraphicsUnit struct {
 	verticalBorder        bool  // Vertical border flip-flop state during the current G-access
 	sequencerFirstDmaLine uint16
 	sequencerLastDmaLine  uint16
-	foregroundSequencer   []func(int)
+	gsr                   *GraphicsShiftRegister // pixel generator of the foreground graphics
 	backgroundSequencer   []func(int)
 	backgroundColor       []func() uint8 // color of the "0" pixels of each display mode (same index as backgroundSequencer)
 	memoryRead            [memoryUnitSize]func(uint16)
@@ -109,17 +109,7 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 	}
 	gr.memoryRead[0] = gr.readGraphicsFake
 
-	// foregroundSequencer provides a sequence of rendering functions for various foreground drawing modes in the GraphicsUnit system.
-	gr.foregroundSequencer = []func(int){
-		gr.drawForegroundTextStandard,
-		gr.drawForegroundTextMulticolor,
-		gr.drawForegroundBitmapStandard,
-		gr.drawForegroundBitmapMulticolor,
-		gr.drawForegroundTextECM,
-		gr.drawForegroundTextMulticolorInvalid,
-		gr.drawForegroundBitmapStandardInvalid,
-		gr.drawForegroundBitmapMulticolorInvalid,
-	}
+	gr.gsr = NewGraphicsShiftRegister()
 
 	// backgroundSequencer is a sequence of functions for rendering backgrounds based on the current display mode of GraphicsUnit.
 	gr.backgroundColor = []func() uint8{
@@ -458,7 +448,18 @@ func (gr *GraphicsUnit) DrawForeground() {
 			gr.beam.Draw(x, c)
 		}
 	}
-	gr.foregroundSequencer[gr.displayMode](start)
+	mode := gr.displayMode
+	gr.gsr.Load(gr.gfxData, gr.charData, gr.colorData)
+	multiColor := multiColorPixels(mode, gr.gsr.CBuf())
+	colors := &graphicsColors[mode]
+	for x := start; x < start+characterPixelWidth; x++ {
+		px := gr.gsr.Step(multiColor)
+		if px&2 != 0 {
+			// foreground pixel: sprite-background collisions and priority
+			gr.collisions.SetForegroundAt(x)
+		}
+		gr.beam.Draw(x, gr.pixelColor(colors[px]))
+	}
 	gr.drawnEnd = start + characterPixelWidth
 	gr.baseOffset += characterPixelWidth
 	gr.collisions.IncrementBackgroundOffset()
@@ -596,91 +597,34 @@ func (gr *GraphicsUnit) drawBackgroundInvalid(offset int) {
 	gr.drawDefault(offset, gr.backgroundColorInvalid())
 }
 
-// drawForegroundTextStandard renders foreground text using the standard bgrState mode at the specified offset.
-func (gr *GraphicsUnit) drawForegroundTextStandard(offset int) {
-	gr.drawStandard(offset, gr.b0c, gr.colorData&colorMax)
-}
-
-// drawForegroundTextMulticolor renders multicolor text for the foreground depending on the color mode and provided offset.
-// If the color mode indicates multicolor, it invokes `drawMulticolor`; otherwise, `drawStandard` is used.
-func (gr *GraphicsUnit) drawForegroundTextMulticolor(offset int) {
-	if (gr.colorData & 8) != 0 {
-		gr.drawMulticolor(offset, gr.b0c, gr.b1c, gr.b2c, gr.colorData&7)
-	} else {
-		gr.drawStandard(offset, gr.b0c, gr.colorData&colorMax)
-	}
-}
-
-// drawForegroundTextMulticolorInvalid draws invalid multicolor or standard text foreground based on colorData.
-func (gr *GraphicsUnit) drawForegroundTextMulticolorInvalid(offset int) {
-	if (gr.colorData & 8) != 0 {
-		gr.drawInvalidMulticolor(offset, 0)
-	} else {
-		gr.drawInvalidStandard(offset, 0)
-	}
-}
-
-// drawForegroundBitmapStandard renders a standard foreground bitmap using character and offset data for pixel mapping.
-func (gr *GraphicsUnit) drawForegroundBitmapStandard(offset int) {
-	gr.drawStandard(offset, gr.charData&colorMax, gr.charData>>4)
-}
-
-// drawForegroundBitmapMulticolor renders a foreground bitmap in multicolor mode using the specified bgrState and offset.
-func (gr *GraphicsUnit) drawForegroundBitmapMulticolor(offset int) {
-	gr.drawMulticolor(offset, gr.b0c, gr.charData>>4, gr.charData&colorMax, gr.colorData&colorMax)
-}
-
-// drawForegroundTextECM handles rendering foreground text in Extended Color Mode (ECM) by selecting the correct color mapping.
-func (gr *GraphicsUnit) drawForegroundTextECM(offset int) {
-	gr.drawStandard(offset, gr.ecmForegroundColor, gr.colorData&colorMax)
-}
-
-// drawForegroundBitmapStandardInvalid renders an invalid-standard-mode bitmap to the specified offset in the bgrState buffer.
-// It calls the internal _drawInvalidStandard function to handle rendering logic with the provided GraphicsUnit object.
-func (gr *GraphicsUnit) drawForegroundBitmapStandardInvalid(offset int) {
-	gr.drawInvalidStandard(offset, 0)
-}
-
-// drawForegroundBitmapMulticolorInvalid renders an invalid multicolor bitmap at the specified offset using GraphicsUnit object.
-func (gr *GraphicsUnit) drawForegroundBitmapMulticolorInvalid(offset int) {
-	gr.drawInvalidMulticolor(offset, 0)
-}
-
 // drawDefault sets a color value from the _colors array into the display buffer at the specified offset.
 func (gr *GraphicsUnit) drawDefault(offset int, a uint8) {
 	gr.beam.Draw8(offset, a)
 }
 
-// drawInvalidStandard updates bgrState buffer based on x-scroll and sets color values in the display buffer.
-func (gr *GraphicsUnit) drawInvalidStandard(offset int, a uint8) {
-	p1 := gr.gfxData >> gr.xScroll
-	p2 := gr.gfxData << (7 - gr.xScroll)
-	gr.collisions.UpdateBackground(p1, p2)
-	gr.beam.Draw8(offset, a)
-}
-
-// drawInvalidMulticolor processes invalid multicolor bgrState and updates collision and display buffers accordingly.
-func (gr *GraphicsUnit) drawInvalidMulticolor(offset int, a uint8) {
-	p := (gr.gfxData & 0xaa) | ((gr.gfxData & 0xaa) >> 1)
-	p1 := p >> gr.xScroll
-	p2 := p << (8 - gr.xScroll)
-	gr.collisions.UpdateBackground(p1, p2)
-	gr.beam.Draw8(offset, a)
-}
-
-// drawStandard renders 8 pixels in standard mode (1 bit per pixel). Uses colors 'a' (for 0 bits) and 'b' (for 1 bit).
-func (gr *GraphicsUnit) drawStandard(offset int, a uint8, b uint8) {
-	p1 := gr.gfxData >> gr.xScroll
-	p2 := gr.gfxData << (7 - gr.xScroll)
-	gr.collisions.UpdateBackground(p1, p2)
-	gr.beam.DrawStandard(offset, a, b, gr.gfxData)
-}
-
-// drawMulticolor renders 8 pixels in multicolor mode (2 bits per pixel). Uses colors 'a', 'b', 'c', and 'd'.
-func (gr *GraphicsUnit) drawMulticolor(offset int, a uint8, b uint8, c uint8, d uint8) {
-	p := (gr.gfxData & 0xaa) | ((gr.gfxData & 0xaa) >> 1)
-	p1 := p >> gr.xScroll
-	p2 := p << (8 - gr.xScroll)
-	gr.collisions.UpdateBackground(p1, p2)
-	gr.beam.DrawMultiColor(offset, a, b, c, d, gr.gfxData)
+// pixelColor resolves a color source of graphicsColors (with the source of the
+// color register in the high nibble, for RasterBeam.Patch).
+//
+//go:nosplit
+func (gr *GraphicsUnit) pixelColor(src uint8) uint8 {
+	switch src {
+	case gColB0C:
+		return gr.b0c
+	case gColB1C:
+		return gr.b1c
+	case gColB2C:
+		return gr.b2c
+	case gColCBuf:
+		return gr.gsr.CBuf() & colorMax
+	case gColCBufMC:
+		return gr.gsr.CBuf() & 7
+	case gColVBufL:
+		return gr.gsr.VBuf() & colorMax
+	case gColVBufH:
+		return gr.gsr.VBuf() >> 4
+	case gColECM:
+		return gr.ecmForegroundColor
+	default:
+		return 0
+	}
 }

@@ -115,13 +115,21 @@ func TestGoldenStaticScenes(t *testing.T) {
 // and kept the previous line, now background color), and ecm-38col-yscroll
 // after aligning 38-column border comparators to X=$01F (beam x=39) and
 // X=$14F (beam x=343); collision registers did not change.
+//
+// Re-recorded when the sprite-background collision mask became per pixel
+// (GraphicsShiftRegister, foreground = pixel value "1x"): the old per-column
+// hires mask moved the low bits into the next column by 7-XSCROLL instead of
+// 8-XSCROLL. The new hashes are exactly those of the per-column mask with
+// 8-XSCROLL (verified): the frames change only where a sprite is behind the
+// foreground ($D01B), and sprite 5 (X=344, outside the 40-column window) no
+// longer collides with the shifted bits ($D01F 7f -> 5f).
 var goldenHashes = map[string][2]string{
-	"text-standard":              {"eb7cbf58215cffb8", "0f 7f"},
-	"text-standard-expanded":     {"429cf92f66d781d9", "0f 7f"},
-	"text-multicolor-sprites-mc": {"5b347d86a8c45cca", "0f 7f"},
-	"mc-expanded-priority":       {"bdbb981097f2fd75", "0f 7f"},
-	"bitmap-standard-priority":   {"86fc80b04abf2743", "0f 7f"},
+	"text-standard":              {"eb7cbf58215cffb8", "0f 5f"},
+	"text-standard-expanded":     {"429cf92f66d781d9", "0f 5f"},
+	"text-multicolor-sprites-mc": {"5b347d86a8c45cca", "0f 5f"},
+	"mc-expanded-priority":       {"dd768f20e490cb97", "0f 5f"},
+	"bitmap-standard-priority":   {"3e94abe0c630f7ed", "0f 5f"},
 	"bitmap-multicolor-scroll":   {"ce0241a179e53ffc", "0f 7f"},
-	"ecm-38col-yscroll":          {"cdff9834cd8df4e0", "0f 3f"},
-	"xscroll-7-all-expanded":     {"76ac55f66c5f1d76", "0f 7f"},
+	"ecm-38col-yscroll":          {"89359bde3f12bd9f", "0f 3f"},
+	"xscroll-7-all-expanded":     {"b669998ea0ae8a18", "0f 7f"},
 }

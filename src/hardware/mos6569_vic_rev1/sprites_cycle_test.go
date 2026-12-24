@@ -75,6 +75,38 @@ func TestSpritePriorityChangeMidLine(t *testing.T) {
 	h.expectPixels(testLine, 118, 132, 1, "sprite behind foreground")
 }
 
+// TestSpriteBackgroundCollisionMaskPerPixel: the sprite-background collision
+// mask is the graphics foreground pixel by pixel. Characters with only their
+// last pixel set (x = 8k+7, XSCROLL 0) and a sprite with one pixel every 8:
+// on pixel 0 of the columns no collision (the old per-column hires mask moved
+// bit 0 there), on pixel 7 a collision.
+func TestSpriteBackgroundCollisionMaskPerPixel(t *testing.T) {
+	for _, tc := range []struct {
+		x    uint16 // sprite X: beam x = X + 8
+		want uint8
+	}{
+		{96, 0x00}, // beam x 104, 112, 120: pixel 0 of the columns
+		{95, 0x01}, // beam x 103, 111, 119: pixel 7, foreground
+	} {
+		h := newVICHarness(t)
+		h.setupScreen(3)
+		for i := 0; i < 8; i++ {
+			h.socket.charRom[0xa0*8+i] = 0x01
+		}
+		for i := 0; i < 1000; i++ {
+			h.socket.ram[0x0400+i] = 0xa0
+			h.socket.colorRam[i] = 1
+		}
+		h.sprite(0, tc.x, testSpriteY, 2, 0x80) // bits 0, 8, 16 of every line
+		h.runFrames(1)
+		h.r(0x1f) // clear
+		h.runFrames(1)
+		if got := h.r(0x1f) & 0x01; got != tc.want {
+			t.Errorf("sprite X=%d: $D01F bit 0 = %d, want %d", tc.x, got, tc.want)
+		}
+	}
+}
+
 // TestSpriteExpansionChangeMidSprite: $D01D set while sprite 0 is being drawn:
 // the chip latches it before pixel 6 of the cycle of the write and the shift
 // register continues from the current bit at half speed (VICE
