@@ -608,6 +608,19 @@ func (sp *SpritesUnit) ReadData(bNum int) {
 	sp.active.SetData(bNum, data)
 }
 
+// ReadDataPhi2 is an s-access in φ2 (bytes 0 and 2). In the 3 cycles after
+// BA went low AEC is still high: the CPU drives the bus, the VIC does not read
+// the memory and takes $ff (VICE last_bus_phi2), while the data counter
+// advances anyway. This happens when the DMA of sprite 0 is turned on only by
+// the check of cycle 56 (spriteenable2: $ff as first byte).
+func (sp *SpritesUnit) ReadDataPhi2(bNum int, aecLow bool) {
+	if aecLow {
+		sp.ReadData(bNum)
+		return
+	}
+	sp.active.SetData(bNum, 0xff)
+}
+
 // UpdateDMA updates the Direct MemoryUnit Access (DMA) flags for sprites at the current raster line position.
 // It resets the counter-base for active sprites and handles vertical expansion mode and line-specific configurations.
 func (sp *SpritesUnit) UpdateDMA(rasterY uint16) {
@@ -666,7 +679,9 @@ func (sp *SpritesUnit) PrepareSpriteFlags(rasterY uint16) {
 		num := sprite.Number()
 		mask := sprite.Mask()
 		sprite.CommitCounterBase()
-		if ((sp.dmaFlags & mask) != 0) && (rasterYLow == sp.mXy[num]) {
+		// display check (cycle 58, VICE check_sprite_display): DMA on, Y
+		// match and the sprite still enabled in $D015 (spriteenable 1/2/4)
+		if ((sp.dmaFlags & mask) != 0) && ((sp.me & mask) != 0) && (rasterYLow == sp.mXy[num]) {
 			sp.currentSpriteFlags |= mask
 		}
 	}

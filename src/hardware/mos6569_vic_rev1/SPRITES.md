@@ -14,7 +14,8 @@ The process is divided into two logical phases that overlap in time:
 
 While the raster beam is drawing the visible pixels of scanline `N`, the VIC-II is already using the horizontal and vertical blanking periods to prepare for the *next* line, `N+1`. This involves:
 
-* **Y-Coordinate Check:** At the end of scanline `N`, the VIC-II checks which sprites' Y-coordinates match scanline `N+1`. This determines which sprites will be active and require data fetching.
+* **Y-Coordinate Check:** At the end of scanline `N`, the VIC-II checks which sprites' Y-coordinates match scanline `N+1`. This determines which sprites will be active and require data fetching. The DMA check (cycles 55 and 56) turns the DMA on for an enabled sprite ($D015) whose Y matches; the display check (cycle 58) displays a sprite only if its DMA is on, its Y matches and it is **still enabled** in $D015. So a sprite disabled between the two checks gets its DMA but is not displayed (VICE `spriteenable` 1/2/4).
+* **BA and AEC:** BA goes low 3 cycles before the first φ2 access of a sprite. If the DMA of sprite 0 is turned on only by the check of cycle 56, AEC is still high at its first s-access (cycle 58, φ2): the CPU drives the bus, the VIC reads $FF instead of the memory and the data counter advances anyway (`SpritesUnit.ReadDataPhi2`).
 * **DMA:** During the horizontal blanking period, the VIC-II performs DMA for each of the 8 sprites. Each sprite has its own time slot in which it fetches its data pointer and the three bytes of graphics data for the line. **Only these three data bytes are latched** (into the sprite shift register). X position, color, multicolor registers, multicolor/expansion/priority bits are *not* latched: they are read from the registers while the pixels are generated.
 
 ### 2. Drawing Phase (Scanline `N+1`)

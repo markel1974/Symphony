@@ -305,7 +305,7 @@ func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
 	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
 		vic.sprites.ActivateSprite(3)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
-		vic.sprites.ReadData(0)                         //ph2
+		vic.sprites.ReadDataPhi2(0, vic.aecLow)         //ph2
 	}
 	if vic.drawLine {
 		vic.sprites.StepHBlank(-96)
@@ -342,8 +342,8 @@ func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
 		vic.sprites.ActivateSprite(3)
-		vic.sprites.ReadData(1) //ph1
-		vic.sprites.ReadData(2) //ph1
+		vic.sprites.ReadData(1)                 //ph1
+		vic.sprites.ReadDataPhi2(2, vic.aecLow) //ph2
 	} else {
 		vic.memory.AccessIdle()
 	}
@@ -367,7 +367,7 @@ func (vic *VIC) phaseSprite4DMAPhase1() {
 	if vic.sprites.GetDMAFlag(bitSprite4) != 0 {
 		vic.sprites.ActivateSprite(4)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
-		vic.sprites.ReadData(0)                         //ph2
+		vic.sprites.ReadDataPhi2(0, vic.aecLow)         //ph2
 	}
 	if vic.drawLine {
 		vic.sprites.StepHBlank(-80)
@@ -386,8 +386,8 @@ func (vic *VIC) phaseSprite4DMAPhase2() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite4) != 0 {
 		vic.sprites.ActivateSprite(4)
-		vic.sprites.ReadData(1) //ph1
-		vic.sprites.ReadData(2) //ph1
+		vic.sprites.ReadData(1)                 //ph1
+		vic.sprites.ReadDataPhi2(2, vic.aecLow) //ph2
 	} else {
 		vic.memory.AccessIdle()
 	}
@@ -411,7 +411,7 @@ func (vic *VIC) phaseSprite5DMAPhase1() {
 	if vic.sprites.GetDMAFlag(bitSprite5) != 0 {
 		vic.sprites.ActivateSprite(5)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
-		vic.sprites.ReadData(0)                         //ph2
+		vic.sprites.ReadDataPhi2(0, vic.aecLow)         //ph2
 	}
 	if vic.drawLine {
 		vic.sprites.StepHBlank(-64)
@@ -430,8 +430,8 @@ func (vic *VIC) phaseSprite5DMAPhase2() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite5) != 0 {
 		vic.sprites.ActivateSprite(5)
-		vic.sprites.ReadData(1) //ph1
-		vic.sprites.ReadData(2) //ph1
+		vic.sprites.ReadData(1)                 //ph1
+		vic.sprites.ReadDataPhi2(2, vic.aecLow) //ph2
 	} else {
 		vic.memory.AccessIdle()
 	}
@@ -455,7 +455,7 @@ func (vic *VIC) phaseSprite6DMAPhase1() {
 	if vic.sprites.GetDMAFlag(bitSprite6) != 0 {
 		vic.sprites.ActivateSprite(6)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
-		vic.sprites.ReadData(0)                         //ph2
+		vic.sprites.ReadDataPhi2(0, vic.aecLow)         //ph2
 	}
 	if vic.drawLine {
 		vic.sprites.StepHBlank(-48)
@@ -473,8 +473,8 @@ func (vic *VIC) phaseSprite6DMAPhase2() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite6) != 0 {
 		vic.sprites.ActivateSprite(6)
-		vic.sprites.ReadData(1) //ph1
-		vic.sprites.ReadData(2) //ph1
+		vic.sprites.ReadData(1)                 //ph1
+		vic.sprites.ReadDataPhi2(2, vic.aecLow) //ph2
 	} else {
 		vic.memory.AccessIdle()
 	}
@@ -495,7 +495,7 @@ func (vic *VIC) phaseSprite7DMAPhase1() {
 	if vic.sprites.GetDMAFlag(bitSprite7) != 0 {
 		vic.sprites.ActivateSprite(7)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
-		vic.sprites.ReadData(0)                         //ph2
+		vic.sprites.ReadDataPhi2(0, vic.aecLow)         //ph2
 	}
 	if vic.drawLine {
 		vic.sprites.StepHBlank(-32)
@@ -514,8 +514,8 @@ func (vic *VIC) phaseSprite7DMAPhase2() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite7) != 0 {
 		vic.sprites.ActivateSprite(7)
-		vic.sprites.ReadData(1) //ph1
-		vic.sprites.ReadData(2) //ph1
+		vic.sprites.ReadData(1)                 //ph1
+		vic.sprites.ReadDataPhi2(2, vic.aecLow) //ph2
 	} else {
 		vic.memory.AccessIdle()
 	}
@@ -819,7 +819,7 @@ func (vic *VIC) phaseSprite0DMAPhase1AndScanLineEnd() {
 	if vic.sprites.GetDMAFlag(bitSprite0) != 0 {
 		vic.sprites.ActivateSprite(0)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
-		vic.sprites.ReadData(0)                         //ph2
+		vic.sprites.ReadDataPhi2(0, vic.aecLow)         //ph2
 	}
 	vic.graphics.TryAcquireDisplayAccessOnScanlineEnd()
 	vic.rasterX += 8
@@ -833,8 +833,8 @@ func (vic *VIC) phaseSprite0DMAPhase2() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite0) != 0 {
 		vic.sprites.ActivateSprite(0)
-		vic.sprites.ReadData(1) //ph1
-		vic.sprites.ReadData(2) //ph2
+		vic.sprites.ReadData(1)                 //ph1
+		vic.sprites.ReadDataPhi2(2, vic.aecLow) //ph2
 	} else {
 		vic.memory.AccessIdle()
 	}
@@ -863,7 +863,7 @@ func (vic *VIC) phaseSprite1DMAPhase1() {
 	if vic.sprites.GetDMAFlag(bitSprite1) != 0 {
 		vic.sprites.ActivateSprite(1)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
-		vic.sprites.ReadData(0)                         //ph2
+		vic.sprites.ReadDataPhi2(0, vic.aecLow)         //ph2
 	} else {
 		vic.memory.AccessIdle()
 	}
@@ -881,8 +881,8 @@ func (vic *VIC) phaseSprite1DMAPhase2() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite1) != 0 {
 		vic.sprites.ActivateSprite(1)
-		vic.sprites.ReadData(1) //ph1
-		vic.sprites.ReadData(2) //ph2
+		vic.sprites.ReadData(1)                 //ph1
+		vic.sprites.ReadDataPhi2(2, vic.aecLow) //ph2
 	} else {
 		vic.memory.AccessIdle()
 	}
@@ -906,7 +906,7 @@ func (vic *VIC) phaseSprite2DMAPhase1() {
 	if vic.sprites.GetDMAFlag(bitSprite2) != 0 {
 		vic.sprites.ActivateSprite(2)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
-		vic.sprites.ReadData(0)                         //ph2
+		vic.sprites.ReadDataPhi2(0, vic.aecLow)         //ph2
 	}
 	if vic.drawLine {
 		vic.sprites.StepOffscreen(8)
@@ -926,8 +926,8 @@ func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
 	vic.borders.UpdateVerticalFlipFlop(vic.rasterY)
 	if vic.sprites.GetDMAFlag(bitSprite2) != 0 {
 		vic.sprites.ActivateSprite(2)
-		vic.sprites.ReadData(1) //ph1
-		vic.sprites.ReadData(2) //ph2
+		vic.sprites.ReadData(1)                 //ph1
+		vic.sprites.ReadDataPhi2(2, vic.aecLow) //ph2
 	} else {
 		vic.memory.AccessIdle()
 	}
