@@ -67,10 +67,7 @@ An element that does not pass the test is technical debt: it is listed below, wi
 | Element | Why it exists | Hardware structure that replaces it |
 |---|---|---|
 | `GraphicsColumn`, `spriteColumnTail` | pixels 4-7 of a cycle are generated after the CPU access | the two halves of the cycle, φ1 (pixels 0-3) and φ2 (pixels 4-7, CPU bus access) |
-| latch data snapshot in `spriteColumnTail` | the next sprite DMA may rewrite the latch before pixels 4-5 are drawn | the DMA loads the sprite shift register in its own cycle |
-| two slots in `SpriteLatch` (`bufferIndex`) | inherited from end-of-line sprite drawing | as above: a single set of data registers |
-| `SpriteShiftRegister.shifted`, `residual`; `GraphicsUnit.gsrLeft` | count the pixels still to output | the register shifts zeros: a sprite ends when shift register and pixel register are both empty |
-| `Sprite` flags `carried`, `exhausted`, `reloaded`, `reloadedInCycle`, `fromFetch`, `reloadMinX` | special cases added for single tests | the real signals: DMA, display, X match, shift register active, halt during DMA |
+| `GraphicsUnit.gsrLeft` | counts the graphics pixels still to output | the graphics shift register shifts zeros: the residue ends when it is empty |
 | `RasterBeam.Patch`, `colorWriteDelay` | correct colors already drawn when a color register is written | the color resolution stage: the pixel carries the register, resolved one pixel later |
 | `CollisionsUnit.bgrBuffer` (line buffer) | foreground mask for the sprite-background collisions | the priority bit travelling with the pixel |
 | `TextBuffer`, sprite marker `'*'` | debugging aid | none (instrumentation, to be kept outside the chip model) |

@@ -25,6 +25,12 @@ type TraceSnapshot struct {
 }
 
 // SpriteTrace is the observable state of one sprite in a TraceSnapshot.
+//
+// The field names are those of the previous sprite model, kept for the
+// existing trace consumers: Started = pixel generator active, Exhausted =
+// shift register and pixel register empty, ReloadingInCycle = shift register
+// halted by the sprite DMA; Reloaded, FromFetch, LatchIndex and StartX no
+// longer exist in the chip model and are always zero.
 type SpriteTrace struct {
 	Started          bool
 	Exhausted        bool
@@ -72,18 +78,13 @@ func (vic *VIC) snapshot() *TraceSnapshot {
 	for i := 0; i < 8; i++ {
 		sp := vic.sprites.Sprite(i)
 		st := &s.Sprites[i]
-		st.Started = sp.isStarted()
-		st.Exhausted = sp.exhausted
-		st.Reloaded = sp.reloaded
-		st.ReloadingInCycle = sp.reloadedInCycle
-		st.FromFetch = sp.fromFetch
+		st.Started = sp.isActive()
+		st.Exhausted = sp.sr.Empty()
+		st.ReloadingInCycle = sp.isHalted()
 		st.DataCounter = sp.Counter()
-		li := sp.latch.GetIndex()
-		st.LatchIndex = li
-		st.StartX = sp.start
-		st.Data0 = sp.latch.data[li+latchData0]
-		st.Data1 = sp.latch.data[li+latchData1]
-		st.Data2 = sp.latch.data[li+latchData2]
+		st.Data0 = sp.latch.data[latchData0]
+		st.Data1 = sp.latch.data[latchData1]
+		st.Data2 = sp.latch.data[latchData2]
 	}
 	return s
 }

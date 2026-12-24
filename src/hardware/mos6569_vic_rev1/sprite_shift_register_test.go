@@ -14,20 +14,21 @@ func newTestShiftRegister(b0, b1, b2 uint8) *SpriteShiftRegister {
 	l.SetData(latchData2, b2)
 	r := NewShiftRegister()
 	r.Start()
-	r.LoadData(l.GetData(LatchIndex0))
+	r.LoadData(l.GetData())
 	return r
 }
 
-// run steps the register with fixed bits until it is empty and returns the
-// pixels as a string ('.' transparent, '1' $D025, '2' sprite color, '3' $D026).
+// run steps the register with fixed bits until it is empty (as the pixel
+// generator does: register and pixel register both empty) and returns the
+// pixels as a string ('.' transparent, '1' $D025, '2' sprite color, '3'
+// $D026), without the transparent pixels at the end.
 func run(r *SpriteShiftRegister, multiColor, expanded bool) string {
 	s := ""
 	for i := 0; i < 100; i++ {
-		p, ok := r.Step(multiColor, expanded)
-		if !ok {
-			return s
+		if r.Empty() {
+			return strings.TrimRight(s, ".")
 		}
-		s += string(".123"[p])
+		s += string(".123"[r.Step(multiColor, expanded)])
 	}
 	return s + "!" // never empty
 }
@@ -62,7 +63,7 @@ func TestShiftRegisterExpansionMidway(t *testing.T) {
 	r := newTestShiftRegister(0x55, 0x55, 0x55) // bit k set for odd k
 	s := ""
 	for i := 0; i < 10; i++ { // bits 0..9 unexpanded
-		p, _ := r.Step(false, false)
+		p := r.Step(false, false)
 		s += string(".123"[p])
 	}
 	s += run(r, false, true) // bits 10..23 expanded: 28 pixels
@@ -98,10 +99,10 @@ func TestShiftRegisterReset(t *testing.T) {
 	r := newTestShiftRegister(0xff, 0xff, 0xff)
 	r.Step(false, false)
 	r.Reset()
-	if r.Finished() || r.Empty() {
-		t.Errorf("reset register must not be finished before Start (expFlop clear)")
+	if !r.Empty() {
+		t.Errorf("reset register not empty")
 	}
-	if p, _ := r.Step(false, false); p != 0 {
+	if p := r.Step(false, false); p != 0 {
 		t.Errorf("reset register outputs %d, want 0 (no data)", p)
 	}
 }

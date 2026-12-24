@@ -16,7 +16,6 @@ const (
 	reflectCounterId          = "counter"
 	reflectCounterBaseId      = "counterBase"
 	reflectCounterIncrementId = "counterIncrement"
-	reflectLatchIndexId       = "latchIndex"
 )
 
 type SpriteReflect struct {
@@ -51,9 +50,6 @@ func NewSpriteReflect(r *Sprite, factory references.IComponentFactory, parent re
 
 	r.PropertyAdd(reflectCounterIncrementId, "CounterIncrement", false, reflector.getCounterIncrement, reflector.setCounterIncrement)
 
-	r.PropertyAdd(reflectLatchIndexId, "LatchIndex", false, reflector.getLatchIndex, reflector.setLatchIndex)
-
-	_ = r.CommandAdd("SetLatchIndex", "SetLatchIndex(index) - ", r.SetLatchIndex)
 	_ = r.CommandAdd("SetPtr", "SetPtr(ptr) - ", r.SetPtr)
 	_ = r.CommandAdd("Emulate", "Emulate() - Emulate executes the main processing logic for the sprite during each emulation cycle, updating its state and behavior.", r.Emulate)
 	_ = r.CommandAdd("Reset", "Reset() - Reset reinitializes the sprite's internal state, counters, and data to their default configuration.", r.Reset)
@@ -172,16 +168,5 @@ func (s *SpriteReflect) getCounterIncrement() uint16 {
 // setCounterIncrement is the generated setter for the counterIncrement field.
 func (s *SpriteReflect) setCounterIncrement(v uint16) error {
 	s.ref.counterIncrement = v
-	return nil
-}
-
-// getLatchIndex is the generated getter for the latchIndex.
-func (s *SpriteReflect) getLatchIndex() int {
-	return s.ref.latch.GetIndex()
-}
-
-// setLatchIndex is the generated setter for the latchIndex field.
-func (s *SpriteReflect) setLatchIndex(v int) error {
-	s.ref.SetLatchIndex(v)
 	return nil
 }

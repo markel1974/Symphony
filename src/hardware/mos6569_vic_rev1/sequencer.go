@@ -299,6 +299,7 @@ func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
 		vic.drawLine = (vic.rasterY >= vic.firstDisplayedLine) && (vic.rasterY <= vic.lastDisplayedLine)
 	}
 	vic.borders.ColumnInitialize()
+	vic.sprites.DMAPointerCycle(3, vic.drawLine)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
 		vic.sprites.ActivateSprite(3)
@@ -346,6 +347,7 @@ func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	vic.sprites.DMADataCycle(3, vic.drawLine)
 	if vic.drawLine {
 		vic.sprites.StepHBlank(-88)
 	}
@@ -360,6 +362,7 @@ func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite4DMAPhase1() {
+	vic.sprites.DMAPointerCycle(4, vic.drawLine)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite4) != 0 {
 		vic.sprites.ActivateSprite(4)
@@ -388,6 +391,7 @@ func (vic *VIC) phaseSprite4DMAPhase2() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	vic.sprites.DMADataCycle(4, vic.drawLine)
 	if vic.drawLine {
 		vic.sprites.StepHBlank(-72)
 	}
@@ -402,6 +406,7 @@ func (vic *VIC) phaseSprite4DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite5DMAPhase1() {
+	vic.sprites.DMAPointerCycle(5, vic.drawLine)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite5) != 0 {
 		vic.sprites.ActivateSprite(5)
@@ -430,6 +435,7 @@ func (vic *VIC) phaseSprite5DMAPhase2() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	vic.sprites.DMADataCycle(5, vic.drawLine)
 	if vic.drawLine {
 		vic.sprites.StepHBlank(-56)
 	}
@@ -444,6 +450,7 @@ func (vic *VIC) phaseSprite5DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite6DMAPhase1() {
+	vic.sprites.DMAPointerCycle(6, vic.drawLine)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite6) != 0 {
 		vic.sprites.ActivateSprite(6)
@@ -471,6 +478,7 @@ func (vic *VIC) phaseSprite6DMAPhase2() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	vic.sprites.DMADataCycle(6, vic.drawLine)
 	if vic.drawLine {
 		vic.sprites.StepHBlank(-40)
 	}
@@ -482,6 +490,7 @@ func (vic *VIC) phaseSprite6DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite7DMAPhase1() {
+	vic.sprites.DMAPointerCycle(7, vic.drawLine)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite7) != 0 {
 		vic.sprites.ActivateSprite(7)
@@ -510,6 +519,7 @@ func (vic *VIC) phaseSprite7DMAPhase2() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	vic.sprites.DMADataCycle(7, vic.drawLine)
 	if vic.drawLine {
 		vic.sprites.StepHBlank(-24)
 	}
@@ -800,6 +810,7 @@ func (vic *VIC) phaseTeardownCommitSpriteFlags() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite0DMAPhase1AndScanLineEnd() {
+	vic.sprites.DMAPointerCycle(0, vic.drawLine)
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
@@ -827,6 +838,7 @@ func (vic *VIC) phaseSprite0DMAPhase2() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	vic.sprites.DMADataCycle(0, vic.drawLine)
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
@@ -842,6 +854,7 @@ func (vic *VIC) phaseSprite0DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite1DMAPhase1() {
+	vic.sprites.DMAPointerCycle(1, vic.drawLine)
 	if vic.drawLine {
 		vic.borders.AcquireColor(vic.curr.cycleBorder)
 		vic.drawColumnBackground()
@@ -873,6 +886,7 @@ func (vic *VIC) phaseSprite1DMAPhase2() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	vic.sprites.DMADataCycle(1, vic.drawLine)
 	if vic.drawLine {
 		vic.sprites.StepOffscreen(0, false)
 	}
@@ -887,6 +901,7 @@ func (vic *VIC) phaseSprite1DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite2DMAPhase1() {
+	vic.sprites.DMAPointerCycle(2, vic.drawLine)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite2) != 0 {
 		vic.sprites.ActivateSprite(2)
@@ -916,6 +931,7 @@ func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
 	} else {
 		vic.memory.AccessIdle()
 	}
+	vic.sprites.DMADataCycle(2, vic.drawLine)
 	if vic.sprites.GetDMAFlag(bitSprite4) != 0 {
 		vic.SetBALow()
 	}

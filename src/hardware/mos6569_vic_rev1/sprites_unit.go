@@ -28,8 +28,6 @@ const (
 	bitSprite7 = 0x80
 )
 
-var _latchStates = []int{LatchIndex0, LatchIndex1}
-
 // SpritesUnit manages sprite functionalities within the VIC-II system, including rendering, collisions, and DMA operations.
 type SpritesUnit struct {
 	*component.BaseComponent
@@ -57,7 +55,6 @@ type SpritesUnit struct {
 	mdp                uint8     // Sprite data priority
 	mm0                uint8
 	mm1                uint8
-	bufferIndex        int
 	spritesData        [spritesDataSize][]uint8
 	active             *Sprite
 	textBuffer         *TextBuffer
@@ -68,21 +65,26 @@ type SpritesUnit struct {
 	latchMdp uint8
 	latchMxe uint8
 	latchMmc uint8
-	tail     spriteColumnTail
+	// Sprite DMA cycles of the column of this cycle (VICE cycle flags):
+	// p-access cycle (dmaPtr) and cycle of the second and third s-access
+	// (dmaData), one bit per sprite.
+	dmaPtr  uint8
+	dmaData uint8
+	tail    spriteColumnTail
 }
 
 // spriteColumnTail: the last pixels of the column drawn in the previous
-// cycle (from pixel 6), generated at the start of the next drawing call, so
+// cycle (from pixel 4), generated at the start of the next drawing call, so
 // that they see the registers written by the CPU in that cycle.
 type spriteColumnTail struct {
 	pending   bool
 	x0, x1    int
 	colStart  int
 	xPos      [spriteNumber]int
-	skip      uint8 // sprites not matched by the X comparator in this column
 	vc        uint16
 	inDisplay bool
-	data      [spriteNumber][2]uint32 // latch at the start of the column: [0] slot drawn, [1] slot being fetched
+	dmaPtr    uint8
+	dmaData   uint8
 }
 
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
@@ -110,7 +112,6 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		mdp:                0,
 		mm0:                sourced(srcMM0, 0),
 		mm1:                sourced(srcMM1, 0),
-		bufferIndex:        0,
 		active:             nil,
 		textBuffer:         textBuffer,
 	}
@@ -168,51 +169,50 @@ func (sp *SpritesUnit) Reset() {
 }
 
 func (sp *SpritesUnit) Prepare() {
-	// pixels 6-7 of the last column of the previous line
+	// pixels 4-7 of the last column of the previous line
 	sp.flushTail()
-
-	latchIndexPrev := _latchStates[sp.bufferIndex]
-	sp.bufferIndex = (sp.bufferIndex + 1) & 1
-	latchIndex := _latchStates[sp.bufferIndex]
-
-	sp.sprites[3].SetLatchIndex(latchIndex)
-	sp.sprites[4].SetLatchIndex(latchIndex)
-	sp.sprites[5].SetLatchIndex(latchIndex)
-	sp.sprites[6].SetLatchIndex(latchIndex)
-	sp.sprites[7].SetLatchIndex(latchIndex)
-
-	sp.sprites[0].SetLatchIndex(latchIndexPrev)
-	sp.sprites[1].SetLatchIndex(latchIndexPrev)
-	sp.sprites[2].SetLatchIndex(latchIndexPrev)
-
-	// Sprites displayed on this line: currentSpriteFlags does not change from
-	// cycle 58 of the previous line to cycle 57 of this one, where it becomes
-	// spriteFlags. Their X comparators are re-armed (carrying over any shift
-	// register still running past cycle 63 into cycle 1).
+	// Sprites displayed on this line (pending for the X comparator):
+	// currentSpriteFlags does not change from cycle 58 of the previous line
+	// to cycle 57 of this one, where it becomes spriteFlags. A sprite still
+	// running past cycle 63 continues into cycle 1.
 	sp.lineFlags = sp.currentSpriteFlags
-	carryEnd := sp.lineWidth + 3*characterPixelWidth
-	for sNum := 0; sNum < spriteNumber; sNum++ {
-		mask := uint8(1) << sNum
-		if sp.lineFlags&mask != 0 {
-			sp.sprites[sNum].startLine(carryEnd, sp.xLimit, sp.mxe&mask != 0)
-		} else {
-			sp.sprites[sNum].resetLine()
-		}
-	}
-	for i := 3; i < spriteNumber; i++ {
-		sp.sprites[i].clearLatch(latchIndex)
-	}
-	if sp.lineFlags != 0 {
+	if sp.lineFlags|sp.activeSprites() != 0 {
 		sp.collisions.Prepare()
 	}
 }
 
-func (sp *SpritesUnit) ReadBufferIndex() int {
-	return sp.bufferIndex
+// activeSprites returns the sprites whose pixel generator is running.
+//
+//go:nosplit
+func (sp *SpritesUnit) activeSprites() uint8 {
+	var m uint8
+	for _, sprite := range sp.sprites {
+		if sprite.isActive() {
+			m |= sprite.Mask()
+		}
+	}
+	return m
 }
 
-func (sp *SpritesUnit) WriteBufferIndex(index int) {
-	sp.bufferIndex = index
+// DMAPointerCycle marks the cycle of the p-access of sprite sNum (its shift
+// register is halted from pixel 3). It happens in every line, whether the
+// sprite DMA is on or not.
+func (sp *SpritesUnit) DMAPointerCycle(sNum uint8, drawLine bool) {
+	if drawLine {
+		sp.dmaPtr |= 1 << sNum
+	}
+}
+
+// DMADataCycle marks the cycle of the second and third s-access of sprite
+// sNum (deactivated at pixel 2, shift register loaded from the data
+// registers at pixel 4, halt ended before pixel 7). On a line without pixel
+// generation the effects are applied at once.
+func (sp *SpritesUnit) DMADataCycle(sNum uint8, drawLine bool) {
+	if drawLine {
+		sp.dmaData |= 1 << sNum
+		return
+	}
+	sp.sprites[sNum].dmaLoad()
 }
 
 // ReadMM0 returns the mm0 value of the sprite with the upper nibble set to 0xf.
@@ -685,62 +685,55 @@ const (
 	spriteLatchMcPixel = 7
 )
 
-// DrawColumn generates the pixels of the displayed sprites for the beam column
+// DrawColumn generates the pixels of the sprites for the beam column
 // starting at x0 (8 pixels, called in every drawn cycle right after the
 // graphics), with the register values of this cycle: X (start of the sprite),
 // colors, multicolor/expansion/priority bits as latched by the chip. The
 // collisions found in this column are committed at the start of the next cycle
 // (VIC.Emulate): a CPU read in this cycle does not see them yet, as on the
-// chip (VICE spritecollisions/*-collision-cycle). The data come from the
-// sprite DMA of the line (latch).
+// chip (VICE spritecollisions/*-collision-cycle).
 //
 //go:nosplit
 func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 	inDisplay := x0 >= 32 && x0 <= 344 && displayAccess && vc > 0
 	wrapBase := sp.xLimit - spriteNumber
 	var xPos [spriteNumber]int
-	var skip uint8
-	for _, sNum := range sp.spritesData[sp.lineFlags] {
+	for sNum := 0; sNum < spriteNumber; sNum++ {
 		rawX := int(sp.mXx[sNum])
-		if rawX >= sp.xLimit {
-			if !sp.sprites[sNum].isStarted() {
-				skip |= 1 << sNum // never matched by the X comparator
-				continue
-			}
-			xPos[sNum] = -9999 // finish the already-running shift register without restarting
-		} else if x0 <= 0 {
+		switch {
+		case rawX >= sp.xLimit:
+			xPos[sNum] = noXMatch // never matched by the X comparator
+		case x0 <= 0:
 			xPos[sNum] = rawX - wrapBase
-		} else {
+		default:
 			xPos[sNum] = rawX + spriteNumber
 		}
 	}
-	sp.column(x0, x0+characterPixelWidth, &xPos, skip, vc, inDisplay)
+	sp.column(x0, x0+characterPixelWidth, &xPos, vc, inDisplay)
 }
 
-// StepHBlank advances active sprites across a pre-display HBLANK cycle [x0, x0+8)
+// noXMatch: beam x never reached (sprite X beyond the X comparator range).
+const noXMatch = -1 << 30
+
+// StepHBlank advances the sprites across a pre-display HBLANK cycle [x0, x0+8)
 // in cycles 1..12 (x0 in [-96..-8], matching VIC X coordinates [xLimit-104..xLimit-9]).
 //
 //go:nosplit
 func (sp *SpritesUnit) StepHBlank(x0 int) {
 	wrapBase := sp.xLimit - spriteNumber
 	var xPos [spriteNumber]int
-	var skip uint8
-	for _, sNum := range sp.spritesData[sp.lineFlags] {
+	for sNum := 0; sNum < spriteNumber; sNum++ {
 		rawX := int(sp.mXx[sNum])
 		if rawX >= sp.xLimit {
-			if !sp.sprites[sNum].isStarted() {
-				skip |= 1 << sNum
-				continue
-			}
-			xPos[sNum] = -9999
+			xPos[sNum] = noXMatch
 		} else {
 			xPos[sNum] = rawX - wrapBase
 		}
 	}
-	sp.column(x0, x0+characterPixelWidth, &xPos, skip, 0, false)
+	sp.column(x0, x0+characterPixelWidth, &xPos, 0, false)
 }
 
-// StepOffscreen advances active sprites across an off-screen HBLANK beam range
+// StepOffscreen advances the sprites across an off-screen HBLANK beam range
 // [lineWidth+offsetFromRight, end), detecting off-screen collisions per cycle.
 //
 //go:nosplit
@@ -751,44 +744,39 @@ func (sp *SpritesUnit) StepOffscreen(offsetFromRight int, flushToEnd bool) {
 		x1 = spritesFlushEnd
 	}
 	var xPos [spriteNumber]int
-	var skip uint8
-	for _, sNum := range sp.spritesData[sp.lineFlags] {
-		xPos[sNum] = int(sp.mXx[sNum]) + spriteNumber
+	for sNum := 0; sNum < spriteNumber; sNum++ {
 		if int(sp.mXx[sNum]) >= sp.xLimit {
-			if !sp.sprites[sNum].isStarted() {
-				skip |= 1 << sNum
-				continue
-			}
-			xPos[sNum] = -9999
+			xPos[sNum] = noXMatch
+		} else {
+			xPos[sNum] = int(sp.mXx[sNum]) + spriteNumber
 		}
 	}
-	sp.column(x0, x1, &xPos, skip, 0, false)
+	sp.column(x0, x1, &xPos, 0, false)
 }
 
 // column generates the sprite pixels of the column [x0, x1) of this cycle:
 // first the last pixels of the previous column (pending from pixel 4, they
 // see the CPU write of the previous cycle), then the pixels of this column up
-// to pixel 4; the rest stays pending until the next drawing call.
+// to pixel 4; the rest stays pending until the next drawing call. The sprite
+// DMA cycles marked in this cycle belong to this column.
 //
 //go:nosplit
-func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, skip uint8, vc uint16, inDisplay bool) {
+func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, vc uint16, inDisplay bool) {
 	sp.flushTail()
 	head := x0 + spriteTailPixel
-	sp.drawSprites(x0, head, x0, xPos, skip, true, nil, vc, inDisplay)
+	sp.drawSprites(x0, head, x0, xPos, sp.dmaPtr, sp.dmaData, vc, inDisplay)
 	t := &sp.tail
 	t.pending = true
 	t.x0 = head
 	t.x1 = x1
 	t.colStart = x0
 	t.xPos = *xPos
-	t.skip = skip
 	t.vc = vc
 	t.inDisplay = inDisplay
-	latchIndex := _latchStates[sp.bufferIndex]
-	for _, sNum := range sp.spritesData[sp.lineFlags] {
-		l := sp.sprites[sNum].latch
-		t.data[sNum] = [2]uint32{l.GetData(latchIndex), l.GetData(l.GetIndex())}
-	}
+	t.dmaPtr = sp.dmaPtr
+	t.dmaData = sp.dmaData
+	sp.dmaPtr = 0
+	sp.dmaData = 0
 }
 
 // flushTail generates the pending pixels (4 to 7, or up to the flush end) of
@@ -806,12 +794,12 @@ func (sp *SpritesUnit) flushTail() {
 	t.pending = false
 	p6 := t.colStart + spriteLatchPixel
 	p7 := t.colStart + spriteLatchMcPixel
-	// pixels 4-5: bits latched in the previous cycle, DMA data of that cycle
-	sp.drawSprites(t.x0, p6, t.colStart, &t.xPos, t.skip, false, &t.data, t.vc, t.inDisplay)
+	// pixels 4-5: bits latched in the previous cycle
+	sp.drawSprites(t.x0, p6, t.colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 	// pixel 6
 	sp.latchMdp = sp.mdp
 	sp.latchMxe = sp.mxe
-	sp.drawSprites(p6, p7, t.colStart, &t.xPos, t.skip, false, nil, t.vc, t.inDisplay)
+	sp.drawSprites(p6, p7, t.colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 	// pixel 7
 	if toggled := sp.mmc ^ sp.latchMmc; toggled != 0 {
 		for sNum := 0; sNum < spriteNumber; sNum++ {
@@ -821,30 +809,24 @@ func (sp *SpritesUnit) flushTail() {
 		}
 		sp.latchMmc = sp.mmc
 	}
-	sp.drawSprites(p7, t.x1, t.colStart, &t.xPos, t.skip, false, nil, t.vc, t.inDisplay)
+	sp.drawSprites(p7, t.x1, t.colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 	sp.collisions.CommitSprite()
 	sp.collisions.CommitBackground()
 }
 
-// drawSprites generates the pixels [x0, x1) of the displayed sprites with the
+// drawSprites generates the pixels [x0, x1) of the sprites that are
+// displayed on the line, running, or in one of their DMA cycles, with the
 // latched multicolor/expansion/priority bits and the current colors.
 //
 //go:nosplit
-func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spriteNumber]int, skip uint8, head bool, snap *[spriteNumber][2]uint32, vc uint16, inDisplay bool) {
-	if sp.lineFlags == 0 || x0 >= x1 {
+func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spriteNumber]int, dmaPtr, dmaData uint8, vc uint16, inDisplay bool) {
+	if x0 >= x1 {
 		return
 	}
-	latchIndex := _latchStates[sp.bufferIndex]
-	for _, sNum := range sp.spritesData[sp.lineFlags] {
+	set := sp.lineFlags | sp.activeSprites() | dmaPtr | dmaData
+	for _, sNum := range sp.spritesData[set] {
 		mask := uint8(1) << sNum
-		if skip&mask != 0 {
-			continue
-		}
-		var sd *[2]uint32
-		if snap != nil {
-			sd = &snap[sNum]
-		}
-		if sp.sprites[sNum].drawRange(latchIndex, sd, x0, x1, colStart, xPos[sNum], head, sp.latchMmc&mask != 0, sp.latchMxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.latchMdp&mask != 0) {
+		if sp.sprites[sNum].drawRange(x0, x1, colStart, xPos[sNum], sp.lineFlags&mask != 0, dmaPtr&mask != 0, dmaData&mask != 0, sp.latchMmc&mask != 0, sp.latchMxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.latchMdp&mask != 0) {
 			if inDisplay {
 				vcIndex := (vc - 1) & 0x03ff
 				sp.textBuffer.Set(vcIndex, '*') //spriteMarker

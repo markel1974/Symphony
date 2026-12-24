@@ -23,7 +23,6 @@ const (
 	reflectMdpId                = "mdp"
 	reflectMm0Id                = "mm0"
 	reflectMm1Id                = "mm1"
-	reflectBufferIndexId        = "bufferIndex"
 )
 
 type SpritesUnitReflect struct {
@@ -78,13 +77,10 @@ func NewSpritesUnitReflect(r *SpritesUnit, factory references.IComponentFactory,
 
 	r.PropertyAdd(reflectMm1Id, "Mm1", false, reflector.getMm1, reflector.setMm1)
 
-	r.PropertyAdd(reflectBufferIndexId, "BufferIndex", false, reflector.getBufferIndex, reflector.setBufferIndex)
-
 	_ = r.CommandAdd("WriteMXc5", "WriteMXc5(data) - WriteMXc5 updates the fifth element of the mXc slice with the provided 8-bit unsigned integer data.", r.WriteMXc5)
 	_ = r.CommandAdd("ReadPtr", "ReadPtr(base) - ReadPtr reads a sprite pointer from memory and sets the active sprite's pointer to the calculated address.", r.ReadPtr)
 	_ = r.CommandAdd("ReadData", "ReadData(bNum) - ReadData reads a byte of data from memory using the calculated address and sets it within the active SpriteUnit state.", r.ReadData)
 	_ = r.CommandAdd("TryIncrementCounterBase", "TryIncrementCounterBase() - TryIncrementCounterBase checks sprite vertical expansion state and conditionally increments the sprite's internal row counter.", r.TryIncrementCounterBase)
-	_ = r.CommandAdd("ReadBufferIndex", "ReadBufferIndex() int - ", r.ReadBufferIndex)
 	_ = r.CommandAdd("ReadMXc4", "ReadMXc4() uint8 - ReadMXc4 returns the value of the fifth element of the mXc array OR'ed with 0xf0.", r.ReadMXc4)
 	_ = r.CommandAdd("ReadMXy0", "ReadMXy0() uint8 - ReadMXy0 retrieves the first element of the mXy array, representing the Y-coordinate-related sprite data.", r.ReadMXy0)
 	_ = r.CommandAdd("ReadMX8", "ReadMX8() uint8 - ReadMX8 retrieves the most significant bit (MSB) of sprite X positions.  Returns the value of the mx8 field as an 8-bit unsigned integer.", r.ReadMX8)
@@ -140,7 +136,6 @@ func NewSpritesUnitReflect(r *SpritesUnit, factory references.IComponentFactory,
 	_ = r.CommandAdd("ReadMXc5", "ReadMXc5() uint8 - ReadMXc5 retrieves and returns the modified value of the sixth multi-color register for the sprite system.", r.ReadMXc5)
 	_ = r.CommandAdd("ReadMXx1", "ReadMXx1() uint8 - ReadMXx1 retrieves the most significant bit of the x-coordinate for sprite 1 from the internal mXx array.", r.ReadMXx1)
 	_ = r.CommandAdd("ReadMXy3", "ReadMXy3() uint8 - ReadMXy3 retrieves the Y coordinate value of the third sprite from the internal mXy array.  It returns a uint8 representing the Y coordinate.", r.ReadMXy3)
-	_ = r.CommandAdd("WriteBufferIndex", "WriteBufferIndex(index) - ", r.WriteBufferIndex)
 	_ = r.CommandAdd("ReadMXc6", "ReadMXc6() uint8 - ReadMXc6 retrieves the seventh sprite's X-coordinate high bit, combined with a fixed high nibble value of 0xf.", r.ReadMXc6)
 	_ = r.CommandAdd("ReadMXx7", "ReadMXx7() uint8 - ReadMXx7 returns the 8th element of the mXx array as a uint8 representing the X-coordinate of sprite 7.", r.ReadMXx7)
 	_ = r.CommandAdd("WriteMDp", "WriteMDp(data) - WriteMDp sets the sprite data priority (mdp) to the provided uint8 value.", r.WriteMDp)
@@ -378,16 +373,5 @@ func (s *SpritesUnitReflect) getMm1() uint8 {
 // setMm1 is the generated setter for the mm1 field.
 func (s *SpritesUnitReflect) setMm1(v uint8) error {
 	s.ref.mm1 = v
-	return nil
-}
-
-// getBufferIndex is the generated getter for the bufferIndex.
-func (s *SpritesUnitReflect) getBufferIndex() int {
-	return s.ref.bufferIndex
-}
-
-// setBufferIndex is the generated setter for the bufferIndex field.
-func (s *SpritesUnitReflect) setBufferIndex(v int) error {
-	s.ref.bufferIndex = v
 	return nil
 }

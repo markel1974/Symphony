@@ -15,8 +15,18 @@ const (
 
 const (
 	dataAlignment = 3
+)
 
-	noReloadMinX = -1 << 30 // noReloadMinX: no pending restriction on the X comparator after a reload.
+// Pixels of the cycles of the sprite DMA at which the pixel generator is
+// affected (VICE draw_sprites8): from pixel 3 of the p-access cycle the shift
+// register is halted; in the cycle of the second and third s-access the
+// sprite is deactivated at pixel 2, the shift register is loaded from the
+// data registers at pixel 4, and the halt ends before pixel 7.
+const (
+	dmaDeactivatePixel = 2
+	dmaHaltPixel       = 3
+	dmaLoadPixel       = 4
+	dmaResumePixel     = 7
 )
 
 // Sprite represents a hardware sprite object used for rendering graphical elements on a screen.
@@ -41,14 +51,8 @@ type Sprite struct {
 	counter          uint16
 	counterBase      uint16
 	counterIncrement uint16
-	started          bool // the X comparator matched on this line: the sprite shift register is running
-	carried          bool // shift register carried across cycle 63 -> cycle 1 HBLANK wrap
-	start            int  // beam x at which the sprite started on this line
-	exhausted        bool // the sprite has output all its pixels on this line (shift register empty)
-	reloaded         bool // after being exhausted, the sprite DMA has refilled the shift register
-	reloadedInCycle  bool // DMA completed in the current cycle: shift register can start only at pixel 7 of this cycle
-	fromFetch        bool // the current display uses the data just fetched (restart after a reload)
-	reloadMinX       int  // after a reload: first beam x at which the X comparator may restart the sprite
+	active           bool // the X comparator matched: the pixel generator outputs the shift register
+	halted           bool // the shift register does not shift (sprite DMA)
 	sr               *SpriteShiftRegister
 }
 
@@ -68,7 +72,6 @@ func NewSprite(parent references.IComponent, factory references.IComponentFactor
 		counter:          dataCounterLastByte, // Initialize sprite data counter to the last byte.
 		ptr:              0,
 		max:              sMax,
-		reloadMinX:       noReloadMinX,
 	}
 	sp.reflect = NewSpriteReflect(sp, factory, parent, "sprite", instance, references.IdInternalComponent(label, instance, "Sprite"))
 	return sp
@@ -101,24 +104,14 @@ func (sp *Sprite) Internal() bool {
 
 // Reset reinitializes the sprite's internal state, counters, and data to their default configuration.
 func (sp *Sprite) Reset() {
-	sp.started = false
-	sp.carried = false
-	sp.exhausted = false
-	sp.reloaded = false
-	sp.reloadedInCycle = false
-	sp.fromFetch = false
-	sp.reloadMinX = noReloadMinX
-	sp.start = 0
+	sp.active = false
+	sp.halted = false
 	sp.sr.Reset()
 	sp.counter = dataCounterLastByte
 	sp.ptr = 0
 	sp.counterBase = 0
 	sp.counterIncrement = 0
 	sp.latch.Reset()
-}
-
-func (sp *Sprite) SetLatchIndex(index int) {
-	sp.latch.SetIndex(index)
 }
 
 // Number returns the unique identifier of the sprite as an 8-bit unsigned integer.
@@ -146,10 +139,6 @@ func (sp *Sprite) Mask() uint8 {
 func (sp *Sprite) SetData(bNum int, data uint8) {
 	sp.latch.SetData(bNum, data)
 	sp.counter = (sp.counter + 1) & dataCounterLastByte
-	if bNum == latchData2 && sp.exhausted {
-		sp.reloaded = true
-		sp.reloadedInCycle = true
-	}
 }
 
 // IncrementCounterBase marks that the Y-expansion flip-flop was set in cycle 15.
@@ -185,54 +174,29 @@ func (sp *Sprite) CommitCounterBase() {
 	sp.counter = sp.counterBase
 }
 
-// clearLatch zeroes the 3 bytes of latch slot idx before sprite DMA in cycles 1..10.
+// isActive reports whether the pixel generator of the sprite is running.
 //
 //go:nosplit
-func (sp *Sprite) clearLatch(idx int) {
-	sp.latch.Clear(idx)
+func (sp *Sprite) isActive() bool {
+	return sp.active
 }
 
-// resetLine clears all per-line shift state when a sprite is not displayed on the new line.
+// isHalted reports whether the shift register is halted by the sprite DMA.
 //
 //go:nosplit
-func (sp *Sprite) resetLine() {
-	sp.started = false
-	sp.carried = false
-	sp.exhausted = false
-	sp.reloaded = false
-	sp.reloadedInCycle = false
-	sp.fromFetch = false
-	sp.reloadMinX = noReloadMinX
-	sp.sr.Reset()
+func (sp *Sprite) isHalted() bool {
+	return sp.halted
 }
 
-// startLine re-arms the X comparator at the beginning of a raster line, while
-// carrying over any shift register still active across the cycle 63 -> cycle 1 seam.
+// dmaLoad applies at once the data cycle of the sprite DMA when no pixels
+// are generated (lines outside the displayed area): the sprite is
+// deactivated, the halt ends and the shift register takes the data registers.
 //
 //go:nosplit
-func (sp *Sprite) startLine(carryEnd, xLimit int, expandedH bool) {
-	width := spriteUnexpandedPixels
-	if expandedH {
-		width = spriteExpandedPixels
-	}
-	if sp.started && !sp.sr.Finished() && sp.start+width > carryEnd {
-		sp.start -= xLimit
-		sp.carried = true
-		sp.exhausted = false
-		sp.reloaded = false
-		sp.reloadedInCycle = false
-		sp.fromFetch = false
-		sp.reloadMinX = noReloadMinX
-		return
-	}
-	sp.resetLine()
-}
-
-// isStarted reports whether the sprite shift register is currently active on this line.
-//
-//go:nosplit
-func (sp *Sprite) isStarted() bool {
-	return sp.started
+func (sp *Sprite) dmaLoad() {
+	sp.active = false
+	sp.halted = false
+	sp.sr.LoadData(sp.latch.GetData())
 }
 
 // clearMultiColorFlop resets the multicolor flip-flop of the shift register:
@@ -247,16 +211,17 @@ func (sp *Sprite) clearMultiColorFlop() {
 // drawRange generates the sprite pixels whose beam x is in [x0, x1) of the
 // column starting at colStart, with the multicolor/expansion/priority bits
 // latched for these pixels (SpritesUnit splits the column where the chip
-// latches them) and the colors of this moment. The sprite starts when the
-// beam reaches xPos (X + 8); once started it runs to the end even if X
-// changes, and then its shift register is empty: an X moved ahead of the beam
-// does not start it again. Only if its DMA refills the shift register later
-// on the line (sprite fetch at the end of the line) can the X comparator
-// start it again, with the data just fetched (the "9 sprites" trick of
-// Krestage 3, VICE spritex/testsuite cases 14-17). head is false for the last
-// pixels of a column, generated in the following cycle: a DMA completed in
-// that cycle belongs to the next column. The pixels come from the
-// SpriteShiftRegister, loaded from the SpriteLatch.
+// latches them) and the colors of this moment (VICE draw_sprites8):
+//
+//   - ptrCycle/dataCycle: this column is the p-access cycle / the cycle of
+//     the second and third s-access of the sprite DMA (dma* pixels);
+//   - X comparator: a displayed (pending) sprite that is not active and not
+//     halted starts when the beam reaches xPos (X + 8). Once started it runs
+//     until its shift register is empty, even if X changes; an X moved ahead
+//     of the beam starts it again only if the DMA has refilled the register
+//     in the meantime (the "9 sprites" trick of Krestage 3, spritex
+//     testsuite cases 14-17);
+//   - a halted sprite keeps outputting its pixel register.
 //
 // Per pixel: sprite-background collision where a foreground pixel is under a
 // non-transparent sprite pixel; with priority behind the foreground the pixel
@@ -264,81 +229,44 @@ func (sp *Sprite) clearMultiColorFlop() {
 // collision otherwise).
 //
 //go:nosplit
-func (sp *Sprite) drawRange(latchIndex int, snap *[2]uint32, x0, x1, colStart, xPos int, head, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) bool {
-	// Shift register exhausted.
-	if sp.started && sp.sr.Empty() {
-		sp.started = false
-		if sp.carried {
-			sp.carried = false
-			sp.exhausted = false
-		} else {
-			sp.exhausted = true
-		}
-		sp.fromFetch = false
-	}
-
-	// X comparator.
-	if !sp.started {
-		if sp.reloadedInCycle {
-			if !head {
-				// refilled in this cycle: not before the next column
-				return false
-			}
-			// When DMA finishes fetching byte 2 in Phi2 of this cycle, the
-			// refilled shift register becomes eligible on the last pixel (x0+7)
-			// of this cycle (e.g. Sprite 0 at X=367 / beam x=375 in cycle 59).
-			sp.reloadedInCycle = false
-			sp.reloadMinX = colStart + 7
-		}
-		if sp.exhausted && !sp.reloaded {
-			return false
-		}
-
-		minX := x0
-		if sp.exhausted && sp.reloadMinX > minX {
-			minX = sp.reloadMinX
-		}
-
-		if xPos < minX || xPos >= x1 {
-			return false
-		}
-
-		sp.started = true
-		sp.start = xPos
-		sp.reloadMinX = noReloadMinX
-		sp.sr.Start()
-
-		if sp.exhausted {
-			sp.fromFetch = true
-			sp.reloaded = false
-		}
-	}
-
-	from := x0
-	if sp.start > from {
-		from = sp.start
-	}
-
-	// Select the DMA data currently driving the shift register: the latch
-	// now, or (snap) the latch as it was when the column started (pixels
-	// 4-5, generated in the next cycle, after a sprite DMA may have
-	// rewritten it): [0] slot latchIndex, [1] slot being fetched.
-	switch {
-	case snap != nil && sp.fromFetch:
-		sp.sr.LoadData(snap[1])
-	case snap != nil:
-		sp.sr.LoadData(snap[0])
-	case sp.fromFetch:
-		sp.sr.LoadData(sp.latch.GetIndexData())
-	default:
-		sp.sr.LoadData(sp.latch.GetData(latchIndex))
-	}
-
+func (sp *Sprite) drawRange(x0, x1, colStart, xPos int, pending, ptrCycle, dataCycle, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) bool {
 	draw := false
-	for x := from; x < x1; x++ {
-		pixel, ok := sp.sr.Step(multiColor, expandedH)
-		if !ok {
-			break
+	for x := x0; x < x1; x++ {
+		switch x - colStart {
+		case dmaDeactivatePixel:
+			if dataCycle {
+				sp.active = false
+			}
+		case dmaHaltPixel:
+			if ptrCycle {
+				sp.halted = true
+			}
+		case dmaLoadPixel:
+			if dataCycle {
+				sp.sr.LoadData(sp.latch.GetData())
+			}
+		case dmaResumePixel:
+			if dataCycle {
+				sp.halted = false
+			}
+		}
+		// X comparator.
+		if !sp.active && pending && !sp.halted && x == xPos {
+			sp.active = true
+			sp.sr.Start()
+		}
+		if !sp.active {
+			continue
+		}
+		if sp.sr.Empty() {
+			sp.active = false
+			continue
+		}
+		var pixel uint8
+		if sp.halted {
+			pixel = sp.sr.Pixel()
+		} else {
+			pixel = sp.sr.Step(multiColor, expandedH)
 		}
 
 		var c uint8

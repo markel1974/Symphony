@@ -34,6 +34,8 @@ Symphony includes a **multi-pass compiler** that translates Go source code into 
 
 ### 3. Topological Hardware Emulation
 Hardware is not simulated via high-level traps or software hacks. Symphony models hardware topologically—like a software breadboard. Components (like the VIC-II, SID, PLA, and CPU) are isolated "black boxes" that communicate exclusively through standardized `ISocket` interfaces via electrical signals (e.g., pulling the DMA line low to trigger High-Z states on the bus).
+**The admission rule.** Every element added to an emulated chip—type, field, flip-flop, latch, counter, buffer—must correspond to a block or signal that exists in the original hardware. Nothing is added because it is convenient for producing the expected result: correct output must emerge from the replicated structure, never be patched in. An element that does not pass this test is technical debt, documented as such in the chip's README until it is replaced by the real structure. Each chip package keeps a table mapping its components to the hardware blocks they replicate (see `src/hardware/mos6569_vic_rev1/README.md`).
+
 Currently, Symphony implements a full **Commodore 64** (MOS6510), an independent **1541 Floppy Drive** (running as a completely separate parallel computer over a simulated IEC serial bus), and a **Z80 CPU** modeled as a cycle-accurate micro-op chain with full ISA and interrupt support.
 
 ---
