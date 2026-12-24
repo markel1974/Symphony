@@ -36,6 +36,45 @@ Each software object in the code is a 1:1 translation of a functional block from
 
 **Perfect Architectural Isolation**: Each component maintains complete encapsulation with no direct access to the internal fields of other components. Communication occurs exclusively through well-defined public methods and interfaces, mirroring the physical pin-based connections of the original hardware blocks.
 
+### The Admission Rule
+
+Every element of this package—type, field, flip-flop, latch, counter, buffer—must correspond to a block or a signal of the MOS 6569. Nothing is added because it helps to obtain the expected picture or to pass a test: if a test fails, the missing or wrong **structure** is found and replicated; the output is never corrected after the fact. Code review applies this question to every addition: *which block of the chip is this?*
+
+An element that does not pass the test is technical debt: it is listed below, with the hardware structure that will replace it.
+
+#### Components and hardware blocks
+
+| Component | Hardware block (6569) |
+|---|---|
+| `VIC` | the integrated circuit, connecting all blocks |
+| `Sequencer` | the cycle sequencer: the 63 cycles of a PAL line and their memory accesses |
+| `MemoryUnit` | the memory interface (address generator, bank, c-/g-/p-/s-accesses, refresh) |
+| `GraphicsUnit` | the graphics data sequencer (video counter, row counter, video matrix/color line, display/idle state) |
+| `GraphicsShiftRegister` | the graphics shift register (`gbuf`), the latched video matrix byte and color nibble (`vbuf`, `cbuf`), the multicolor flip-flop, the pixel register |
+| `GraphicsModeLatch` | the latches of the mode bits ECM/BMM/MCM in the pixel pipeline, and the delayed MCM |
+| `SpritesUnit` | the sprite logic: DMA flip-flops, display flags, Y-expansion flip-flops, MC/MCBASE |
+| `Sprite` | one sprite: X comparator, data counters, data pointer |
+| `SpriteLatch` | the sprite data registers written by the sprite DMA (3 bytes) |
+| `SpriteShiftRegister` | the 24-bit sprite shift register, the X-expansion and multicolor flip-flops, the pixel register |
+| `BordersUnit` | the main and vertical border flip-flops and their comparators |
+| `CollisionsUnit` | the sprite-sprite and sprite-background collision registers ($D01E/$D01F) |
+| `Interrupts` | the interrupt latch and enable registers ($D019/$D01A) |
+| `LightPen` | the light pen latch |
+| `RasterBeam` | the pixel output (color resolution and video output) |
+
+#### Known technical debt (elements without a hardware counterpart)
+
+| Element | Why it exists | Hardware structure that replaces it |
+|---|---|---|
+| `GraphicsColumn`, `spriteColumnTail` | pixels 4-7 of a cycle are generated after the CPU access | the two halves of the cycle, φ1 (pixels 0-3) and φ2 (pixels 4-7, CPU bus access) |
+| latch data snapshot in `spriteColumnTail` | the next sprite DMA may rewrite the latch before pixels 4-5 are drawn | the DMA loads the sprite shift register in its own cycle |
+| two slots in `SpriteLatch` (`bufferIndex`) | inherited from end-of-line sprite drawing | as above: a single set of data registers |
+| `SpriteShiftRegister.shifted`, `residual`; `GraphicsUnit.gsrLeft` | count the pixels still to output | the register shifts zeros: a sprite ends when shift register and pixel register are both empty |
+| `Sprite` flags `carried`, `exhausted`, `reloaded`, `reloadedInCycle`, `fromFetch`, `reloadMinX` | special cases added for single tests | the real signals: DMA, display, X match, shift register active, halt during DMA |
+| `RasterBeam.Patch`, `colorWriteDelay` | correct colors already drawn when a color register is written | the color resolution stage: the pixel carries the register, resolved one pixel later |
+| `CollisionsUnit.bgrBuffer` (line buffer) | foreground mask for the sprite-background collisions | the priority bit travelling with the pixel |
+| `TextBuffer`, sprite marker `'*'` | debugging aid | none (instrumentation, to be kept outside the chip model) |
+
 ### 2. Architectural Optimization (Compiler-Friendly Design)
 
 Performance in this emulator is not achieved through post-design "hacks," but is an intrinsic property of its architecture, which is deliberately designed to be compiler-friendly.
@@ -58,7 +97,12 @@ The `vic` package is organized into the following files:
 * `sequencer.go`: Contains constants and functions related to the video timing, one for each cycle of a scanline.
 * `graphics_unit.go`: Contains the functions for rendering the different graphics modes.
 * `sprites_unit.go`: Contains the high-level logic for handling sprites.
+* `graphics_shift_register.go`: The graphics shift register and the color sources of each display mode.
+* `graphics_mode_latch.go`: The latches of the display mode bits in the pixel pipeline.
+* `graphics_column.go`: The pending pixels 4-7 of a graphics column (technical debt, see above).
 * `sprite.go`: Contains the logic for handling a single sprite.
+* `sprite_latch.go`: The sprite data registers written by the sprite DMA.
+* `sprite_shift_register.go`: The sprite shift register.
 * `borders_unit.go`: Contains the logic for rendering the borders.
 * `collisions_unit.go`: Implements the collision detection logic.
 * `memory_unit.go`: Implements memory access.
