@@ -31,7 +31,11 @@ Each sprite keeps two sets of latches for the fetched data, selected by `Sprites
 
 ### Per-Cycle Drawing
 
-In every drawn cycle the `Sequencer` draws 8 graphics pixels and then calls `SpritesUnit.DrawColumn(x0)`, which generates the sprite pixels of the same 8-pixel beam column with the register values of that cycle (`Sprite.drawRange`). The background collision mask of the column is already complete at that point, because the graphics of the column have just been drawn. The collisions found in the column are committed immediately. In the last drawn column the sprites are also generated beyond the visible line (up to beam x 640), so that the collisions of sprites positioned off-screen are detected as on the chip.
+In every drawn cycle the `Sequencer` draws 8 graphics pixels and then calls `SpritesUnit.DrawColumn(x0)`, which generates the sprite pixels of the same 8-pixel beam column (`Sprite.drawRange`). The background collision mask of the column is already complete at that point, because the graphics of the column have just been drawn. The collisions found in the column are committed at the start of the next cycle.
+
+Inside every cycle the chip latches the sprite priority ($D01B) and X expansion ($D01D) bits before pixel 6, and the multicolor bits ($D01C, 6569) before pixel 7 (VICE `vicii-draw-cycle.c`, `draw_sprites8`): a CPU write to them is visible from pixel 6/7 of the cycle of the write. Since the CPU writes after the VIC has drawn the cycle, `DrawColumn` generates pixels 0-5 of the column immediately and keeps pixels 6-7 pending (`spriteColumnTail`): they are generated at the start of the next drawing call (or of the next line, `Prepare`), after latching the bits, and their collisions are committed right away, so they become visible to the CPU in the same cycle as before.
+
+Each sprite has a real shift register (`Sprite.shifted`, `expFlop`, `mcFlop`, `pixel`): a pixel is loaded when the X-expansion flip-flop is set (a multicolor bit pair only when the multicolor flip-flop is set too), the register shifts when the X-expansion flip-flop is set, and the flip-flop toggles with X expansion. A $D01C toggle resets the multicolor flip-flop. So changing expansion or multicolor in the middle of a sprite continues from the current bit, and an unaligned last multicolor pair stays out for 1 more pixel (2 expanded), as on the chip (VICE `spritesplit`, all 17 cases).
 
 The set of sprites displayed on a line (`lineFlags`) is taken at cycle 1. Their X comparators are re-armed there.
 
@@ -39,6 +43,6 @@ The set of sprites displayed on a line (`lineFlags`) is taken at cycle 1. Their 
 
 * The border is still painted once at the end of the line (`BordersUnit.Draw`), over the graphics and sprites. Its color is sampled in every cycle and its flip-flops at the start of each segment, so the result is the same as painting it cycle by cycle.
 * Color registers ($D020–$D02E) written by the CPU take effect inside the cycle of the write, from its second pixel (`colorWriteDelay`, 6569), as on the chip: the VIC draws the 8 pixels of the cycle before the CPU writes, and the write corrects the pixels that come from that register (`RasterBeam.Patch`, which knows the source of every pixel; the border keeps a color per pixel). Verified with the VICE testprogs (`spritesplit`, `greydot`, `vicii_reg_timing`; see `src/testbench`).
-* The other registers (X position, enable, expansion, priority, multicolor bits, $D011/$D016) are still applied at the granularity of one cycle: a write affects the column of the following cycle.
+* The other registers (X position, enable, $D011/$D016) are still applied at the granularity of one cycle: a write affects the column of the following cycle. Expansion, priority and multicolor bits are latched inside the cycle (see above).
 * When XSCROLL increases in the middle of a line, the pixels between the end of the previous column and the start of the shifted one show the background color ($D021).
 * Sprite pixels with priority behind the foreground ($D01B) are hidden only behind foreground pixels while still participating in sprite-sprite priority arbitration and collisions.

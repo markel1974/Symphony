@@ -61,6 +61,27 @@ type SpritesUnit struct {
 	spritesData        [spritesDataSize][]uint8
 	active             *Sprite
 	textBuffer         *TextBuffer
+	// Bits used by the pixel generator, latched by the chip inside every
+	// cycle (VICE draw_sprites8): $D01B and $D01D before pixel 6, $D01C
+	// before pixel 7 (6569). A write to them is visible from pixel 6/7 of the
+	// cycle of the write.
+	latchMdp uint8
+	latchMxe uint8
+	latchMmc uint8
+	tail     spriteColumnTail
+}
+
+// spriteColumnTail: the last pixels of the column drawn in the previous
+// cycle (from pixel 6), generated at the start of the next drawing call, so
+// that they see the registers written by the CPU in that cycle.
+type spriteColumnTail struct {
+	pending   bool
+	x0, x1    int
+	colStart  int
+	xPos      [spriteNumber]int
+	skip      uint8 // sprites not matched by the X comparator in this column
+	vc        uint16
+	inDisplay bool
 }
 
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
@@ -146,6 +167,9 @@ func (sp *SpritesUnit) Reset() {
 }
 
 func (sp *SpritesUnit) Prepare() {
+	// pixels 6-7 of the last column of the previous line
+	sp.flushTail()
+
 	latchIndexPrev := _latchStates[sp.bufferIndex]
 	sp.bufferIndex = (sp.bufferIndex + 1) & 1
 	latchIndex := _latchStates[sp.bufferIndex]
@@ -648,10 +672,15 @@ func (sp *SpritesUnit) CommitSpriteFlags() {
 	}
 }
 
+// spriteLatchPixel: first pixel of a cycle at which the chip latches $D01B
+// and $D01D (pixel 7: $D01C, 6569). The pixels of a column from here on are
+// generated after the CPU access of the cycle.
+const spriteLatchPixel = 6
+
 // DrawColumn generates the pixels of the displayed sprites for the beam column
 // starting at x0 (8 pixels, called in every drawn cycle right after the
 // graphics), with the register values of this cycle: X (start of the sprite),
-// color, multicolor registers, multicolor/expansion/priority bits. The
+// colors, multicolor/expansion/priority bits as latched by the chip. The
 // collisions found in this column are committed at the start of the next cycle
 // (VIC.Emulate): a CPU read in this cycle does not see them yet, as on the
 // chip (VICE spritecollisions/*-collision-cycle). The data come from the
@@ -659,35 +688,25 @@ func (sp *SpritesUnit) CommitSpriteFlags() {
 //
 //go:nosplit
 func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
-	if sp.lineFlags == 0 {
-		return
-	}
-	x1 := x0 + characterPixelWidth
-	latchIndex := _latchStates[sp.bufferIndex]
 	inDisplay := x0 >= 32 && x0 <= 344 && displayAccess && vc > 0
 	wrapBase := sp.xLimit - spriteNumber
-	//vc := (sp.graphics.videoCounter - 1) & 0x03ff
+	var xPos [spriteNumber]int
+	var skip uint8
 	for _, sNum := range sp.spritesData[sp.lineFlags] {
 		rawX := int(sp.mXx[sNum])
-		var xPos int
 		if rawX >= sp.xLimit {
 			if !sp.sprites[sNum].isStarted() {
-				continue // never matched by the X comparator
+				skip |= 1 << sNum // never matched by the X comparator
+				continue
 			}
-			xPos = -9999 // finish the already-running shift register without restarting
+			xPos[sNum] = -9999 // finish the already-running shift register without restarting
 		} else if x0 <= 0 {
-			xPos = rawX - wrapBase
+			xPos[sNum] = rawX - wrapBase
 		} else {
-			xPos = rawX + spriteNumber
-		}
-		mask := uint8(1) << sNum
-		if sp.sprites[sNum].drawRange(latchIndex, x0, x1, xPos, sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0) {
-			if inDisplay {
-				vcIndex := (vc - 1) & 0x03ff
-				sp.textBuffer.Set(vcIndex, '*') //spriteMarker
-			}
+			xPos[sNum] = rawX + spriteNumber
 		}
 	}
+	sp.column(x0, x0+characterPixelWidth, &xPos, skip, vc, inDisplay)
 }
 
 // StepHBlank advances active sprites across a pre-display HBLANK cycle [x0, x0+8)
@@ -695,26 +714,22 @@ func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 //
 //go:nosplit
 func (sp *SpritesUnit) StepHBlank(x0 int) {
-	if sp.lineFlags == 0 {
-		return
-	}
-	x1 := x0 + characterPixelWidth
-	latchIndex := _latchStates[sp.bufferIndex]
 	wrapBase := sp.xLimit - spriteNumber
+	var xPos [spriteNumber]int
+	var skip uint8
 	for _, sNum := range sp.spritesData[sp.lineFlags] {
 		rawX := int(sp.mXx[sNum])
-		var xPos int
 		if rawX >= sp.xLimit {
 			if !sp.sprites[sNum].isStarted() {
+				skip |= 1 << sNum
 				continue
 			}
-			xPos = -9999
+			xPos[sNum] = -9999
 		} else {
-			xPos = rawX - wrapBase
+			xPos[sNum] = rawX - wrapBase
 		}
-		mask := uint8(1) << sNum
-		sp.sprites[sNum].drawRange(latchIndex, x0, x1, xPos, sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0)
 	}
+	sp.column(x0, x0+characterPixelWidth, &xPos, skip, 0, false)
 }
 
 // StepOffscreen advances active sprites across an off-screen HBLANK beam range
@@ -722,25 +737,99 @@ func (sp *SpritesUnit) StepHBlank(x0 int) {
 //
 //go:nosplit
 func (sp *SpritesUnit) StepOffscreen(offsetFromRight int, flushToEnd bool) {
-	if sp.lineFlags == 0 {
-		return
-	}
 	x0 := sp.lineWidth + offsetFromRight
 	x1 := x0 + characterPixelWidth
 	if flushToEnd {
 		x1 = spritesFlushEnd
 	}
-	latchIndex := _latchStates[sp.bufferIndex]
+	var xPos [spriteNumber]int
+	var skip uint8
 	for _, sNum := range sp.spritesData[sp.lineFlags] {
-		xPos := int(sp.mXx[sNum]) + spriteNumber
+		xPos[sNum] = int(sp.mXx[sNum]) + spriteNumber
 		if int(sp.mXx[sNum]) >= sp.xLimit {
 			if !sp.sprites[sNum].isStarted() {
+				skip |= 1 << sNum
 				continue
 			}
-			xPos = -9999
+			xPos[sNum] = -9999
 		}
+	}
+	sp.column(x0, x1, &xPos, skip, 0, false)
+}
+
+// column generates the sprite pixels of the column [x0, x1) of this cycle:
+// first the last pixels of the previous column (pending from pixel 6, they
+// see the CPU write of the previous cycle), then the pixels of this column up
+// to pixel 6; the rest stays pending until the next drawing call.
+//
+//go:nosplit
+func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, skip uint8, vc uint16, inDisplay bool) {
+	sp.flushTail()
+	head := x0 + spriteLatchPixel
+	sp.drawSprites(x0, head, x0, xPos, skip, true, vc, inDisplay)
+	sp.tail = spriteColumnTail{
+		pending:   true,
+		x0:        head,
+		x1:        x1,
+		colStart:  x0,
+		xPos:      *xPos,
+		skip:      skip,
+		vc:        vc,
+		inDisplay: inDisplay,
+	}
+}
+
+// flushTail generates the pending pixels (6 and 7, or up to the flush end) of
+// the column of the previous cycle, with the bits the chip latches there:
+// $D01B/$D01D before pixel 6, $D01C before pixel 7 (6569: a toggled bit
+// resets the multicolor flip-flop of the sprite). Their collisions become
+// visible now, like those of the rest of that column (VIC.Emulate).
+//
+//go:nosplit
+func (sp *SpritesUnit) flushTail() {
+	t := &sp.tail
+	if !t.pending {
+		return
+	}
+	t.pending = false
+	// pixel 6
+	sp.latchMdp = sp.mdp
+	sp.latchMxe = sp.mxe
+	sp.drawSprites(t.x0, t.x0+1, t.colStart, &t.xPos, t.skip, false, t.vc, t.inDisplay)
+	// pixel 7
+	if toggled := sp.mmc ^ sp.latchMmc; toggled != 0 {
+		for sNum := 0; sNum < spriteNumber; sNum++ {
+			if toggled&(1<<sNum) != 0 {
+				sp.sprites[sNum].clearMultiColorFlop()
+			}
+		}
+		sp.latchMmc = sp.mmc
+	}
+	sp.drawSprites(t.x0+1, t.x1, t.colStart, &t.xPos, t.skip, false, t.vc, t.inDisplay)
+	sp.collisions.CommitSprite()
+	sp.collisions.CommitBackground()
+}
+
+// drawSprites generates the pixels [x0, x1) of the displayed sprites with the
+// latched multicolor/expansion/priority bits and the current colors.
+//
+//go:nosplit
+func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spriteNumber]int, skip uint8, head bool, vc uint16, inDisplay bool) {
+	if sp.lineFlags == 0 || x0 >= x1 {
+		return
+	}
+	latchIndex := _latchStates[sp.bufferIndex]
+	for _, sNum := range sp.spritesData[sp.lineFlags] {
 		mask := uint8(1) << sNum
-		sp.sprites[sNum].drawRange(latchIndex, x0, x1, xPos, sp.mmc&mask != 0, sp.mxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.mdp&mask != 0)
+		if skip&mask != 0 {
+			continue
+		}
+		if sp.sprites[sNum].drawRange(latchIndex, x0, x1, colStart, xPos[sNum], head, sp.latchMmc&mask != 0, sp.latchMxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.latchMdp&mask != 0) {
+			if inDisplay {
+				vcIndex := (vc - 1) & 0x03ff
+				sp.textBuffer.Set(vcIndex, '*') //spriteMarker
+			}
+		}
 	}
 }
 

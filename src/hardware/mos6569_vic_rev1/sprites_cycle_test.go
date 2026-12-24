@@ -59,8 +59,9 @@ func TestSpriteColorChangeMidLine(t *testing.T) {
 	h.expectPixels(testLine, 113, 132, 5, "after the write")
 }
 
-// TestSpritePriorityChangeMidLine: $D01B written mid-sprite: from that point
-// the foreground covers the sprite.
+// TestSpritePriorityChangeMidLine: $D01B written mid-sprite: the chip latches
+// it before pixel 6 of the cycle, so from pixel 6 of the column of the write
+// the foreground covers the sprite (VICE spritesplit/ss-pri).
 func TestSpritePriorityChangeMidLine(t *testing.T) {
 	h := newVICHarness(t)
 	h.setupScreen(3)
@@ -68,10 +69,52 @@ func TestSpritePriorityChangeMidLine(t *testing.T) {
 	h.sprite(0, 100, testSpriteY, 2, 0xff)
 	h.runFrames(1)
 	h.runTo(testLine, 28)
-	h.w(0x1b, 0x01) // sprite 0 behind foreground
+	h.w(0x1b, 0x01) // sprite 0 behind foreground, write in cycle 27: column x 112..119
 	h.runTo(testLine+1, 3)
-	h.expectPixels(testLine, 108, 120, 2, "sprite in front")
-	h.expectPixels(testLine, 120, 132, 1, "sprite behind foreground")
+	h.expectPixels(testLine, 108, 118, 2, "sprite in front")
+	h.expectPixels(testLine, 118, 132, 1, "sprite behind foreground")
+}
+
+// TestSpriteExpansionChangeMidSprite: $D01D set while sprite 0 is being drawn:
+// the chip latches it before pixel 6 of the cycle of the write and the shift
+// register continues from the current bit at half speed (VICE
+// spritesplit/ss-unexp-exp-hires). Pattern 0x55: bit k is set for odd k.
+func TestSpriteExpansionChangeMidSprite(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.emptyForeground()
+	h.sprite(0, 100, testSpriteY, 2, 0x55) // beam x 108..
+	h.runFrames(1)
+	h.runTo(testLine, 28)
+	h.w(0x1d, 0x01) // write in cycle 27: column x 112..119, latched at x 118
+	h.runTo(testLine+1, 3)
+	h.expectPixels(testLine, 117, 118, 2, "bit 9, unexpanded")
+	h.expectPixels(testLine, 118, 120, 6, "bit 10, then held by the expansion flip-flop")
+	h.expectPixels(testLine, 120, 122, 2, "bit 11, expanded")
+	h.expectPixels(testLine, 122, 124, 6, "bit 12, expanded")
+	h.expectPixels(testLine, 144, 146, 2, "bit 23, expanded")
+	h.expectPixels(testLine, 146, 160, 6, "after the last bit")
+}
+
+// TestSpriteMulticolorChangeMidSprite: $D01C set while sprite 0 is being
+// drawn: latched before pixel 7 of the cycle of the write; the toggle resets
+// the multicolor flip-flop, so pixel 7 keeps the last hires pixel and the
+// pairs are loaded from the next pixel (VICE spritesplit/ss-hires-mc).
+func TestSpriteMulticolorChangeMidSprite(t *testing.T) {
+	h := newVICHarness(t)
+	h.setupScreen(3)
+	h.emptyForeground()
+	h.w(0x25, 9)
+	h.w(0x26, 13)
+	h.sprite(0, 100, testSpriteY, 2, 0x55)
+	h.runFrames(1)
+	h.runTo(testLine, 28)
+	h.w(0x1c, 0x01) // write in cycle 27: column x 112..119, latched at x 119
+	h.runTo(testLine+1, 3)
+	h.expectPixels(testLine, 117, 118, 2, "hires bit 9")
+	h.expectPixels(testLine, 118, 120, 6, "hires bit 10, held at the toggle")
+	h.expectPixels(testLine, 120, 132, 9, "multicolor pairs 01")
+	h.expectPixels(testLine, 132, 140, 6, "after the last bit")
 }
 
 // TestSpriteMulticolorRegisterMidLine: $D025 (multicolor 0) written mid-sprite.
