@@ -151,7 +151,8 @@ func (f *Filters) UpdateFreqHigh(_ uint8, data uint8) {
 
 // UpdateRes updates the filter's resonance based on the provided data and recalculates the filter if a change is detected.
 func (f *Filters) UpdateRes(data uint8) {
-	resonance := data >> 4
+	// SID $D418: bits 3-0 are the resonance value.
+	resonance := data & 0x0f
 	if resonance != f.filterRes {
 		f.filterRes = resonance
 		f.compute()

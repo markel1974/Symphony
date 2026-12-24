@@ -24,15 +24,17 @@ type MemoryUnit struct {
 	readRam        func(addr uint16) uint8
 	readColorRam   func(addr uint16) uint8
 	readCharRom    func(addr uint16) uint8
+	readCpuDataBus func() uint8
 }
 
 // NewMemory initializes and returns a pointer to a new MemoryUnit struct with default values.
-func NewMemory(parent references.IComponent, factory references.IComponentFactory, label string, instance int, readRam func(addr uint16) uint8, readColorRam func(addr uint16) uint8, readCharRom func(addr uint16) uint8) *MemoryUnit {
+func NewMemory(parent references.IComponent, factory references.IComponentFactory, label string, instance int, readRam func(addr uint16) uint8, readColorRam func(addr uint16) uint8, readCharRom func(addr uint16) uint8, readCpuDataBus func() uint8) *MemoryUnit {
 	m := &MemoryUnit{
 		BaseComponent:  component.NewBaseComponent(),
 		readRam:        readRam,
 		readColorRam:   readColorRam,
 		readCharRom:    readCharRom,
+		readCpuDataBus: readCpuDataBus,
 		matrixBase:     0,
 		charBase:       0,
 		bitmapBase:     0,
@@ -124,6 +126,14 @@ func (m *MemoryUnit) ReadByte(addr uint16) uint8 {
 	}
 	m.lastByte = m.readRam(va)
 	return m.lastByte
+}
+
+// ReadCpuDataBus returns the byte currently present on the CPU data bus while AEC is high.
+func (m *MemoryUnit) ReadCpuDataBus() uint8 {
+	if m.readCpuDataBus == nil {
+		return 0xff
+	}
+	return m.readCpuDataBus()
 }
 
 // AccessIdle performs idle access by reading from the memory address 0x3FFF using the ReadByte method.

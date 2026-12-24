@@ -16,13 +16,6 @@ func NewOpBase(cu *ControlUnit) *OpBase {
 	return &OpBase{cu: cu}
 }
 
-// OpHalt is the micro-op of a CPU stopped by RDY low: it does nothing and performs
-// no bus access. SetRDYLow(false) restores the micro-op saved by setModeHalt.
-//
-//go:nosplit
-func (er *OpBase) OpHalt(_ *CPU) {
-}
-
 // OpINI is T1 of every instruction: the opcode fetch at PC, PC+1, then dispatch to
 // the addressing mode of the opcode (modeTable). Interrupts are recognized here, at the
 // instruction boundary (Interrupts.Compute, using the opFlags left by the previous
@@ -39,7 +32,7 @@ func (er *OpBase) OpINI(cpu *CPU) {
 	// https://www.zimmers.net/cbmpics/cbm/c64/vic-ii.txt
 	// Interrupts are only recognized if the RDY line is high
 	if cpu.rdyLow {
-		cpu.setModeHalt()
+		cpu.bus.HaltRead(cpu.pc)
 		return
 	}
 	opFlags := cpu.opFlags
@@ -54,6 +47,13 @@ func (er *OpBase) OpINI(cpu *CPU) {
 	cpu.op = v
 	cpu.pc++
 	cpu.next = cpu.modeTable[cpu.op]
+}
+
+// OpHalt is the micro-op of a CPU stopped by RDY low: it does nothing and performs
+// no bus access. SetRDYLow(false) restores the micro-op saved by setModeHalt.
+//
+//go:nosplit
+func (er *OpBase) OpHalt(_ *CPU) {
 }
 
 // The real 6502 RESET is a 7-cycle hardware sequence (see the 6502/6510 User Guide):

@@ -240,7 +240,7 @@ func (v *Voice) WriteWaveForm(data uint8) {
 		}
 	}
 	v.gate = gate
-	v.modBy.sync = sync
+	v.sync = sync
 	v.ring = ring
 	if test != v.test {
 		v.test = test
@@ -268,9 +268,12 @@ func (v *Voice) WriteSustainLevel(data uint8) {
 func (v *Voice) ComputeCount() {
 	if v.test == 0 {
 		v.count += v.add
-	}
-	if (v.sync != 0) && (v.count > 0x1000000) {
-		v.modTo.count = 0
+		// Sync: when this voice acts as a modulator (sync bit set) and its
+		// counter overflows the 24-bit range, the modulated voice's counter
+		// is reset to 0.
+		if v.sync != 0 && v.modTo != nil && v.count > Max24BitValue {
+			v.modTo.count = 0
+		}
 	}
 	v.count &= Max24BitValue
 }

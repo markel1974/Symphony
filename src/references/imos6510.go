@@ -44,6 +44,8 @@ type IMos6510 interface {
 	TriggerNMI()
 
 	ClearNMI()
+
+	BusState() (addr uint16, data uint8, haltedRead bool)
 }
 
 // IdIMos6510 generates a unique identifier for an IMos6510 component using its label, instance index, and reference identity.

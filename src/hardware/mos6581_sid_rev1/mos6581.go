@@ -247,7 +247,9 @@ func (sid *SID) WriteFiltersRegister(_ uint8, data uint8) {
 // WriteMasterVolumeAndFilterType updates "master" volume, filter type, and mute state based on the given input data.
 func (sid *SID) WriteMasterVolumeAndFilterType(_ uint8, data uint8) {
 	sid.volume = data & 0xf
+	sid.voices.WriteMuteVoice1(data)
 	sid.voices.WriteMuteVoice2(data)
+	sid.voices.WriteMuteVoice3(data)
 	sid.filters.UpdateType(data)
 }
 
@@ -274,7 +276,7 @@ func (sid *SID) createWriteRegister() [RegisterCount]WriteFn {
 	writes[pwLO1] = sid.voices.WriteVoice0UpdatePulseWidthA
 	writes[pwHI1] = sid.voices.WriteVoice0UpdatePulseWidthB
 	writes[cr1] = sid.voices.WriteVoice0UpdateWaveForm
-	writes[ad1] = sid.voices.writeVoice0UpdateEnvelopeGenerators
+	writes[ad1] = sid.voices.WriteVoice0UpdateEnvelopeGenerators
 	writes[sr1] = sid.voices.WriteVoice0UpdateSustainLevel
 	writes[freqLO2] = sid.voices.WriteVoice1UpdateFreqA
 	writes[freqHI2] = sid.voices.WriteVoice1UpdateFreqB

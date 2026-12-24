@@ -12,6 +12,9 @@ type Bus struct {
 	*component.BaseComponent
 	reflect     *BusReflect
 	status      uint8
+	lastAddr    uint16
+	lastData    uint8
+	haltedRead  bool
 	realRead    func(uint16) uint8
 	realWrite   func(uint16, uint8)
 	setModeHalt func()
@@ -64,6 +67,9 @@ func (i *Bus) EmulationRequired() bool {
 
 // Reset returns to normal mode.
 func (i *Bus) Reset() {
+	i.lastAddr = 0
+	i.lastData = 0
+	i.haltedRead = false
 	i.SetNormalMode()
 }
 
@@ -82,14 +88,14 @@ func (i *Bus) SetAECLowMode() {
 // SetRDYLowMode models RDY low: a read halts the CPU, writes go through.
 func (i *Bus) SetRDYLowMode() {
 	i.Read = i.readBALow
-	i.Write = i.realWrite
+	i.Write = i.writeNormal
 }
 
 // SetNormalMode connects reads and writes directly to the banks.
 func (i *Bus) SetNormalMode() {
 	//normal mode
 	i.Read = i.readNormal
-	i.Write = i.realWrite
+	i.Write = i.writeNormal
 }
 
 // readNormal reads the banks.
@@ -97,19 +103,43 @@ func (i *Bus) SetNormalMode() {
 //go:nosplit
 func (i *Bus) readNormal(addr uint16) (uint8, bool) {
 	data := i.realRead(addr)
+	i.lastAddr = addr
+	i.lastData = data
+	i.haltedRead = false
 	return data, true
 }
 
-// readBALow is the read with RDY low (BA low from the VIC-II on the C64): no access,
-// the CPU halts.
+// writeNormal writes to the banks and records the Phi2 data bus value.
 //
 //go:nosplit
-func (i *Bus) readBALow(_ uint16) (uint8, bool) {
+func (i *Bus) writeNormal(addr uint16, data uint8) {
+	i.lastAddr = addr
+	i.lastData = data
+	i.haltedRead = false
+	i.realWrite(addr, data)
+}
+
+// HaltRead records the address driven by a CPU halted on RDY low and switches to OpHalt.
+//
+//go:nosplit
+func (i *Bus) HaltRead(addr uint16) {
+	i.lastAddr = addr
+	i.haltedRead = true
+	i.setModeHalt()
+}
+
+// readBALow is the read with RDY low (BA low from the VIC-II on the C64): no access,
+// the CPU halts while driving addr on the address bus.
+//
+//go:nosplit
+func (i *Bus) readBALow(addr uint16) (uint8, bool) {
+	i.lastAddr = addr
+	i.haltedRead = true
 	i.setModeHalt()
 	return 0, false
 }
 
-// readAECLow is the read with the bus disconnected: no access.
+// readAECLow is the read with the bus disconnected: no access (unlike RDY, AEC low does not enter OpHalt).
 //
 //go:nosplit
 func (i *Bus) readAECLow(_ uint16) (uint8, bool) {

@@ -38,6 +38,7 @@ type GraphicsUnit struct {
 	baseOffset            int     // Offset from bitmap sprPresence
 	drawnEnd              int     // end (beam x) of the graphics pixels drawn on this line
 	lineIndex             int     // index in video matrix / color line
+	pendingFakeColor      int     // colorLine index of a Phi2 fake C-access awaiting the CPU's Phi2 bus byte (-1: none)
 	videoMatrix           []uint8 // Video matrix sprPresence
 	colorLine             []uint8 // Color line sprPresence
 	rowCounter            uint16  // Row counter
@@ -81,6 +82,7 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 		ecmForegroundColor:    0,
 		baseOffset:            0,
 		lineIndex:             0,
+		pendingFakeColor:      -1,
 		xScroll:               0,
 		yScroll:               0,
 		displayMode:           0,
@@ -384,9 +386,20 @@ func (gr *GraphicsUnit) FetchColor(base uint16) {
 	gr.colorLine[gr.lineIndex] = gr.memory.readColorRam((gr.videoCounter & 0x3ff) | base)
 }
 
-// FetchColorFake fills the color line buffer with a fake data value when AEC is high and CPU has address bus access.
+// FetchColorFake schedules filling the color line buffer with the low nibble of the CPU's Phi2 data bus while AEC is high.
 func (gr *GraphicsUnit) FetchColorFake() {
-	gr.colorLine[gr.lineIndex] = 0xff
+	gr.colorLine[gr.lineIndex] = 0x0f
+	gr.pendingFakeColor = gr.lineIndex
+}
+
+// CommitFakeColor resolves a pending fake color C-access from the previous cycle's Phi2 CPU data bus.
+//
+//go:nosplit
+func (gr *GraphicsUnit) CommitFakeColor() {
+	if gr.pendingFakeColor >= 0 {
+		gr.colorLine[gr.pendingFakeColor] = gr.memory.ReadCpuDataBus() & colorMax
+		gr.pendingFakeColor = -1
+	}
 }
 
 // DrawBackground renders the background using the current display mode

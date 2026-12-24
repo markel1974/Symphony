@@ -366,13 +366,13 @@ func formatOperand(mode addressingMode, ops []uint8) string {
 // Disasm decodes the instruction at addr by reading the opcode and its operand
 // bytes from the bus (via ReadDirect, which bypasses RDY/AEC so the peek does not
 // disturb the machine). It is observation-only: no CPU state is modified.
-func (i *CPU) Disasm(addr uint16) string {
-	op := i.bus.ReadDirect(addr)
+func (cpu *CPU) Disasm(addr uint16) string {
+	op := cpu.bus.ReadDirect(addr)
 	info := opInfoTable[op]
 
 	ops := make([]uint8, info.operands)
 	for n := 0; n < info.operands; n++ {
-		ops[n] = i.bus.ReadDirect(addr + uint16(n) + 1)
+		ops[n] = cpu.bus.ReadDirect(addr + uint16(n) + 1)
 	}
 	return disassembler{}.Format(addr, op, ops)
 }

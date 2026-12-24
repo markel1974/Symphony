@@ -11,6 +11,7 @@ type TraceSnapshot struct {
 	RasterX     uint16 // raster X in pixels within the line
 	Video       uint16 // video matrix pointer
 	CycleBorder uint8  // border phase number
+	ScreenX     int    // beam x of the column being drawn (-1 if none)
 
 	// Sprites: per-sprite hardware state.
 	Sprites [8]SpriteTrace
@@ -62,6 +63,7 @@ func (vic *VIC) snapshot() *TraceSnapshot {
 		RasterX:      vic.rasterX,
 		Video:        video,
 		CycleBorder:  vic.curr.cycleBorder,
+		ScreenX:      vic.beam.ColumnStart(),
 		SpriteEnable: vic.sprites.ReadMe(),
 		DmaFlags:     vic.sprites.GetDMAFlag(0x0f),
 		SpriteMmode:  vic.sprites.ReadMMc(),

@@ -157,23 +157,34 @@ func (sp *Sprite) Mask() uint8 {
 func (sp *Sprite) SetData(bNum int, data uint8) {
 	//latch
 	sp.latch[sp.latchIndex+bNum] = int(data)
-	sp.counter++
+	sp.counter = (sp.counter + 1) & dataCounterLastByte
 	if bNum == latchData2 && sp.exhausted {
 		sp.reloaded = true
 		sp.reloadedInCycle = true
 	}
 }
 
-// IncrementCounterBase updates the counterIncrement field of the sprite to align with the current data alignment value.
+// IncrementCounterBase marks that the Y-expansion flip-flop was set in cycle 15.
 func (sp *Sprite) IncrementCounterBase() {
 	sp.counterIncrement = dataAlignment
 }
 
-// CommitIncrementCounterBase updates the counter-base by adding the counter-increment, resets the increment, and checks a condition.
+// CommitIncrementCounterBase updates MCBASE in cycle 16 when the Y-expansion flip-flop is set in both cycles 15 and 16.
 func (sp *Sprite) CommitIncrementCounterBase() bool {
-	sp.counterBase += sp.counterIncrement
+	if sp.counterIncrement != 0 {
+		sp.counterBase = sp.counter & dataCounterLastByte
+		sp.counterIncrement = 0
+	}
+	return (sp.counterBase & dataCounterLastByte) == dataCounterLastByte
+}
+
+// CrunchCounterBase updates MCBASE in cycle 16 when the Y-expansion flip-flop was 0 in cycle 15 and became 1 before cycle 16 ($D017 cleared in cycle 15 Phi2).
+func (sp *Sprite) CrunchCounterBase() bool {
+	mc := sp.counter & dataCounterLastByte
+	mcBase := sp.counterBase & dataCounterLastByte
+	sp.counterBase = (0x2a & (mcBase & mc)) | (0x15 & (mcBase | mc))
 	sp.counterIncrement = 0
-	return (sp.counterBase & 0x3f) == 0x3f
+	return sp.counterBase == dataCounterLastByte
 }
 
 // ResetCounterBase resets the sprite's counterBase to zero. It is typically used to reinitialize the base counter.

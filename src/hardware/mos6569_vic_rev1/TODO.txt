@@ -1,13 +1,12 @@
 // TODO — differences from the MOS 6569 found with the VICE testprogs
 // (testprogs/VICII, run by src/testbench: go test -run TestViceVICII ./src/testbench/).
 // Results file: testdata/vice-testprogs/results-vicii.txt.
-// Status at the time of writing: 90/168 (exitcode 18/29, screenshot 72/139).
-// Remaining 78: border 10, colorfetchbug 5, colorsplit 1, dentest 5,
-// fldscroll 2, flibug 2, rasterirq_hold 1, sb_sprite_fetch 2, sequencer-bug 1,
-// split-tests 2 screenshot + 3 exitcode, spritebug 3, spritecrunch 6,
-// spriteenable 4, spritefetchbug 1, spritesplit 11, vicii_timing 3,
-// videomode 7, plus 6 more exitcode failures (phi1timing, spritesteal,
-// spritevssprite, demusinterruptus, spritey, spritegap2/3).
+// Status at the time of writing: 111/168 (exitcode 20/29, screenshot 91/139).
+// Remaining 57: border 10, colorsplit 1, dentest 5, rasterirq_hold 1,
+// sb_sprite_fetch 1 (29 px), split-tests 2 screenshot + 2 exitcode,
+// spritebug 2 (4 px each), spriteenable 3, spritefetchbug 1, spritesplit 11,
+// vicii_timing 3, videomode 7, plus 7 more exitcode failures (phi1timing,
+// spritevssprite, demusinterruptus, spritey, spritegap2/3, vsp-tester).
 //
 //  1. [in progress] XSCROLL increased in the middle of a line: the pixels
 //     between the end of the previous column (x0 + 8 + old XSCROLL) and the
@@ -17,15 +16,12 @@
 //     Main residue of vicii_timing/vicii_reg_timing (rows BC0..BC3).
 //  2. [in progress] Failed exitcode tests (pass/fail without images): analyse
 //     them one by one and find the component at fault (VIC, CPU, CIA):
-//       phi1timing (exit $FF after 2209417 cycles, close to a normal run);
-//       spritesteal and spritevssprite (both ~3.6M/3.0M cycles);
+//       phi1timing (exit $FF after 2209417 cycles);
+//       spritevssprite (3003343 cycles) and vsp-tester (3626235 cycles);
 //       spritex/demusinterruptus (2207570 cycles) and spritey (12267549);
-//       split-tests/bascan, lightpen, spritescan (47M-63M cycles, runaway);
-//       spritegap2/3 (283M cycles, runaway).
-//     The short-timeout ones (phi1timing, spritesteal, spritevssprite,
-//     demusinterruptus) end near the end of a normal frame: likely a missed
-//     final IRQ or a late badline stall. The runaways are livelocks in the
-//     IRQ loop (test never reaches its exit counter).
+//       split-tests/lightpen, spritescan (42M-63M cycles);
+//       spritegap2/3 (283M cycles).
+//     (split-tests/bascan and spritesteal now pass with exit $00.)
 //  3. Register writes inside the cycle for the non-color registers. Colors
 //     ($D020-$D02E) take effect from pixel colorWriteDelay of the cycle of the
 //     write (RasterBeam.Patch); $D011/$D016 (modes, XSCROLL), sprite X,
@@ -37,11 +33,18 @@
 //     (mid-line mode splits, 10-97 px; note the videomode readme says part of
 //     the residual delay is analog propagation and chip/temperature
 //     dependent, so a full pass may be unreachable), split-tests/modesplit.
-//  4. colorfetchbug: the CPU is one cycle ahead of the beam (the grey block is
-//     8 pixels early, the inc/dec $D020 marker one cycle early) with bad lines
-//     started after cycle 14. Investigate BA/AEC and the 6510 RDY handling.
-//     Also affects fldscroll (badline + XSCROLL races), flibug (late FLD ->
-//     blackmail), rasterirq_hold, sequencer-bug and sb_sprite_fetch.
+//  4. [done] colorfetchbug (5/5), fldscroll (6/6), flibug (2/2),
+//     sequencer-bug, sb_sprite_fetch/sbsprf24-163, split-tests/bascan,
+//     spritesteal, spritebug-105, spriteenable5, and spritecrunch (11/11)
+//     fixed (+21 tests, zero regressions):
+//       - MOS 6526 Timer.Emulate applies crNewPending at the end of the active
+//         cycle instead of burning a pipeline stage on running timer reads
+//         (fixing the 1-cycle CPU lead in CIA-stabilized tests and bascan).
+//       - Stolen C-accesses while BA is low and AEC is still high load the
+//         low nibble of the CPU's Phi2 data bus into Color RAM latch (DB8..DB11
+//         via the 4066 switch) while DB0..DB7 read $FF.
+//       - Two-phase MC -> MCBASE sprite crunch adder across cycles 15-16 and
+//         Y-expansion flip-flop inversion after cycle 55 Phi2.
 //  5. [done] Sprite-foreground priority ($D01B) fixed (spritepriorities/test1.prg:
 //     0 pixels differ), off-screen collision buffer expanded to 1024 px, DMA Phase 2
 //     reload armed on pixel 7 of the fetch cycle (spritex/testsuite.prg: 29/29 pass),
@@ -76,7 +79,7 @@
 //  9. colorsplit (88 px, first at x=204 y=172): mid-line $D016/$D011 mode
 //     cycling every raster with border color pokes 8 cycles apart — same root
 //     cause as #3 (mode write timing), screen area only.
-// 10. spriteenable (4), spritecrunch (6), spritebug (3), spritefetchbug (1):
-//     sprite fetch/DMA timing corner cases (sprite enable mid-line, sprite
-//     data crunching at the end of the line, fetch collisions); to triage
-//     after #2/#3/#4.
+// 10. spriteenable (3, spriteenable5 fixed), spritecrunch [done: 11/11],
+//     spritebug (2 remaining at 4 px each, spritebug-105 fixed),
+//     spritefetchbug (1): sprite fetch/DMA timing corner cases; to triage
+//     after #2/#3.

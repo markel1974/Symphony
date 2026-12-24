@@ -21,6 +21,7 @@ import (
 	"github.com/markel1974/symphony/src/config"
 	"github.com/markel1974/symphony/src/hardware"
 	"github.com/markel1974/symphony/src/hardware/c64_board_rev1/prg"
+	"github.com/markel1974/symphony/src/hardware/mos6569_vic_rev1"
 	"github.com/markel1974/symphony/src/hardware/mos6581_sid_rev1"
 	"github.com/markel1974/symphony/src/kernel/component"
 	"github.com/markel1974/symphony/src/references"
@@ -182,11 +183,19 @@ func screenText(raw []byte) string {
 }
 
 type machine struct {
-	board  references.IC64Board
-	ram    references.IC64Ram
-	sid    *debugCartSID
-	frame  *frameBuffer
-	frames int
+	board references.IC64Board
+	ram   references.IC64Ram
+	sid   *debugCartSID
+	vic   *mos6569.VIC
+	frame *frameBuffer
+	// trace, when non-nil, receives one snapshot per emulated cycle.
+	trace []mos6569.TraceSnapshot
+	// traceWindow, when set, restricts tracing to the raster Y band
+	// [traceY0, traceY1] (inclusive).
+	traceWindow bool
+	traceY0     int
+	traceY1     int
+	frames      int
 }
 
 func (m *machine) VBlank()                 { m.frames++ }
@@ -209,6 +218,9 @@ func newMachine() (*machine, error) {
 		}
 		if s, ok := comp.(*debugCartSID); ok {
 			m.sid = s
+		}
+		if v, ok := comp.(*mos6569.VIC); ok {
+			m.vic = v
 		}
 		if r, ok := comp.(references.IC64Ram); ok {
 			m.ram = r
@@ -249,6 +261,31 @@ func (m *machine) run(cycles int) int {
 		}
 	}
 	return cycles
+}
+
+// recordTrace installs the VIC trace hook if a trace window is set, and
+// appends one snapshot per cycle to m.trace. The hook filters on the raster Y
+// band [traceY0, traceY1]; RasterX is not filtered because the divergence of
+// interest is a horizontal shift within a line.
+func (m *machine) recordTrace() {
+	if m.vic == nil || !m.traceWindow {
+		return
+	}
+	m.vic.SetTraceHook(func(s *mos6569.TraceSnapshot) {
+		if int(s.Raster) < m.traceY0 || int(s.Raster) > m.traceY1 {
+			return
+		}
+		m.trace = append(m.trace, *s)
+	})
+}
+
+// startTrace enables tracing for the window [traceY0, traceY1]. It must be
+// called before the emulation starts.
+func (m *machine) startTrace(y0, y1 int) {
+	m.traceWindow = true
+	m.traceY0 = y0
+	m.traceY1 = y1
+	m.recordTrace()
 }
 
 // autostart does what VICE's autostart in "inject" mode does: waits for

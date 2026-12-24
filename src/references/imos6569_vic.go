@@ -37,6 +37,8 @@ type IMos6569Socket interface {
 	ReadColorRam(addr uint16) uint8
 
 	ReadCharRom(addr uint16) uint8
+
+	ReadCpuDataBus() uint8
 }
 
 // IMos6569 defines an interface for emulating a VIC component with methods for setup, interaction, state management, and operations.

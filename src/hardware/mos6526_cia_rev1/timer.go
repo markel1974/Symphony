@@ -237,10 +237,7 @@ func (m *Timer) setCountMode(countMode uint8) {
 
 // Emulate processes the current timer state and performs actions such as counting or toggling based on the timer configuration.
 func (m *Timer) Emulate() {
-	if m.crNewPending {
-		m.crNewPending = false
-		m.pendingVerify()
-	}
+	m.underflowOut = false
 
 	switch m.timerState {
 	case timerStop:
@@ -262,10 +259,10 @@ func (m *Timer) Emulate() {
 			}
 			m.underflowOut = true
 			m.underflowOutSignal.Emit()
-			return
+		} else {
+			m.cr &= crBitStartUnset //0xfe
+			m.timerState = timerStop
 		}
-		m.cr &= crBitStartUnset //0xfe
-		m.timerState = timerStop
 	case timerCount:
 		if m.countFn(m.underflowIn) {
 			m.toggleMode = !m.toggleMode // Toggle PB6/PB7 output
@@ -279,7 +276,6 @@ func (m *Timer) Emulate() {
 			}
 			m.underflowOut = true
 			m.underflowOutSignal.Emit()
-			return
 		}
 	case timerWaitThenCount:
 		m.timerState = timerCount
@@ -290,8 +286,11 @@ func (m *Timer) Emulate() {
 		m.timer = m.timerLatch
 		m.timerState = timerWaitThenCount
 	}
-	m.underflowOut = false
-	return
+
+	if m.crNewPending {
+		m.crNewPending = false
+		m.pendingVerify()
+	}
 }
 
 // EmulationRequired checks if emulation is required for the Timer instance and returns true if so.

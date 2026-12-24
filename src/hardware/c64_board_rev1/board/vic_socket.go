@@ -42,6 +42,8 @@ type VICSocket struct {
 	colorRamRef                 references.IC64ColorRam
 	romRef                      references.IC64Roms
 	quartzRef                   references.IQuartz
+	cpuRef                      references.IMos6510
+	plaRef                      references.IC64Pla
 	screenFreq                  int
 	totalRaster                 int
 	ramRead                     func(addr uint16) uint8
@@ -107,6 +109,14 @@ func (v *VICSocket) Wire() error {
 	if v.quartzRef, err = references.ComponentToIQuartz(v.parent.GetChildByHardwareId(idQuartz)); err != nil {
 		return err
 	}
+	idCpu := references.IdIMos6510(v.cpuRef, v.label, 0)
+	if v.cpuRef, err = references.ComponentToIMos6510(v.parent.GetChildByHardwareId(idCpu)); err != nil {
+		return err
+	}
+	idPla := references.IdIC64Pla(v.plaRef, v.label, 0)
+	if v.plaRef, err = references.ComponentToIC64Pla(v.parent.GetChildByHardwareId(idPla)); err != nil {
+		return err
+	}
 	if err = v.IMos6569.Bind(v); err != nil {
 		return err
 	}
@@ -140,6 +150,14 @@ func (v *VICSocket) ReadColorRam(addr uint16) uint8 {
 
 func (v *VICSocket) ReadCharRom(addr uint16) uint8 {
 	return v.romCharRead(addr)
+}
+
+func (v *VICSocket) ReadCpuDataBus() uint8 {
+	addr, data, haltedRead := v.cpuRef.BusState()
+	if haltedRead {
+		return v.plaRef.Read(addr)
+	}
+	return data
 }
 
 // IRQTrigger triggers an interrupt request by invoking the PIC's TriggerIRQ method with the stored interrupt Id.

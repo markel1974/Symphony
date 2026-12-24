@@ -559,7 +559,6 @@ func (vic *VIC) phaseDisplayFirstFetchAndSpritePipe2() {
 	}
 	vic.graphics.FetchMemory(vic.rasterY)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
-	vic.sprites.TryIncrementCounterBase()
 	vic.sprites.CommitIncrementCounterBase()
 	if vic.graphics.BadLine() {
 		vic.SetBALow()
@@ -676,7 +675,7 @@ func (vic *VIC) phaseDMASetupAndTeardownLastFetch() {
 	}
 	vic.graphics.FetchMemory(vic.rasterY)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
-	vic.sprites.UpdateYExpansion()
+	vic.sprites.dmaStartedCycle55 = 0
 	vic.sprites.UpdateDMA(vic.rasterY)
 	if vic.sprites.GetDMAFlag(bitSprite0) != 0 {
 		vic.SetBALow()
@@ -698,6 +697,7 @@ func (vic *VIC) phaseTeardownIdle() {
 	}
 	vic.memory.AccessIdle()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
+	vic.sprites.UpdateYExpansion()
 	vic.sprites.UpdateDMA(vic.rasterY)
 	if vic.sprites.GetDMAFlag(bitSprite0) != 0 {
 		vic.SetBALow()

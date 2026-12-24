@@ -118,7 +118,7 @@ func (vic *VIC) Bind(socket references.IMos6569Socket) error {
 	vic.lastDisplayedLine = sequencer.GetLastDisplayedLine()
 
 	vic.beam = NewBeam(vic, vic.GetFactory(), vic.label, 0, displayBuffer, sequencer.GetLineWidth(), "")
-	vic.memory = NewMemory(vic, vic.GetFactory(), vic.label, 0, socket.ReadRam, socket.ReadColorRam, socket.ReadCharRom)
+	vic.memory = NewMemory(vic, vic.GetFactory(), vic.label, 0, socket.ReadRam, socket.ReadColorRam, socket.ReadCharRom, socket.ReadCpuDataBus)
 	vic.interrupts = NewInterrupts(vic, vic.GetFactory(), vic.label, 0, socket.IRQTrigger, socket.IRQClearTrigger)
 	vic.collisions = NewCollisions(vic, vic.GetFactory(), vic.label, 0, vic.interrupts.Emit)
 	vic.graphics = NewGraphics(vic, vic.GetFactory(), vic.label, 0, vic.memory, vic.collisions, vic.beam, vic.rasterYMax, sequencer.GetFirstDmaLine(), sequencer.GetLastDmaLine(), vic.textBuffer)
@@ -199,6 +199,7 @@ func (vic *VIC) configChanged() {
 //
 //go:nosplit
 func (vic *VIC) Emulate() {
+	vic.graphics.CommitFakeColor()
 	if vic.baLow && !vic.aecLow {
 		if vic.socketCycle() >= vic.aecLowNextCycle {
 			vic.aecLow = true

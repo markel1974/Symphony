@@ -65,6 +65,7 @@ func (s *testSocket) TotalRaster() int               { return palTotalRasterLine
 func (s *testSocket) ReadRam(addr uint16) uint8      { return s.ram[addr] }
 func (s *testSocket) ReadColorRam(addr uint16) uint8 { return s.colorRam[addr&0x3ff] }
 func (s *testSocket) ReadCharRom(addr uint16) uint8  { return s.charRom[addr&0xfff] }
+func (s *testSocket) ReadCpuDataBus() uint8          { return 0xff }
 
 type vicHarness struct {
 	t      *testing.T

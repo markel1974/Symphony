@@ -212,6 +212,14 @@ func (cpu *CPU) SetAECLow(aecLow bool) {
 	cpu.aecLow = aecLow
 	if cpu.aecLow {
 		cpu.bus.SetAECLowMode()
+	} else if cpu.rdyLow {
+		cpu.bus.SetRDYLowMode()
+	} else {
+		cpu.bus.SetNormalMode()
+		if cpu.savedNext != nil {
+			cpu.next = cpu.savedNext
+			cpu.savedNext = nil
+		}
 	}
 }
 
@@ -219,6 +227,9 @@ func (cpu *CPU) SetAECLow(aecLow bool) {
 // (writes go through); when RDY returns high the halted micro-op is executed again.
 func (cpu *CPU) SetRDYLow(rdyLow bool) {
 	cpu.rdyLow = rdyLow
+	if cpu.aecLow {
+		return
+	}
 	if cpu.rdyLow {
 		cpu.bus.SetRDYLowMode()
 	} else {
@@ -230,10 +241,15 @@ func (cpu *CPU) SetRDYLow(rdyLow bool) {
 	}
 }
 
+// BusState returns the address and data of the last CPU bus access, and whether the CPU is halted on a read.
+func (cpu *CPU) BusState() (uint16, uint8, bool) {
+	return cpu.bus.lastAddr, cpu.bus.lastData, cpu.bus.haltedRead
+}
+
 // setModeHalt stops the CPU (RDY low on a read): it saves the micro-op whose read
 // failed and runs OpHalt until SetRDYLow(false).
 func (cpu *CPU) setModeHalt() {
-	if cpu.savedNext == nil {
+	if cpu.savedNext == nil && cpu.next != nil {
 		cpu.savedNext = cpu.next
 		cpu.next = cpu.instOpHalt
 	}

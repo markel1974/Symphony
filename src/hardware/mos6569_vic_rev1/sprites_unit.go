@@ -45,6 +45,7 @@ type SpritesUnit struct {
 	xLimit             int       // xLimit: sprites with X >= xLimit are never displayed (X comparator range)
 	currentSpriteFlags uint8     // currentSpriteFlags represents the active display flags for sprites, updated based on their DMA state and counters.
 	yExpansion         uint8     // 8 sprite y expansion FlipFlops
+	dmaStartedCycle55  uint8     // sprites whose DMA turned on in cycle 55 Phi1 (keep yExpansion reset across cycle 55 Phi2)
 	mXx                []uint16  // VIC registers [m0x - m1x - m2x - m3x - m4x - m5x - m6x - m7x]
 	mXy                []uint8   // VIC registers [m0y - m1y - m2y - m3y - m4y - m5y - m6y - m7y]
 	mXc                []uint8   // VIC registers [m0c - m1c - m2c - m3c - m4c - m5c - m6c - m7c]
@@ -74,6 +75,7 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		collisions:         collisions,
 		currentSpriteFlags: 0,
 		dmaFlags:           0,
+		yExpansion:         0xff,
 		sprites:            make([]*Sprite, spriteNumber),
 		mXx:                make([]uint16, spriteNumber),
 		mXy:                make([]uint8, spriteNumber),
@@ -530,12 +532,10 @@ func (sp *SpritesUnit) WriteMXc7(data uint8) {
 
 // UpdateYExpansion adjusts the sprite's vertical expansion state based on the MYE register using an inversion technique.
 func (sp *SpritesUnit) UpdateYExpansion() {
-	// Invert y expansion FlipFlop (if MYE bit is set)
-	for idx, mask := 0, uint8(1); idx < spriteNumber; idx, mask = idx+1, mask<<1 {
-		if (sp.mye & mask) != 0 {
-			sp.yExpansion ^= mask
-		}
-	}
+	// Invert y expansion FlipFlop in cycle 55 Phi2 (if MYE bit is set and DMA did not just start in cycle 55 Phi1)
+	invert := sp.mye &^ sp.dmaStartedCycle55
+	sp.yExpansion ^= invert
+	sp.dmaStartedCycle55 = 0
 }
 
 // GetDMAFlag checks and returns the active DMA flag for the specified sprite(s) by performing a bitwise AND operation.
@@ -569,8 +569,9 @@ func (sp *SpritesUnit) UpdateDMA(rasterY uint16) {
 	for _, sprite := range sp.sprites {
 		num := sprite.Number()
 		mask := sprite.Mask()
-		if ((sp.me & mask) != 0) && (rasterYLow == sp.mXy[num]) {
+		if ((sp.me & mask) != 0) && (rasterYLow == sp.mXy[num]) && ((sp.dmaFlags & mask) == 0) {
 			sp.dmaFlags |= mask
+			sp.dmaStartedCycle55 |= mask
 			sprite.ResetCounterBase()
 			if (sp.mye & mask) != 0 {
 				sp.yExpansion &= ^mask
@@ -579,29 +580,34 @@ func (sp *SpritesUnit) UpdateDMA(rasterY uint16) {
 	}
 }
 
-// TryIncrementCounterBase checks sprite vertical expansion state and conditionally increments the sprite's internal row counter.
+// TryIncrementCounterBase samples each sprite's Y-expansion flip-flop in cycle 15 for the 2-phase MC -> MCBASE update.
 func (sp *SpritesUnit) TryIncrementCounterBase() {
 	for _, sprite := range sp.sprites {
 		mask := sprite.Mask()
-		// Check if sprite is enabled for vertical expansion
-		isExpanded := (sp.mye & mask) != 0
-		// Check the flip-flop state for sprite expansion
-		isSecondLineOfPair := (sp.yExpansion & mask) == 0
-		if isExpanded && isSecondLineOfPair {
-			// do nothing
-		} else {
-			// Otherwise (standard sprite OR first line of an expanded pair),
-			// advance to the next row of sprite data.
+		if (sp.yExpansion & mask) != 0 {
 			sprite.IncrementCounterBase()
+		} else {
+			sprite.counterIncrement = 0
 		}
 	}
 }
 
-// CommitIncrementCounterBase ensures sprite row counters are updated, and disables DMA flags for sprites reaching their row end.
+// CommitIncrementCounterBase completes the MC -> MCBASE update in cycle 16 (including sprite crunch) and clears DMA at MCBASE == 63.
 func (sp *SpritesUnit) CommitIncrementCounterBase() {
 	for _, sprite := range sp.sprites {
-		if sprite.CommitIncrementCounterBase() {
-			mask := sprite.Mask()
+		mask := sprite.Mask()
+		var done bool
+		if (sp.yExpansion & mask) != 0 {
+			if sprite.counterIncrement != 0 {
+				done = sprite.CommitIncrementCounterBase()
+			} else {
+				done = sprite.CrunchCounterBase()
+			}
+		} else {
+			sprite.counterIncrement = 0
+			done = (sprite.counterBase & dataCounterLastByte) == dataCounterLastByte
+		}
+		if done {
 			sp.dmaFlags &= ^mask
 		}
 	}

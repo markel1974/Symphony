@@ -128,8 +128,8 @@ func (v *Voices) WriteVoice0UpdateWaveForm(_ uint8, data uint8) {
 	v.voices[0].WriteWaveForm(data)
 }
 
-// writeVoice0UpdateEnvelopeGenerators updates the envelope generators for voice 0 using the provided data.
-func (v *Voices) writeVoice0UpdateEnvelopeGenerators(_ uint8, data uint8) {
+// WriteVoice0UpdateEnvelopeGenerators updates the envelope generators for voice 0 using the provided data.
+func (v *Voices) WriteVoice0UpdateEnvelopeGenerators(_ uint8, data uint8) {
 	v.voices[0].WriteEnvelopeGenerators(data)
 }
 
@@ -230,7 +230,8 @@ func (v *Voices) ReadVoice2EgLevel(_ uint8) uint8 {
 	return uint8(v.voices[2].ReadEgLevel() >> 16)
 }
 
-// WriteFilters sets the filter values for all three voices using the provided parameters f1, f2, and f3 respectively.
+// WriteFilters sets the filter routing for the three voices using the provided data.
+// Bit 0: voice 0 routed to filter, Bit 1: voice 1, Bit 2: voice 2.
 func (v *Voices) WriteFilters(data uint8) {
 	var f1, f2, f3 uint8 = 0, 0, 0
 	if (data & 1) != 0 {
@@ -262,8 +263,26 @@ func (v *Voices) WriteFilterVoice2(f2 uint8) {
 	v.voices[2].WriteFilter(f2)
 }
 
-// WriteMuteVoice2 sets the mute state of voice 2 based on the boolean parameter m.
+// WriteMuteVoice1 sets the mute state of voice 1 based on the data parameter.
+func (v *Voices) WriteMuteVoice1(data uint8) {
+	mute := false
+	if (data & 0x20) != 0 {
+		mute = true
+	}
+	v.voices[0].WriteMute(mute)
+}
+
+// WriteMuteVoice2 sets the mute state of voice 2 based on the data parameter.
 func (v *Voices) WriteMuteVoice2(data uint8) {
+	mute := false
+	if (data & 0x40) != 0 {
+		mute = true
+	}
+	v.voices[1].WriteMute(mute)
+}
+
+// WriteMuteVoice3 sets the mute state of voice 3 based on the data parameter.
+func (v *Voices) WriteMuteVoice3(data uint8) {
 	mute := false
 	if (data & 0x80) != 0 {
 		mute = true
