@@ -20,99 +20,11 @@ const (
 	characterPixelWidth = 8
 )
 
-// graphicsTailPixel: first pixel (beam x, from the start of the column) of the
+// graphicsTailPixel : first pixel (beam x, from the start of the column) of the
 // graphics generated after the CPU access of the cycle: on the chip the mode
-// bits are latched from pixel 4 (VICE draw_graphics8). The sprites split the
+// bits are latched from pixel 4 (draw_graphics8). The sprites split the
 // column at the same pixel (spriteTailPixel).
 const graphicsTailPixel = 4
-
-// GraphicsColumnTail: the beam column whose pixels from graphicsTailPixel on
-// are generated after the CPU access of the cycle, with the g-access data to
-// load into the shift register at beam x loadX (column start + XSCROLL).
-type GraphicsColumnTail struct {
-	pending  bool
-	colStart int  // beam x of the column
-	load     bool // the data below have not been loaded yet
-	loadX    int  // beam x of the load (column start + XSCROLL)
-	gBuf     uint8
-	vBuf     uint8
-	cBuf     uint8
-}
-
-func NewGraphicsColumnTail() *GraphicsColumnTail {
-	return &GraphicsColumnTail{}
-}
-
-// Update starts the column at colStart with the data to load at loadX.
-func (t *GraphicsColumnTail) Update(colStart, loadX int, gBuf, vBuf, cBuf uint8) {
-	t.pending = true
-	t.colStart = colStart
-	t.load = true
-	t.loadX = loadX
-	t.gBuf = gBuf
-	t.vBuf = vBuf
-	t.cBuf = cBuf
-}
-
-// Reset clears any pending graphics column tail.
-func (t *GraphicsColumnTail) Reset() {
-	t.pending = false
-	t.load = false
-}
-
-// PendingAck reports whether a tail is pending and clears the pending state.
-func (t *GraphicsColumnTail) PendingAck() bool {
-	if !t.pending {
-		return false
-	}
-	t.pending = false
-	return true
-}
-
-// GraphicsModeLatch: the display mode bits as seen by the pixel generator
-// (6569, VICE draw_graphics8 with color_latency): MCM and the rising edges of
-// ECM/BMM are latched before pixel 4 of a cycle, the falling edges of ECM/BMM
-// before pixel 6; before pixel 7, if MCM has just risen the multicolor
-// flip-flop of the shift register is cleared, and the delayed MCM (mcmDelayed,
-// which decides multicolor or hires pixels) takes the new value. Bits as in
-// displayMode: bit 0 MCM, bit 1 BMM, bit 2 ECM.
-type GraphicsModeLatch struct {
-	ecmBmm     uint8 // bits 1-2
-	mcm        uint8 // bit 0
-	mcmDelayed uint8 // bit 0
-}
-
-// Pixel4 latches MCM and the rising edges of ECM/BMM.
-func (m *GraphicsModeLatch) Pixel4(mode uint8) {
-	m.mcm = mode & 1
-	m.ecmBmm |= mode & 6
-}
-
-// Pixel6 latches the falling edges of ECM/BMM.
-func (m *GraphicsModeLatch) Pixel6(mode uint8) {
-	m.ecmBmm &= mode & 6
-}
-
-// Pixel7 updates the delayed MCM; it reports whether MCM has just risen
-// (the multicolor flip-flop must be cleared).
-func (m *GraphicsModeLatch) Pixel7() bool {
-	rose := m.mcm != 0 && m.mcmDelayed == 0
-	m.mcmDelayed = m.mcm
-	return rose
-}
-
-// Cycle applies the three latches of a whole cycle at once (columns drawn
-// without the pixel generator).
-func (m *GraphicsModeLatch) Cycle(mode uint8) bool {
-	m.Pixel4(mode)
-	m.Pixel6(mode)
-	return m.Pixel7()
-}
-
-// ColorMode returns the mode used to select the pixel colors.
-func (m *GraphicsModeLatch) ColorMode() uint8 {
-	return m.ecmBmm | m.mcm
-}
 
 // GraphicsUnit represents the core structure handling graphical rendering and related operations in the system.
 // It includes components for managing video memory, collisions, display buffer, and other graphical parameters.
@@ -155,7 +67,7 @@ type GraphicsUnit struct {
 	sequencerFirstDmaLine uint16
 	sequencerLastDmaLine  uint16
 	gsr                   *GraphicsShiftRegister // pixel generator of the foreground graphics
-	tail                  *GraphicsColumnTail    // pixels of the last column generated after the CPU access
+	tail                  *GraphicsColumn        // pixels of the last column generated after the CPU access
 	modeLatch             GraphicsModeLatch      // display mode bits latched inside the cycle
 	gsrLeft               int                    // pixels of the loaded graphics byte not yet output
 	backgroundSequencer   []func(int)
@@ -723,8 +635,7 @@ func (gr *GraphicsUnit) pixelColor(src uint8) uint8 {
 		return gr.gsr.VBuf() >> 4
 	case gColECM:
 		// ECM: the background register selected by bits 6-7 of the
-		// character latched with the graphics data, read now (VICE
-		// COL_D02X_EXT: the register, not its value, is latched).
+		// character latched with the graphics data, read now (COL_D02X_EXT: the register, not its value, is latched).
 		switch gr.gsr.VBuf() >> 6 {
 		case 0b11:
 			return gr.b3c
@@ -769,7 +680,7 @@ func (gr *GraphicsUnit) drawPixels(x0, x1 int) {
 		}
 		gr.gsrLeft--
 		// multicolor (bit pairs) with the delayed MCM and BMM or bit 3 of the
-		// color nibble; otherwise hires, value 2 or 3 (VICE: 2 while MCM is
+		// color nibble; otherwise hires, value 2 or 3 (2 while MCM is
 		// latched but the delayed MCM is still 0, the $D023 glitch).
 		bmmOrMc := m.ecmBmm&2 != 0 || gr.gsr.CBuf()&8 != 0
 		var px uint8

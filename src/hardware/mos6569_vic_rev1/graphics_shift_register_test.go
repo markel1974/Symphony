@@ -70,7 +70,7 @@ func TestMultiColorPixels(t *testing.T) {
 
 // TestGraphicsModeLatch: MCM and rising ECM/BMM at pixel 4, falling ECM/BMM
 // at pixel 6, delayed MCM (and multicolor flip-flop clear on MCM rising) at
-// pixel 7 (6569, VICE draw_graphics8).
+// pixel 7 (6569 draw_graphics8).
 func TestGraphicsModeLatch(t *testing.T) {
 	var m GraphicsModeLatch
 	m.Pixel4(0b111) // ECM|BMM|MCM written

@@ -1,81 +1,11 @@
 package mos6569
 
-const (
-	LatchCount  = 2
-	LatchOffset = 8
-	LatchIndex0 = 0
-	LatchIndex1 = 1 * LatchOffset
-)
-
-// Latched sprite data (the three bytes fetched by the sprite DMA for the line).
-// Color, multicolor, expansion, priority and X are NOT latched: they are read
-// from the registers while the pixels are generated, as on the real chip.
-const (
-	latchData0 = iota
-	latchData1
-	latchData2
-)
-
-var _spriteLatchZero = make([]int, (LatchCount*LatchOffset)+1)
-
-// SpriteLatch stores latched sprite data bytes and tracks the active latch position for rendering.
-type SpriteLatch struct {
-	data       []int
-	latchIndex int
-}
-
-// NewSpriteLatch creates a SpriteLatch with zeroed storage and the initial latch index.
-func NewSpriteLatch() *SpriteLatch {
-	return &SpriteLatch{
-		data:       make([]int, len(_spriteLatchZero)),
-		latchIndex: LatchIndex0,
-	}
-}
-
-// Reset sets the latch index to the initial position and clears all latch data.
-func (l *SpriteLatch) Reset() {
-	l.latchIndex = LatchIndex0
-	copy(l.data, _spriteLatchZero)
-	//for i := range l.data {
-	//	l.data[i] = 0
-	//}
-}
-
-// Clear zeroes the three latched data bytes at idx.
-func (l *SpriteLatch) Clear(idx int) {
-	l.data[idx+latchData0] = 0
-	l.data[idx+latchData1] = 0
-	l.data[idx+latchData2] = 0
-}
-
-// SetIndex sets the current latch index.
-func (l *SpriteLatch) SetIndex(index int) {
-	l.latchIndex = index
-}
-
-// SetData stores data at the current latch index offset by bNum.
-func (l *SpriteLatch) SetData(bNum int, data uint8) {
-	//latch
-	l.data[l.latchIndex+bNum] = int(data)
-}
-
-// GetIndex returns the current latch index.
-func (l *SpriteLatch) GetIndex() int {
-	return l.latchIndex
-}
-
-// GetData returns the latched 24-bit sprite data for latchIndex, aligned with the MSB at bit 31.
-func (l *SpriteLatch) GetData(latchIndex int) uint32 {
-	return uint32(l.data[latchIndex+latchData0])<<24 | uint32(l.data[latchIndex+latchData1])<<16 | uint32(l.data[latchIndex+latchData2])<<8
-}
-
-// SpriteShiftRegister is the sprite shift register (VICE vicii-draw-cycle.c,
-// draw_sprites): it outputs the 24 bits loaded from the SpriteLatch, one pixel
+// SpriteShiftRegister is the sprite shift register: it outputs the 24 bits loaded from the SpriteLatch, one pixel
 // per beam pixel. A pixel is loaded when the X-expansion flip-flop is set (a
 // multicolor bit pair only when the multicolor flip-flop is set too), the
 // register shifts when the X-expansion flip-flop is set, and the flip-flop
 // toggles with X expansion or stays set without it. So changing $D01C/$D01D
-// in the middle of a sprite continues from the current bit (VICE spritesplit).
+// in the middle of a sprite continues from the current bit (spritesplit).
 type SpriteShiftRegister struct {
 	latch    *SpriteLatch
 	data     uint32 // the 24 bits being output, MSB at bit 31
@@ -145,7 +75,7 @@ func (r *SpriteShiftRegister) ClearMultiColorFlop() {
 // and returns the pixel register (0: transparent, 1: $D025, 2: sprite color,
 // 3: $D026); ok is false when the register is empty. After the last bit an
 // unaligned multicolor pair, not reloaded because the multicolor flip-flop is
-// clear, stays out 1 more pixel (2 with X expansion; VICE ss-hires-mc).
+// clear, stays out 1 more pixel (2 with X expansion; ss-hires-mc).
 func (r *SpriteShiftRegister) Step(multiColor, expanded bool) (pixel uint8, ok bool) {
 	if r.Finished() {
 		if r.residual == 0 {

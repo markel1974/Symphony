@@ -61,7 +61,7 @@ func TestSpriteColorChangeMidLine(t *testing.T) {
 
 // TestSpritePriorityChangeMidLine: $D01B written mid-sprite: the chip latches
 // it before pixel 6 of the cycle, so from pixel 6 of the column of the write
-// the foreground covers the sprite (VICE spritesplit/ss-pri).
+// the foreground covers the sprite (spritesplit/ss-pri).
 func TestSpritePriorityChangeMidLine(t *testing.T) {
 	h := newVICHarness(t)
 	h.setupScreen(3)
@@ -109,8 +109,8 @@ func TestSpriteBackgroundCollisionMaskPerPixel(t *testing.T) {
 
 // TestSpriteExpansionChangeMidSprite: $D01D set while sprite 0 is being drawn:
 // the chip latches it before pixel 6 of the cycle of the write and the shift
-// register continues from the current bit at half speed (VICE
-// spritesplit/ss-unexp-exp-hires). Pattern 0x55: bit k is set for odd k.
+// register continues from the current bit at half speed
+// (spritesplit/ss-unexp-exp-hires). Pattern 0x55: bit k is set for odd k.
 func TestSpriteExpansionChangeMidSprite(t *testing.T) {
 	h := newVICHarness(t)
 	h.setupScreen(3)

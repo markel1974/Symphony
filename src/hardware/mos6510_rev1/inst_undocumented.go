@@ -330,7 +330,7 @@ func (er *OpUndocumented) OpLAS(cpu *CPU) {
 // SHY and SHS (TAS). The value is stored as reg & (H+1), H being the high byte
 // of the base address (cpu.ar2); when indexing crosses a page, the high byte
 // of the effective address is replaced by the stored value, as on the NMOS
-// 6502 (SingleStepTests 6502, VICE).
+// 6502 (SingleStepTests 6502).
 //
 //go:nosplit
 func unstableStoreAddr(cpu *CPU, d uint8) uint16 {
