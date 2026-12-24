@@ -28,6 +28,18 @@ const (
 	bitSprite7 = 0x80
 )
 
+// spriteTailPixel: first pixel of a column generated after the CPU access of
+// the cycle (the graphics split the column at the same pixel: the sprites
+// need the foreground of the pixels they cover).
+const spriteTailPixel = graphicsTailPixel
+
+// Pixels of a cycle at which the chip latches $D01B/$D01D (6) and $D01C (7,
+// 6569): both inside the tail of the column.
+const (
+	spriteLatchPixel   = 6
+	spriteLatchMcPixel = 7
+)
+
 // SpriteColumn : the last pixels of the column drawn in the previous
 // cycle (from pixel 4), generated at the start of the next drawing call, so
 // that they see the registers written by the CPU in that cycle.
@@ -679,18 +691,6 @@ func (sp *SpritesUnit) CommitSpriteFlags() {
 	}
 }
 
-// spriteTailPixel: first pixel of a column generated after the CPU access of
-// the cycle (the graphics split the column at the same pixel: the sprites
-// need the foreground of the pixels they cover).
-const spriteTailPixel = graphicsTailPixel
-
-// Pixels of a cycle at which the chip latches $D01B/$D01D (6) and $D01C (7,
-// 6569): both inside the tail of the column.
-const (
-	spriteLatchPixel   = 6
-	spriteLatchMcPixel = 7
-)
-
 // DrawColumn generates the pixels of the sprites for the beam column
 // starting at x0 (8 pixels, called in every drawn cycle right after the
 // graphics), with the register values of this cycle: X (start of the sprite),
@@ -840,12 +840,3 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spriteNumber]int
 		}
 	}
 }
-
-//func (sp *SpritesUnit) TryIncrementCounterBaseOld() {
-//	for _, sprite := range sp.sprites {
-//		mask := sprite.Mask()
-//		if (sp.core.sprExpY & mask) != 0 {
-//			sprite.IncrementCounterBase()
-//		}
-//	}
-//}
