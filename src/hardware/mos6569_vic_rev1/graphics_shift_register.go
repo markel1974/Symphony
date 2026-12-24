@@ -78,18 +78,29 @@ func (r *GraphicsShiftRegister) Load(gBuf, vBuf, cBuf uint8) {
 // multicolor flip-flop is set (held for the next pixel), in hires 3 for a set
 // bit and 0 otherwise; then the register shifts and the flip-flop toggles.
 func (r *GraphicsShiftRegister) Step(multiColor bool) uint8 {
+	return r.StepPixel(multiColor, 3)
+}
+
+// StepPixel is Step with the value of a set hires bit (VICE: 3, or 2 while
+// MCM is latched but its delayed copy is not yet set).
+func (r *GraphicsShiftRegister) StepPixel(multiColor bool, hiresValue uint8) uint8 {
 	if multiColor {
 		if r.mcFlop {
 			r.pixel = r.gBuf >> 6
 		}
 	} else if r.gBuf&0x80 != 0 {
-		r.pixel = 3
+		r.pixel = hiresValue
 	} else {
 		r.pixel = 0
 	}
 	r.gBuf <<= 1
 	r.mcFlop = !r.mcFlop
 	return r.pixel
+}
+
+// ClearMultiColorFlop clears the multicolor flip-flop (MCM rising, pixel 7).
+func (r *GraphicsShiftRegister) ClearMultiColorFlop() {
+	r.mcFlop = false
 }
 
 // VBuf returns the video matrix byte latched with the graphics data.

@@ -67,3 +67,28 @@ func TestMultiColorPixels(t *testing.T) {
 		}
 	}
 }
+
+// TestGraphicsModeLatch: MCM and rising ECM/BMM at pixel 4, falling ECM/BMM
+// at pixel 6, delayed MCM (and multicolor flip-flop clear on MCM rising) at
+// pixel 7 (6569, VICE draw_graphics8).
+func TestGraphicsModeLatch(t *testing.T) {
+	var m GraphicsModeLatch
+	m.Pixel4(0b111) // ECM|BMM|MCM written
+	if m.ColorMode() != 0b111 || m.mcmDelayed != 0 {
+		t.Fatalf("pixel 4: color mode %03b delayed %d", m.ColorMode(), m.mcmDelayed)
+	}
+	if !m.Pixel7() || m.mcmDelayed != 1 {
+		t.Fatalf("pixel 7: MCM rising not reported")
+	}
+	if m.Pixel7() {
+		t.Fatalf("pixel 7: MCM rising reported twice")
+	}
+	m.Pixel4(0b001) // ECM|BMM cleared: falling edges wait for pixel 6
+	if m.ColorMode() != 0b111 {
+		t.Fatalf("falling edge latched at pixel 4: %03b", m.ColorMode())
+	}
+	m.Pixel6(0b001)
+	if m.ColorMode() != 0b001 {
+		t.Fatalf("pixel 6: color mode %03b, want 001", m.ColorMode())
+	}
+}
