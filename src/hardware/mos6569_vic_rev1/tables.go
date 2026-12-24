@@ -1,5 +1,6 @@
 package mos6569
 
+/*
 // _multiExpTable is a pre-calculated lookup table that expands each byte (8 bits) into 16 bits
 // For multicolor expanded sprites: each original pixel becomes 4 final pixels
 // The expansion happens before the bit-plane conversion for efficiency
@@ -74,15 +75,5 @@ var _expTable = []uint16{
 	0xFFC0, 0xFFC3, 0xFFCC, 0xFFCF, 0xFFF0, 0xFFF3, 0xFFFC, 0xFFFF,
 }
 
-// _scCodesAscii maps screen codes to their corresponding ASCII character representations for text processing tasks.
-var _scCodesAscii = []byte{
-	/*   0 -  15 */ '@', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O',
-	/*  16 -  31 */ 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '[', '£', ']', '^', '<',
-	/*  32 -  47 */ ' ', '!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-', '.', '/',
-	/*  48 -  63 */ '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ':', ';', '<', '=', '>', '?',
 
-	/*  64 -  79 */ '@', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O',
-	/*  80 -  95 */ 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '[', '£', ']', '^', '<',
-	/*  96 - 113 */ ' ', '!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-', '.', '/',
-	/* 112 - 127 */ '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ':', ';', '<', '=', '>', '?',
-}
+*/

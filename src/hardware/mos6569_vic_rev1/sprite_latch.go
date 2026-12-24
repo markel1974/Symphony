@@ -60,6 +60,11 @@ func (l *SpriteLatch) GetIndex() int {
 	return l.latchIndex
 }
 
+// GetIndexData returns the latched 24-bit sprite data for the current latch index.
+func (l *SpriteLatch) GetIndexData() uint32 {
+	return l.GetData(l.latchIndex)
+}
+
 // GetData returns the latched 24-bit sprite data for latchIndex, aligned with the MSB at bit 31.
 func (l *SpriteLatch) GetData(latchIndex int) uint32 {
 	return uint32(l.data[latchIndex+latchData0])<<24 | uint32(l.data[latchIndex+latchData1])<<16 | uint32(l.data[latchIndex+latchData2])<<8

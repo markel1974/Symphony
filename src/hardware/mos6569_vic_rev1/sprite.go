@@ -15,6 +15,8 @@ const (
 
 const (
 	dataAlignment = 3
+
+	noReloadMinX = -1 << 30 // noReloadMinX: no pending restriction on the X comparator after a reload.
 )
 
 // Sprite represents a hardware sprite object used for rendering graphical elements on a screen.
@@ -50,9 +52,6 @@ type Sprite struct {
 	sr               *SpriteShiftRegister
 }
 
-// noReloadMinX: no pending restriction on the X comparator after a reload.
-const noReloadMinX = -1 << 30
-
 // NewSprite initializes and returns a new Sprite instance with the provided VIC core, display buffer, and sprite number.
 // It allocates memory for sprite data, sets initial values for counters, and configures the display function.
 func NewSprite(parent references.IComponent, factory references.IComponentFactory, label string, instance int, beam *RasterBeam, collisions *CollisionsUnit, sNum uint8, sMax int) *Sprite {
@@ -62,7 +61,8 @@ func NewSprite(parent references.IComponent, factory references.IComponentFactor
 		beam:             beam,
 		num:              sNum,
 		mask:             uint8(1) << sNum,
-		latch:            NewSpriteLatch(), //make([]int, (LatchCount*LatchOffset)+1),
+		latch:            NewSpriteLatch(),
+		sr:               NewShiftRegister(),
 		counterBase:      0,
 		counterIncrement: 0,
 		counter:          dataCounterLastByte, // Initialize sprite data counter to the last byte.
@@ -70,7 +70,6 @@ func NewSprite(parent references.IComponent, factory references.IComponentFactor
 		max:              sMax,
 		reloadMinX:       noReloadMinX,
 	}
-	sp.sr = NewShiftRegister(sp.latch)
 	sp.reflect = NewSpriteReflect(sp, factory, parent, "sprite", instance, references.IdInternalComponent(label, instance, "Sprite"))
 	return sp
 }
@@ -145,9 +144,7 @@ func (sp *Sprite) Mask() uint8 {
 }
 
 func (sp *Sprite) SetData(bNum int, data uint8) {
-	//latch
 	sp.latch.SetData(bNum, data)
-	//sp.latch[sp.latchIndex+bNum] = int(data)
 	sp.counter = (sp.counter + 1) & dataCounterLastByte
 	if bNum == latchData2 && sp.exhausted {
 		sp.reloaded = true
@@ -332,9 +329,9 @@ func (sp *Sprite) drawRange(latchIndex int, snap *[2]uint32, x0, x1, colStart, x
 	case snap != nil:
 		sp.sr.LoadData(snap[0])
 	case sp.fromFetch:
-		sp.sr.Load(sp.latch.GetIndex())
+		sp.sr.LoadData(sp.latch.GetIndexData())
 	default:
-		sp.sr.Load(latchIndex)
+		sp.sr.LoadData(sp.latch.GetData(latchIndex))
 	}
 
 	draw := false

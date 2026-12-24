@@ -1,13 +1,13 @@
 package mos6569
 
-// SpriteShiftRegister is the sprite shift register: it outputs the 24 bits loaded from the SpriteLatch, one pixel
-// per beam pixel. A pixel is loaded when the X-expansion flip-flop is set (a
+// SpriteShiftRegister is the sprite shift register: it outputs the 24 bits
+// given to LoadData, one pixel per beam pixel. It does not know where the
+// data come from (Sprite takes them from its SpriteLatch). A pixel is loaded when the X-expansion flip-flop is set (a
 // multicolor bit pair only when the multicolor flip-flop is set too), the
 // register shifts when the X-expansion flip-flop is set, and the flip-flop
 // toggles with X expansion or stays set without it. So changing $D01C/$D01D
 // in the middle of a sprite continues from the current bit (spritesplit).
 type SpriteShiftRegister struct {
-	latch    *SpriteLatch
 	data     uint32 // the 24 bits being output, MSB at bit 31
 	shifted  int    // bits already shifted out
 	expFlop  bool   // X-expansion flip-flop: the register shifts only when it is set
@@ -16,9 +16,9 @@ type SpriteShiftRegister struct {
 	residual int    // pixels the pixel register still outputs after the last bit
 }
 
-// NewShiftRegister creates the shift register fed by latch.
-func NewShiftRegister(latch *SpriteLatch) *SpriteShiftRegister {
-	return &SpriteShiftRegister{latch: latch}
+// NewShiftRegister creates an empty sprite shift register.
+func NewShiftRegister() *SpriteShiftRegister {
+	return &SpriteShiftRegister{}
 }
 
 // Reset clears the shift register state.
@@ -41,13 +41,7 @@ func (r *SpriteShiftRegister) Start() {
 	r.residual = 0
 }
 
-// Load takes the 24 bits of latch slot latchIndex as the data being output.
-func (r *SpriteShiftRegister) Load(latchIndex int) {
-	r.data = r.latch.GetData(latchIndex)
-}
-
-// LoadData takes data (24 bits, MSB at bit 31) as the data being output: the
-// latch content saved earlier (SpriteLatch.GetData).
+// LoadData takes data (24 bits, MSB at bit 31) as the data being output.
 func (r *SpriteShiftRegister) LoadData(data uint32) {
 	r.data = data
 }

@@ -12,9 +12,9 @@ func newTestShiftRegister(b0, b1, b2 uint8) *SpriteShiftRegister {
 	l.SetData(latchData0, b0)
 	l.SetData(latchData1, b1)
 	l.SetData(latchData2, b2)
-	r := NewShiftRegister(l)
+	r := NewShiftRegister()
 	r.Start()
-	r.Load(LatchIndex0)
+	r.LoadData(l.GetData(LatchIndex0))
 	return r
 }
 
