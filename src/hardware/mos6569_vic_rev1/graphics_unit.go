@@ -68,10 +68,8 @@ type GraphicsUnit struct {
 	sequencerLastDmaLine  uint16
 	gsr                   *GraphicsShiftRegister // pixel generator of the foreground graphics
 	tail                  *GraphicsColumn        // pixels of the last column generated after the CPU access
-	modeLatch             GraphicsModeLatch      // display mode bits latched inside the cycle
-	gsrLeft               int                    // pixels of the loaded graphics byte not yet output
+	modeLatch             *GraphicsModeLatch     // display mode bits latched inside the cycle
 	backgroundSequencer   []func(int)
-	backgroundColor       []func() uint8 // color of the "0" pixels of each display mode (same index as backgroundSequencer)
 	memoryRead            [memoryUnitSize]func(uint16)
 	textBuffer            *TextBuffer
 }
@@ -112,6 +110,7 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 		badLine:               false,
 		badLineEnabler:        false,
 		textBuffer:            textBuffer,
+		modeLatch:             NewGraphicsModeLatch(),
 		tail:                  NewGraphicsColumnTail(),
 	}
 	for x := range gr.memoryRead {
@@ -122,16 +121,6 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 	gr.gsr = NewGraphicsShiftRegister()
 
 	// backgroundSequencer is a sequence of functions for rendering backgrounds based on the current display mode of GraphicsUnit.
-	gr.backgroundColor = []func() uint8{
-		gr.backgroundColorB0C,            // text standard
-		gr.backgroundColorB0C,            // text multicolor
-		gr.backgroundColorBitmapStandard, // bitmap standard
-		gr.backgroundColorB0C,            // bitmap multicolor
-		gr.backgroundColorECM,            // text ECM
-		gr.backgroundColorInvalid,
-		gr.backgroundColorInvalid,
-		gr.backgroundColorInvalid,
-	}
 	gr.backgroundSequencer = []func(int){
 		gr.drawBackgroundTextStandard,
 		gr.drawBackgroundTextMulticolor,
@@ -321,7 +310,6 @@ func (gr *GraphicsUnit) ResetOffset() {
 	gr.baseOffset = 0
 	gr.drawnEnd = 0
 	gr.tail.Reset()
-	gr.gsrLeft = 0
 }
 
 // CommitCharData processes the character data latch and updates the ECM background color based on bits 7 and 6 of the latch.
@@ -441,9 +429,8 @@ func (gr *GraphicsUnit) DrawBackground() {
 	// The shift register keeps shifting out the rest of the last byte (XSCROLL
 	// > 0): those pixels still take part in the sprite-background collisions,
 	// while the column shows the background (covered by the border on the
-	// chip).
-	for x := gr.baseOffset; gr.gsrLeft > 0; x++ {
-		gr.gsrLeft--
+	// chip). Once empty it shifts only zeros.
+	for x := gr.baseOffset; x < gr.baseOffset+characterPixelWidth && !gr.gsr.Empty(); x++ {
 		if gr.gsr.StepPixel(multiColorPixels(gr.modeLatch.ecmBmm|gr.modeLatch.mcmDelayed, gr.gsr.CBuf()), 3)&2 != 0 {
 			gr.collisions.SetForegroundAt(x)
 		}
@@ -463,9 +450,10 @@ func (gr *GraphicsUnit) DrawBackground() {
 // pixels 0-3 now, pixels 4-7 after the CPU access (flushTail), with the mode
 // bits latched inside the cycle (GraphicsModeLatch). The g-access data are
 // loaded into the shift register at pixel XSCROLL of the column; the pixels
-// before it continue the previous byte, or, if it is exhausted (first column
-// with XSCROLL > 0, XSCROLL increased in the middle of the line), are "0"
-// pixels of the mode (background color).
+// before it continue the previous byte; once that is shifted out the register
+// outputs zeros, i.e. "0" pixels of the mode with the c-data loaded with it
+// (first column with XSCROLL > 0, XSCROLL increased in the middle of the
+// line).
 func (gr *GraphicsUnit) DrawForeground() {
 	gr.flushTail()
 	colStart := gr.baseOffset
@@ -656,38 +644,32 @@ func (gr *GraphicsUnit) pixelColor(src uint8) uint8 {
 //go:nosplit
 func (gr *GraphicsUnit) drawPixels(x0, x1 int) {
 	t := gr.tail
-	m := &gr.modeLatch
+	ml := gr.modeLatch
 	for x := x0; x < x1; x++ {
 		switch x - t.colStart {
 		case 4:
-			m.Pixel4(gr.displayMode)
+			ml.Pixel4(gr.displayMode)
 		case 6:
-			m.Pixel6(gr.displayMode)
+			ml.Pixel6(gr.displayMode)
 		case 7:
-			if m.Pixel7() {
+			if ml.Pixel7() {
 				gr.gsr.ClearMultiColorFlop()
 			}
 		}
 		if t.load && x == t.loadX {
 			gr.gsr.Load(t.gBuf, t.vBuf, t.cBuf)
-			gr.gsrLeft = characterPixelWidth
 			t.load = false
 		}
-		mode := m.ColorMode()
-		if gr.gsrLeft == 0 {
-			gr.beam.Draw(x, gr.backgroundColor[mode]())
-			continue
-		}
-		gr.gsrLeft--
+		mode := ml.ColorMode()
 		// multicolor (bit pairs) with the delayed MCM and BMM or bit 3 of the
 		// color nibble; otherwise hires, value 2 or 3 (2 while MCM is
 		// latched but the delayed MCM is still 0, the $D023 glitch).
-		bmmOrMc := m.ecmBmm&2 != 0 || gr.gsr.CBuf()&8 != 0
+		bmmOrMc := ml.ecmBmm&2 != 0 || gr.gsr.CBuf()&8 != 0
 		var px uint8
 		switch {
-		case m.mcmDelayed != 0 && bmmOrMc:
+		case ml.mcmDelayed != 0 && bmmOrMc:
 			px = gr.gsr.StepPixel(true, 3)
-		case m.mcmDelayed == 0 && bmmOrMc:
+		case ml.mcmDelayed == 0 && bmmOrMc:
 			px = gr.gsr.StepPixel(false, 2)
 		default:
 			px = gr.gsr.StepPixel(false, 3)

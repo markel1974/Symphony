@@ -13,6 +13,11 @@ type GraphicsModeLatch struct {
 	mcmDelayed uint8 // bit 0
 }
 
+// NewGraphicsModeLatch creates a graphics mode latch with all mode bits cleared.
+func NewGraphicsModeLatch() *GraphicsModeLatch {
+	return &GraphicsModeLatch{}
+}
+
 // Pixel4 latches MCM and the rising edges of ECM/BMM.
 func (m *GraphicsModeLatch) Pixel4(mode uint8) {
 	m.mcm = mode & 1

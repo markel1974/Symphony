@@ -98,6 +98,12 @@ func (r *GraphicsShiftRegister) StepPixel(multiColor bool, hiresValue uint8) uin
 	return r.pixel
 }
 
+// Empty reports whether the register and the pixel register are both empty:
+// the register shifts zeros in, so from here on it outputs only 0 pixels.
+func (r *GraphicsShiftRegister) Empty() bool {
+	return r.gBuf == 0 && r.pixel == 0
+}
+
 // ClearMultiColorFlop clears the multicolor flip-flop (MCM rising, pixel 7).
 func (r *GraphicsShiftRegister) ClearMultiColorFlop() {
 	r.mcFlop = false

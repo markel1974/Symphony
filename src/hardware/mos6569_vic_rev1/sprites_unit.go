@@ -28,6 +28,25 @@ const (
 	bitSprite7 = 0x80
 )
 
+// SpriteColumn : the last pixels of the column drawn in the previous
+// cycle (from pixel 4), generated at the start of the next drawing call, so
+// that they see the registers written by the CPU in that cycle.
+type SpriteColumn struct {
+	pending   bool
+	x0, x1    int
+	colStart  int
+	xPos      [spriteNumber]int
+	vc        uint16
+	inDisplay bool
+	dmaPtr    uint8
+	dmaData   uint8
+}
+
+// NewSpriteColumn creates and returns a new SpriteColumn with default state.
+func NewSpriteColumn() *SpriteColumn {
+	return &SpriteColumn{}
+}
+
 // SpritesUnit manages sprite functionalities within the VIC-II system, including rendering, collisions, and DMA operations.
 type SpritesUnit struct {
 	*component.BaseComponent
@@ -70,21 +89,7 @@ type SpritesUnit struct {
 	// (dmaData), one bit per sprite.
 	dmaPtr  uint8
 	dmaData uint8
-	tail    spriteColumnTail
-}
-
-// spriteColumnTail: the last pixels of the column drawn in the previous
-// cycle (from pixel 4), generated at the start of the next drawing call, so
-// that they see the registers written by the CPU in that cycle.
-type spriteColumnTail struct {
-	pending   bool
-	x0, x1    int
-	colStart  int
-	xPos      [spriteNumber]int
-	vc        uint16
-	inDisplay bool
-	dmaPtr    uint8
-	dmaData   uint8
+	tail    *SpriteColumn
 }
 
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
@@ -114,6 +119,7 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		mm1:                sourced(srcMM1, 0),
 		active:             nil,
 		textBuffer:         textBuffer,
+		tail:               NewSpriteColumn(),
 	}
 	s.reflect = NewSpritesUnitReflect(s, factory, parent, "spritesUnit", instance, references.IdInternalComponent(label, instance, "SpritesUnit"))
 	for i := range s.mXc {
@@ -765,7 +771,7 @@ func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, vc uint16, in
 	sp.flushTail()
 	head := x0 + spriteTailPixel
 	sp.drawSprites(x0, head, x0, xPos, sp.dmaPtr, sp.dmaData, vc, inDisplay)
-	t := &sp.tail
+	t := sp.tail
 	t.pending = true
 	t.x0 = head
 	t.x1 = x1
@@ -787,7 +793,7 @@ func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, vc uint16, in
 //
 //go:nosplit
 func (sp *SpritesUnit) flushTail() {
-	t := &sp.tail
+	t := sp.tail
 	if !t.pending {
 		return
 	}

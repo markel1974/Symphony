@@ -67,7 +67,6 @@ An element that does not pass the test is technical debt: it is listed below, wi
 | Element | Why it exists | Hardware structure that replaces it |
 |---|---|---|
 | `GraphicsColumn`, `spriteColumnTail` | pixels 4-7 of a cycle are generated after the CPU access | the two halves of the cycle, φ1 (pixels 0-3) and φ2 (pixels 4-7, CPU bus access) |
-| `GraphicsUnit.gsrLeft` | counts the graphics pixels still to output | the graphics shift register shifts zeros: the residue ends when it is empty |
 | `RasterBeam.Patch`, `colorWriteDelay` | correct colors already drawn when a color register is written | the color resolution stage: the pixel carries the register, resolved one pixel later |
 | `CollisionsUnit.bgrBuffer` (line buffer) | foreground mask for the sprite-background collisions | the priority bit travelling with the pixel |
 | `TextBuffer`, sprite marker `'*'` | debugging aid | none (instrumentation, to be kept outside the chip model) |
