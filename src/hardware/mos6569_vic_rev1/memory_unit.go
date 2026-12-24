@@ -136,6 +136,11 @@ func (m *MemoryUnit) ReadCpuDataBus() uint8 {
 	return m.readCpuDataBus()
 }
 
+// ReadIdle performs the idle access ($3FFF) and returns its byte.
+func (m *MemoryUnit) ReadIdle() uint8 {
+	return m.ReadByte(0x3fff)
+}
+
 // AccessIdle performs idle access by reading from the memory address 0x3FFF using the ReadByte method.
 func (m *MemoryUnit) AccessIdle() {
 	_ = m.ReadByte(0x3fff)

@@ -188,17 +188,6 @@ func (sp *Sprite) isHalted() bool {
 	return sp.halted
 }
 
-// dmaLoad applies at once the data cycle of the sprite DMA when no pixels
-// are generated (lines outside the displayed area): the sprite is
-// deactivated, the halt ends and the shift register takes the data registers.
-//
-//go:nosplit
-func (sp *Sprite) dmaLoad() {
-	sp.active = false
-	sp.halted = false
-	sp.sr.LoadData(sp.latch.GetData())
-}
-
 // clearMultiColorFlop resets the multicolor flip-flop of the shift register:
 // on the 6569 this happens when the sprite's $D01C bit toggles (latched at
 // pixel 7 of a cycle).

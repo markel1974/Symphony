@@ -321,6 +321,17 @@ func (s *RasterBeam) ColumnStart() int {
 	return s.columnStart
 }
 
+// EndLine ends the line: a displayed line goes to the video output (Commit),
+// the others are dropped.
+func (s *RasterBeam) EndLine(displayed bool) {
+	if displayed {
+		s.Commit()
+		return
+	}
+	s.resolved = 0
+	s.drawnEnd = 0
+}
+
 // Commit transfers the completed scanline from the internal buffer to the final display buffer.
 // This should be called once at the very end of a scanline's rendering cycle.
 func (s *RasterBeam) Commit() {

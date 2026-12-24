@@ -5,6 +5,10 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
+// collisionClearHalves: a read of $D01E/$D01F in φ2 of a cycle keeps the
+// collisions cleared through φ2 of that cycle and φ1 of the next one.
+const collisionClearHalves = 2
+
 // CollisionsUnit is the collision logic of the pixel output and the collision
 // registers $D01E/$D01F. At every pixel the chip sees together the priority
 // bit of the graphics pixel (foreground: pixel value "1x") and the outputs of
@@ -14,14 +18,16 @@ import (
 // cleared at every new column (NewColumn).
 type CollisionsUnit struct {
 	*component.BaseComponent
-	reflect     *CollisionsUnitReflect
-	irqEmit     func(irq uint8)
-	bgrState    uint8                      // bgrState represents the collision state of all graphics in the current line.
-	sprState    uint8                      // sprState represent the state and collision mask of all active sprites in the current line.
-	spr2BgrClx  uint8                      // spr2BgrClx sprite to background collision
-	spr2SprClx  uint8                      // spr2SprClx sprite to sprite collision
-	foreground  uint8                      // priority bit of the graphics pixels of the column (bit 7: pixel 0)
-	sprPresence [characterPixelWidth]uint8 // sprites with a non-transparent pixel at each pixel of the column
+	reflect         *CollisionsUnitReflect
+	irqEmit         func(irq uint8)
+	bgrState        uint8                      // bgrState represents the collision state of all graphics in the current line.
+	sprState        uint8                      // sprState represent the state and collision mask of all active sprites in the current line.
+	spr2BgrClx      uint8                      // spr2BgrClx sprite to background collision
+	spr2SprClx      uint8                      // spr2SprClx sprite to sprite collision
+	clearSprite     uint8                      // half cycles left of the clear of $D01E started by a read
+	clearBackground uint8                      // half cycles left of the clear of $D01F started by a read
+	foreground      uint8                      // priority bit of the graphics pixels of the column (bit 7: pixel 0)
+	sprPresence     [characterPixelWidth]uint8 // sprites with a non-transparent pixel at each pixel of the column
 }
 
 // NewCollisions creates and returns a new CollisionsUnit instance, associated with the given VIC core.
@@ -68,9 +74,15 @@ func (c *CollisionsUnit) Reset() {
 }
 
 // RetrieveSprite2Sprite reads and clears the sprite-to-sprite collision state, returning its value as an 8-bit unsigned integer.
+//
+// The read clears the register and the collisions still on their way to it:
+// the clear lasts until the end of φ1 of the next cycle (VICE
+// clear_collisions, applied after the next drawn cycle; spritevssprite).
 func (c *CollisionsUnit) RetrieveSprite2Sprite() uint8 {
 	ret := c.spr2SprClx
 	c.spr2SprClx = 0 // Operand and clear
+	c.sprState = 0
+	c.clearSprite = collisionClearHalves
 	return ret
 }
 
@@ -79,7 +91,25 @@ func (c *CollisionsUnit) RetrieveSprite2Background() uint8 {
 	// Sprite-background collision
 	ret := c.spr2BgrClx
 	c.spr2BgrClx = 0 // Operand and clear
+	c.bgrState = 0
+	c.clearBackground = collisionClearHalves
 	return ret
+}
+
+// EndPhase1 is called at the end of φ1 of every cycle (start of VIC.Emulate,
+// before the φ2 half of the column is generated): it counts down the clear
+// started by a read of $D01E/$D01F.
+//
+//go:nosplit
+func (c *CollisionsUnit) EndPhase1() {
+	if c.clearSprite != 0 {
+		c.clearSprite--
+		c.sprState = 0
+	}
+	if c.clearBackground != 0 {
+		c.clearBackground--
+		c.bgrState = 0
+	}
 }
 
 // SetSprite updates the sprite-to-sprite collision state with the specified value.
@@ -113,6 +143,9 @@ func (c *CollisionsUnit) NewColumn() {
 // SetSprite2BackgroundPresence sets a collision bit for bgrState by performing a bitwise OR operation with the given bit.
 // 'sBit' is a bitmask representing the sprite that collided with the background (1, 2, 4, 8, 16, 32, 64, 128).
 func (c *CollisionsUnit) SetSprite2BackgroundPresence(sBit uint8) {
+	if c.clearBackground != 0 {
+		return // cleared by a read of $D01F
+	}
 	// Set the corresponding bit in the 'bgrState' collision result.
 	c.bgrState |= sBit
 }
@@ -126,6 +159,9 @@ func (c *CollisionsUnit) SetSprite2SpritePresence(index int, spriteBit uint8) bo
 	c.sprPresence[idx] = sBitPresence | spriteBit
 	if sBitPresence == 0 {
 		return false
+	}
+	if c.clearSprite != 0 {
+		return true // cleared by a read of $D01E
 	}
 	// If any sprite is already present at this pixel, update the collision mask
 	// with both the previously present sprite(s) and the new sprite.

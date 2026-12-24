@@ -18,6 +18,7 @@ package testbench
 //
 //	VICE_TESTS=substr   run only the tests whose path contains substr
 //	VICE_OUT=dir        save our frame of the failed screenshot tests as PNG
+//	VICE_MEM=from-to    with VICE_OUT: also save RAM $from-$to (hex) of the failed exitcode tests
 //
 // The test does not fail on a failed VICE test: it reports the results
 // (pass/fail list and totals) and writes them to testdata/vice-testprogs/results-vicii.txt.
@@ -271,6 +272,16 @@ func runViceTest(t *testing.T, v viceTest) viceResult {
 				sb.WriteByte('\n')
 			}
 			_ = os.WriteFile(filepath.Join(out, base+"-screen.txt"), []byte(sb.String()), 0o644)
+			if rng := os.Getenv("VICE_MEM"); rng != "" {
+				var from, to uint32
+				if _, err := fmt.Sscanf(rng, "%x-%x", &from, &to); err == nil && from <= to && to <= 0xffff {
+					mem := make([]byte, 0, to-from+1)
+					for a := from; a <= to; a++ {
+						mem = append(mem, m.ram.Read(uint16(a)))
+					}
+					_ = os.WriteFile(filepath.Join(out, base+"-mem.bin"), mem, 0o644)
+				}
+			}
 		}
 	case "screenshot":
 		f, err := os.Open(v.refImage)

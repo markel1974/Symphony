@@ -61,6 +61,7 @@ type VIC struct {
 	aecLowNextCycle uint64 // aecLowNextCycle represents the counter for the next cycle in the AEC low-level operation.
 	vBlankNextCycle bool   // vBlankNextCycle indicates whether the next cycle will trigger a vertical blanking interval (vBlank) in the display.
 	drawLine        bool
+	busPhi2         uint8 // VIC internal data bus in φ2: a CPU access to a VIC register drives it, $FF otherwise (VICE last_bus_phi2)
 	textBuffer      *TextBuffer
 }
 
@@ -129,6 +130,7 @@ func (vic *VIC) Bind(socket references.IMos6569Socket) error {
 	vic.borders.SetDYBottom(sequencer.GetRow24YStop())
 	vic.vBlankNextCycle = false
 	vic.drawLine = false
+	vic.busPhi2 = 0xff
 	vic.cfg.Bind(vic.configChanged)
 
 	if err := vic.beam.Setup(); err != nil {
@@ -201,6 +203,9 @@ func (vic *VIC) configChanged() {
 func (vic *VIC) Emulate() {
 	// φ2 of the previous cycle: the CPU access is over (the CPU is emulated
 	// after the VIC in every cycle), pixels 4-7 of its column are generated.
+	vic.collisions.EndPhase1()
+	vic.sprites.Phase2Access(vic.busPhi2)
+	vic.busPhi2 = 0xff // the internal bus is pulled up in every cycle
 	vic.graphics.Phase2()
 	vic.sprites.Phase2()
 	vic.borders.Phase2()
@@ -325,13 +330,16 @@ func (vic *VIC) ReadCR2() uint8 {
 //
 //go:nosplit
 func (vic *VIC) ReadRegister(addr uint16) uint8 {
-	return vic.reads[uint8(addr)]()
+	data := vic.reads[uint8(addr)]()
+	vic.busPhi2 = data
+	return data
 }
 
 // WriteRegister writes data to a register at the specified address, handling various control and memory settings.
 //
 //go:nosplit
 func (vic *VIC) WriteRegister(addr uint16, data uint8) {
+	vic.busPhi2 = data
 	vic.writes[uint8(addr)](data)
 }
 

@@ -31,48 +31,26 @@ const (
 	spriteLatchMcPixel = 7
 )
 
-// SpriteColumn : the beam column of the cycle between its φ1 half (pixels
-// 0-3, DrawColumn/StepHBlank/StepOffscreen) and its φ2 half (pixels 4-7,
-// Phase2): its position, the cycle flags of the sprite DMA (VICE
-// cycle_flags_pipe) and the X comparator values of the cycle. The comparators
-// keep the X registers of the start of the cycle for the whole column: a CPU
-// write to X is seen from the next cycle (comparing the current registers in
-// φ2 breaks spritesplit/ss-xpos and spritex/testsuite).
-type SpriteColumn struct {
-	pending   bool
-	x0, x1    int
-	colStart  int
-	xPos      [spriteNumber]int
-	vc        uint16
-	inDisplay bool
-	dmaPtr    uint8
-	dmaData   uint8
-}
-
-// NewSpriteColumn creates and returns a new SpriteColumn with default state.
-func NewSpriteColumn() *SpriteColumn {
-	return &SpriteColumn{}
-}
-
 // SpritesUnit manages sprite functionalities within the VIC-II system, including rendering, collisions, and DMA operations.
 type SpritesUnit struct {
 	*component.BaseComponent
-	reflect            *SpritesUnitReflect
-	memory             *MemoryUnit
-	collisions         *CollisionsUnit // collisions manages sprite collision detection within the SpritesUnit.
-	beam               *RasterBeam
+	reflect    *SpritesUnitReflect
+	memory     *MemoryUnit
+	collisions *CollisionsUnit // collisions manages sprite collision detection within the SpritesUnit.
+	beam       *RasterBeam
+	//TODO SAME OBJECT sprites mXx mXy  mXc
 	sprites            []*Sprite // sprites stores pointers to all Sprite instances managed by the SpritesUnit.
+	mXx                []uint16  // VIC registers [m0x - m1x - m2x - m3x - m4x - m5x - m6x - m7x]
+	mXy                []uint8   // VIC registers [m0y - m1y - m2y - m3y - m4y - m5y - m6y - m7y]
+	mXc                []uint8   // VIC registers [m0c - m1c - m2c - m3c - m4c - m5c - m6c - m7c]
 	dmaFlags           uint8     // dmaFlags represents the active Direct MemoryUnit Access (DMA) flags for sprite operations in the current cycle.
 	spriteFlags        uint8     // spriteFlags represents the combined state of sprite display activity for the current line in the VIC-II system.
-	lineFlags          uint8     // lineFlags: sprites displayed on the current raster line (latched at cycle 1, equal to spriteFlags after cycle 57)
+	lineFlags          uint8     // lineFlags: sprites pending for the X comparator (VICE sprite_pending_bits), set from the display check at pixel 4 of its cycle (58)
 	lineWidth          int       // lineWidth: drawn pixels per line
 	xLimit             int       // xLimit: sprites with X >= xLimit are never displayed (X comparator range)
 	currentSpriteFlags uint8     // currentSpriteFlags represents the active display flags for sprites, updated based on their DMA state and counters.
 	yExpansion         uint8     // 8 sprite y expansion FlipFlops
 	dmaStartedCycle55  uint8     // sprites whose DMA turned on in cycle 55 Phi1 (keep yExpansion reset across cycle 55 Phi2)
-	mXx                []uint16  // VIC registers [m0x - m1x - m2x - m3x - m4x - m5x - m6x - m7x]
-	mXy                []uint8   // VIC registers [m0y - m1y - m2y - m3y - m4y - m5y - m6y - m7y]
-	mXc                []uint8   // VIC registers [m0c - m1c - m2c - m3c - m4c - m5c - m6c - m7c]
 	mx8                uint8     // VIC register
 	mmc                uint8     // VIC register
 	mxe                uint8     // VIC register
@@ -94,9 +72,11 @@ type SpritesUnit struct {
 	// Sprite DMA cycles of the column of this cycle (VICE cycle flags):
 	// p-access cycle (dmaPtr) and cycle of the second and third s-access
 	// (dmaData), one bit per sprite.
-	dmaPtr  uint8
-	dmaData uint8
-	tail    *SpriteColumn // the column of this cycle, completed in φ2
+	dmaPtr       uint8
+	dmaData      uint8
+	displayCheck bool             // display check in this cycle (cycle 58)
+	phi2         spritePhi2Access // s-access of φ2 of this cycle
+	tail         *SpriteColumn    // the column of this cycle, completed in φ2
 }
 
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
@@ -182,11 +162,6 @@ func (sp *SpritesUnit) Reset() {
 }
 
 func (sp *SpritesUnit) Prepare() {
-	// Sprites displayed on this line (pending for the X comparator):
-	// currentSpriteFlags does not change from cycle 58 of the previous line
-	// to cycle 57 of this one, where it becomes spriteFlags. A sprite still
-	// running past cycle 63 continues into cycle 1.
-	sp.lineFlags = sp.currentSpriteFlags
 	if sp.lineFlags|sp.activeSprites() != 0 {
 		sp.collisions.Prepare()
 	}
@@ -208,22 +183,15 @@ func (sp *SpritesUnit) activeSprites() uint8 {
 // DMAPointerCycle marks the cycle of the p-access of sprite sNum (its shift
 // register is halted from pixel 3). It happens in every line, whether the
 // sprite DMA is on or not.
-func (sp *SpritesUnit) DMAPointerCycle(sNum uint8, drawLine bool) {
-	if drawLine {
-		sp.dmaPtr |= 1 << sNum
-	}
+func (sp *SpritesUnit) DMAPointerCycle(sNum uint8) {
+	sp.dmaPtr |= 1 << sNum
 }
 
 // DMADataCycle marks the cycle of the second and third s-access of sprite
 // sNum (deactivated at pixel 2, shift register loaded from the data
-// registers at pixel 4, halt ended before pixel 7). On a line without pixel
-// generation the effects are applied at once.
-func (sp *SpritesUnit) DMADataCycle(sNum uint8, drawLine bool) {
-	if drawLine {
-		sp.dmaData |= 1 << sNum
-		return
-	}
-	sp.sprites[sNum].dmaLoad()
+// registers at pixel 4, halt ended before pixel 7).
+func (sp *SpritesUnit) DMADataCycle(sNum uint8) {
+	sp.dmaData |= 1 << sNum
 }
 
 // ReadMM0 returns the mm0 value of the sprite with the upper nibble set to 0xf.
@@ -608,17 +576,52 @@ func (sp *SpritesUnit) ReadData(bNum int) {
 	sp.active.SetData(bNum, data)
 }
 
-// ReadDataPhi2 is an s-access in φ2 (bytes 0 and 2). In the 3 cycles after
-// BA went low AEC is still high: the CPU drives the bus, the VIC does not read
-// the memory and takes $ff (VICE last_bus_phi2), while the data counter
-// advances anyway. This happens when the DMA of sprite 0 is turned on only by
-// the check of cycle 56 (spriteenable2: $ff as first byte).
-func (sp *SpritesUnit) ReadDataPhi2(bNum int, aecLow bool) {
-	if aecLow {
-		sp.ReadData(bNum)
+// Phi2Access records the s-access of sprite sNum in φ2 of this cycle (byte
+// bNum, 0 or 2). φ2 comes after the CPU access, so it is completed by
+// Phase2Access at the start of the next VIC.Emulate.
+func (sp *SpritesUnit) Phi2Access(sNum uint8, bNum int, aecLow bool) {
+	sp.phi2 = spritePhi2Access{pending: true, sNum: sNum, bNum: bNum, aecLow: aecLow}
+}
+
+// Phase2Access completes the s-access of φ2 (VICE sprite_dma_cycle_0/2). With
+// the sprite DMA on and AEC low the VIC reads the memory; otherwise the CPU
+// owns the bus (the 3 cycles after BA went low, or no DMA at all) and the
+// data register takes the VIC internal bus: the value of a CPU access to a
+// VIC register in this cycle, $FF otherwise (spriteenable2, sb_sprite_fetch).
+// The data counter advances only with the DMA on.
+//
+//go:nosplit
+func (sp *SpritesUnit) Phase2Access(bus uint8) {
+	a := &sp.phi2
+	if !a.pending {
 		return
 	}
-	sp.active.SetData(bNum, 0xff)
+	a.pending = false
+	sprite := sp.sprites[a.sNum]
+	if sp.dmaFlags&sprite.Mask() == 0 {
+		sprite.latch.SetData(a.bNum, bus)
+		return
+	}
+	if a.aecLow {
+		bus = sp.memory.ReadByte((sprite.counter & dataCounterLastByte) | sprite.ptr)
+	}
+	sprite.SetData(a.bNum, bus)
+}
+
+// IdleData is the s-access of φ1 (byte 1) of sprite sNum without the sprite
+// DMA: the VIC does its idle access and the data register takes its byte
+// (VICE vicii_fetch_idle).
+func (sp *SpritesUnit) IdleData(sNum uint8, data uint8) {
+	sp.sprites[sNum].latch.SetData(latchData1, data)
+}
+
+// spritePhi2Access: the s-access of φ2 of the cycle, completed after the CPU
+// access.
+type spritePhi2Access struct {
+	pending bool
+	sNum    uint8
+	bNum    int
+	aecLow  bool
 }
 
 // UpdateDMA updates the Direct MemoryUnit Access (DMA) flags for sprites at the current raster line position.
@@ -685,6 +688,9 @@ func (sp *SpritesUnit) PrepareSpriteFlags(rasterY uint16) {
 			sp.currentSpriteFlags |= mask
 		}
 	}
+	// the result becomes the set of pending sprites at pixel 4 of the column
+	// of this cycle (Phase2)
+	sp.displayCheck = true
 }
 
 // CommitSpriteFlags updates the display flags for sprites by checking and clearing flags based on DMA activity status.
@@ -784,8 +790,10 @@ func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, vc uint16, in
 	t.inDisplay = inDisplay
 	t.dmaPtr = sp.dmaPtr
 	t.dmaData = sp.dmaData
+	t.displayCheck = sp.displayCheck
 	sp.dmaPtr = 0
 	sp.dmaData = 0
+	sp.displayCheck = false
 }
 
 // Phase2 generates the φ2 half of the column of the cycle (pixels 4-7),
@@ -801,6 +809,13 @@ func (sp *SpritesUnit) Phase2() {
 		return
 	}
 	t.pending = false
+	// pixel 4 of the cycle of the display check: the sprites displayed on
+	// the next line become pending (VICE sprite_pending_bits), so a sprite
+	// whose X is still ahead of the beam starts on this line with the data
+	// just fetched (sb_sprite_fetch, spritegap)
+	if t.displayCheck {
+		sp.lineFlags = sp.currentSpriteFlags
+	}
 	p6 := t.colStart + spriteLatchPixel
 	p7 := t.colStart + spriteLatchMcPixel
 	// pixels 4-5: bits latched in the previous cycle
