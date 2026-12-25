@@ -30,6 +30,13 @@ func (t *GraphicsColumn) Update(colStart, loadX int, gBuf, vBuf, cBuf uint8) {
 	t.cBuf = cBuf
 }
 
+// UpdateDrain starts a drain column at colStart without reloading vBuf/cBuf.
+func (t *GraphicsColumn) UpdateDrain(colStart int) {
+	t.pending = true
+	t.colStart = colStart
+	t.load = false
+}
+
 // Reset clears the column in progress.
 func (t *GraphicsColumn) Reset() {
 	t.pending = false

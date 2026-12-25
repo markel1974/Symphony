@@ -115,10 +115,8 @@ func (vic *VIC) phi1Sprite3DMAPhase1AndInit() {
 	}
 	vic.sprites.DMAPointerCycle(3)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
-	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
-		vic.sprites.ActivateSprite(3)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
-	}
+	vic.sprites.ActivateSprite(3)
+	vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	vic.sprites.Phase2AccessStart(3, 0, vic.aecLow)
 	vic.sprites.StepHBlank(-96)
 	if vic.sprites.GetDMAFlag(bitSprite3|bitSprite4) == 0 {
@@ -172,10 +170,8 @@ func (vic *VIC) phi1Sprite3DMAPhase2AndVBlank() {
 func (vic *VIC) phi1Sprite4DMAPhase1() {
 	vic.sprites.DMAPointerCycle(4)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
-	if vic.sprites.GetDMAFlag(bitSprite4) != 0 {
-		vic.sprites.ActivateSprite(4)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
-	}
+	vic.sprites.ActivateSprite(4)
+	vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	vic.sprites.Phase2AccessStart(4, 0, vic.aecLow)
 	vic.sprites.StepHBlank(-80)
 	if vic.sprites.GetDMAFlag(bitSprite4|bitSprite5) == 0 {
@@ -210,10 +206,8 @@ func (vic *VIC) phi1Sprite4DMAPhase2() {
 func (vic *VIC) phi1Sprite5DMAPhase1() {
 	vic.sprites.DMAPointerCycle(5)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
-	if vic.sprites.GetDMAFlag(bitSprite5) != 0 {
-		vic.sprites.ActivateSprite(5)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
-	}
+	vic.sprites.ActivateSprite(5)
+	vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	vic.sprites.Phase2AccessStart(5, 0, vic.aecLow)
 	vic.sprites.StepHBlank(-64)
 	if vic.sprites.GetDMAFlag(bitSprite5|bitSprite6) == 0 {
@@ -248,10 +242,8 @@ func (vic *VIC) phi1Sprite5DMAPhase2() {
 func (vic *VIC) phi1Sprite6DMAPhase1() {
 	vic.sprites.DMAPointerCycle(6)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
-	if vic.sprites.GetDMAFlag(bitSprite6) != 0 {
-		vic.sprites.ActivateSprite(6)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
-	}
+	vic.sprites.ActivateSprite(6)
+	vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	vic.sprites.Phase2AccessStart(6, 0, vic.aecLow)
 	vic.sprites.StepHBlank(-48)
 	if vic.sprites.GetDMAFlag(bitSprite6|bitSprite7) == 0 {
@@ -283,10 +275,8 @@ func (vic *VIC) phi1Sprite6DMAPhase2() {
 func (vic *VIC) phi1Sprite7DMAPhase1() {
 	vic.sprites.DMAPointerCycle(7)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
-	if vic.sprites.GetDMAFlag(bitSprite7) != 0 {
-		vic.sprites.ActivateSprite(7)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
-	}
+	vic.sprites.ActivateSprite(7)
+	vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	vic.sprites.Phase2AccessStart(7, 0, vic.aecLow)
 	vic.sprites.StepHBlank(-32)
 	if vic.sprites.GetDMAFlag(bitSprite7) == 0 {
@@ -499,7 +489,7 @@ func (vic *VIC) phi1TeardownCommitSpriteFlags() {
 	vic.borders.Column40Apply()
 	vic.sprites.CommitSpriteFlags()
 	vic.borders.BeginColumn(vic.currPhi1.cycleBorder)
-	vic.drawColumnBackground()
+	vic.drawColumnDrain()
 	vic.memory.AccessIdle()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite1) != 0 {
@@ -517,10 +507,8 @@ func (vic *VIC) phi1Sprite0DMAPhase1AndScanLineEnd() {
 	vic.sprites.PrepareSpriteFlags(vic.rasterY)
 	vic.borders.BeginColumn(vic.currPhi1.cycleBorder)
 	vic.drawColumnBackground()
-	if vic.sprites.GetDMAFlag(bitSprite0) != 0 {
-		vic.sprites.ActivateSprite(0)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
-	}
+	vic.sprites.ActivateSprite(0)
+	vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	vic.sprites.Phase2AccessStart(0, 0, vic.aecLow)
 	vic.graphics.TryAcquireDisplayAccessOnScanlineEnd()
 	vic.rasterX += 8
@@ -557,12 +545,8 @@ func (vic *VIC) phi1Sprite1DMAPhase1() {
 	vic.borders.BeginColumn(vic.currPhi1.cycleBorder)
 	vic.drawColumnBackground()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
-	if vic.sprites.GetDMAFlag(bitSprite1) != 0 {
-		vic.sprites.ActivateSprite(1)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
-	} else {
-		vic.memory.AccessIdle()
-	}
+	vic.sprites.ActivateSprite(1)
+	vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	vic.sprites.Phase2AccessStart(1, 0, vic.aecLow)
 	if vic.sprites.GetDMAFlag(bitSprite1|bitSprite2) == 0 {
 		vic.ClearBALow()
@@ -598,10 +582,8 @@ func (vic *VIC) phi1Sprite1DMAPhase2() {
 func (vic *VIC) phi1Sprite2DMAPhase1() {
 	vic.sprites.DMAPointerCycle(2)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
-	if vic.sprites.GetDMAFlag(bitSprite2) != 0 {
-		vic.sprites.ActivateSprite(2)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
-	}
+	vic.sprites.ActivateSprite(2)
+	vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	vic.sprites.Phase2AccessStart(2, 0, vic.aecLow)
 	vic.sprites.StepOffscreen(8)
 	if vic.sprites.GetDMAFlag(bitSprite2|bitSprite3) == 0 {

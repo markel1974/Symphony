@@ -30,6 +30,7 @@ type Interrupts struct {
 	irqLatch              uint8  // irqLatch holds an 8-bit value that latches the IRQ (Interrupt Request) configuration.
 	irqMask               uint8  // irqMask represents an 8-bit mask used for interrupt request (IRQ) management.
 	irqRaster             uint16 // Interrupt raster line
+	rasterMatch           bool   // Edge-detector state of the RASTER == irqRaster comparator
 	socketIRQTrigger      func()
 	socketIRQClearTrigger func()
 }
@@ -117,11 +118,13 @@ func (i *Interrupts) ReadLatch() uint8 {
 	return i.irqLatch | 0x70
 }
 
-// VerifyRasterY checks if the given rasterY line matches the configured irqRaster line and triggers an IRQ if they match.
+// VerifyRasterY evaluates the edge-triggered RASTER == irqRaster comparator on a line transition.
 func (i *Interrupts) VerifyRasterY(rasterY uint16) {
-	if i.irqRaster == rasterY {
+	match := i.irqRaster == rasterY
+	if match && !i.rasterMatch {
 		i.Emit(irqRasterBit)
 	}
+	i.rasterMatch = match
 }
 
 // WriteRasterLow updates the low byte of the IRQ raster line with the given 8-bit data and triggers raster settings.
@@ -136,14 +139,14 @@ func (i *Interrupts) WriteRasterHigh(rasterY uint16, data uint16) {
 	i.irqRasterSet(rasterY, irqRaster)
 }
 
-// irqRasterSet updates the IRQ raster line if it differs from the current value and triggers the interrupt if necessary.
+// irqRasterSet updates the IRQ raster line and triggers a raster IRQ only on a false -> true rising edge.
 func (i *Interrupts) irqRasterSet(rasterY uint16, irqRaster uint16) {
-	if irqRaster != i.irqRaster {
-		if rasterY == irqRaster {
-			i.Emit(irqRasterBit)
-		}
-		i.irqRaster = irqRaster
+	i.irqRaster = irqRaster
+	match := irqRaster == rasterY
+	if match && !i.rasterMatch {
+		i.Emit(irqRasterBit)
 	}
+	i.rasterMatch = match
 }
 
 // irqVerify verifies the IRQ configuration by checking the current irqLatch against irqMask and updates irqLatch accordingly.

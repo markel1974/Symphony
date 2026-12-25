@@ -280,6 +280,18 @@ func (vic *VIC) lightPenState() uint8 {
 	return vic.lightPenPin
 }
 
+// comparatorRasterY returns the active raster line seen by the 6569 raster IRQ
+// comparator during CPU φ2 writes: in cycle 63 φ2 (currPhi1.cycle == 1), the
+// internal raster counter is already transitioning to the next line.
+//
+//go:nosplit
+func (vic *VIC) comparatorRasterY() uint16 {
+	if vic.currPhi1.cycle == 1 && vic.rasterY < vic.rasterYMax {
+		return vic.rasterY + 1
+	}
+	return vic.rasterY
+}
+
 // ReadRasterY returns the current raster Y position as an 8-bit unsigned integer.
 func (vic *VIC) ReadRasterY() uint8 {
 	return uint8(vic.rasterY)
@@ -308,7 +320,7 @@ func (vic *VIC) WriteCR1(data uint8) {
 	//rst8 := (vic.cr1 & 0x80) != 0
 	displayMode := ((vic.cr1 & 0x60) | (vic.cr2 & 0x10)) >> 4 //cr1 bit 5-6 (BMM|ECM)| cr2 bit 4 (MCM)
 	vic.graphics.SetDisplayMode(displayMode)
-	vic.interrupts.WriteRasterHigh(vic.rasterY, (uint16(vic.cr1)&0x80)<<1)
+	vic.interrupts.WriteRasterHigh(vic.comparatorRasterY(), (uint16(vic.cr1)&0x80)<<1)
 
 	vic.graphics.BadLineVerify(vic.rasterY, vic.borders.GetDen())
 }
@@ -433,21 +445,21 @@ func (vic *VIC) createWriteRegister() [RegisterCount]func(uint8) {
 	writes[0x0e] = vic.sprites.WriteMXx7
 	writes[0x0f] = vic.sprites.WriteMXy7
 	writes[0x10] = vic.sprites.WriteMX8
-	writes[0x11] = vic.WriteCR1                                                          // Control register 1
-	writes[0x12] = func(data uint8) { vic.interrupts.WriteRasterLow(vic.rasterY, data) } // Raster counter low
-	writes[0x13] = vic.lightPen.WriteX                                                   // Light pen X
-	writes[0x14] = vic.lightPen.WriteY                                                   // Light pen Y
-	writes[0x15] = vic.sprites.WriteMe                                                   // Sprite enabled
-	writes[0x16] = vic.WriteCR2                                                          // Control register 2
-	writes[0x17] = vic.sprites.WriteMYe                                                  // Sprite Y expansion
-	writes[0x18] = vic.memory.SetVABase                                                  // MemoryUnit pointers
-	writes[0x19] = vic.interrupts.WriteLatch                                             // IRQ Latch
-	writes[0x1a] = vic.interrupts.WriteMask                                              // IRQ mask
-	writes[0x1b] = vic.sprites.WriteMDp                                                  // Sprite data priority
-	writes[0x1c] = vic.sprites.WriteMMc                                                  // Sprite Color
-	writes[0x1d] = vic.sprites.WriteMXe                                                  // Sprite X expansion
-	writes[0x1e] = vic.collisions.SetSprite                                              // Sprite-sprite collision
-	writes[0x1f] = vic.collisions.SetBackground                                          // Sprite-background collision
+	writes[0x11] = vic.WriteCR1                                                                      // Control register 1
+	writes[0x12] = func(data uint8) { vic.interrupts.WriteRasterLow(vic.comparatorRasterY(), data) } // Raster counter low
+	writes[0x13] = vic.lightPen.WriteX                                                               // Light pen X
+	writes[0x14] = vic.lightPen.WriteY                                                               // Light pen Y
+	writes[0x15] = vic.sprites.WriteMe                                                               // Sprite enabled
+	writes[0x16] = vic.WriteCR2                                                                      // Control register 2
+	writes[0x17] = vic.sprites.WriteMYe                                                              // Sprite Y expansion
+	writes[0x18] = vic.memory.SetVABase                                                              // MemoryUnit pointers
+	writes[0x19] = vic.interrupts.WriteLatch                                                         // IRQ Latch
+	writes[0x1a] = vic.interrupts.WriteMask                                                          // IRQ mask
+	writes[0x1b] = vic.sprites.WriteMDp                                                              // Sprite data priority
+	writes[0x1c] = vic.sprites.WriteMMc                                                              // Sprite Color
+	writes[0x1d] = vic.sprites.WriteMXe                                                              // Sprite X expansion
+	writes[0x1e] = vic.collisions.SetSprite                                                          // Sprite-sprite collision
+	writes[0x1f] = vic.collisions.SetBackground                                                      // Sprite-background collision
 	writes[0x20] = vic.borders.WriteEc
 	writes[0x21] = vic.graphics.WriteB0c
 	writes[0x22] = vic.graphics.WriteB1c
@@ -474,6 +486,24 @@ func (vic *VIC) drawColumnBackground() {
 	x0 := vic.graphics.offset()
 	vic.beam.BeginColumn(x0)
 	vic.graphics.DrawBackground()
+	vc, da := vic.graphics.GetDisplayAccess()
+	vic.sprites.DrawColumn(vc, da, x0)
+	vic.borders.DrawColumn()
+}
+
+// drawColumnDrain generates the φ1 half of Cycle 57 PAL / 59 NTSC, shifting
+// out any remaining XSCROLL pixels of the 40th character when the right border
+// is opened (φ2: SequencerPhi2).
+//
+//go:nosplit
+func (vic *VIC) drawColumnDrain() {
+	x0 := vic.graphics.offset()
+	vic.beam.BeginColumn(x0)
+	if vic.graphics.InhibitGraphics() {
+		vic.graphics.DrawBackground()
+	} else {
+		vic.graphics.DrawDrain()
+	}
 	vc, da := vic.graphics.GetDisplayAccess()
 	vic.sprites.DrawColumn(vc, da, x0)
 	vic.borders.DrawColumn()

@@ -221,10 +221,14 @@ func (sp *Sprite) clearMultiColorFlop() {
 func (sp *Sprite) drawRange(x0, x1, colStart, xPos int, pending, ptrCycle, dataCycle, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) bool {
 	draw := false
 	for x := x0; x < x1; x++ {
+		pxMultiColor := multiColor
 		switch x - colStart {
 		case dmaDeactivatePixel:
 			if dataCycle {
 				sp.active = false
+			}
+			if ptrCycle {
+				pxMultiColor = false
 			}
 		case dmaHaltPixel:
 			if ptrCycle {
@@ -255,7 +259,7 @@ func (sp *Sprite) drawRange(x0, x1, colStart, xPos int, pending, ptrCycle, dataC
 		if sp.halted {
 			pixel = sp.sr.Pixel()
 		} else {
-			pixel = sp.sr.Step(multiColor, expandedH)
+			pixel = sp.sr.Step(pxMultiColor, expandedH)
 		}
 
 		var c uint8

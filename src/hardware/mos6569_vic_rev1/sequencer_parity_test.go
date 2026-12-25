@@ -27,7 +27,7 @@ func cycleStateDigest(t *testing.T, setup func(h *vicHarness), perCycle func(h *
 	hasher := sha256.New()
 	var buf [64]byte
 
-	h.vic.SetTraceHook(func(s *TraceSnapshot) {
+	record := func(s *TraceSnapshot) {
 		buf[0] = s.Phase
 		binary.LittleEndian.PutUint32(buf[1:5], s.Cycle)
 		binary.LittleEndian.PutUint16(buf[5:7], s.Raster)
@@ -82,12 +82,16 @@ func cycleStateDigest(t *testing.T, setup func(h *vicHarness), perCycle func(h *
 			buf[5] = uint8(sp.Data2)
 			hasher.Write(buf[:6])
 		}
-	})
+	}
 
 	totalCycles := 2 * 63 * palTotalRasterLines
 	for c := 0; c < totalCycles; c++ {
 		wantCycle := uint8(c%63) + 1
 		h.vic.Emulate()
+		s := h.vic.snapshot()
+		s.Phase = h.vic.currPhi2.cycle
+		s.CycleBorder = h.vic.currPhi2.cycleBorder
+		record(s)
 		// After cycle `wantCycle`'s φ1 ran, currPhi2 must point to `wantCycle`'s φ2
 		// and currPhi1 must point to the next cycle's φ1.
 		if h.vic.currPhi2.cycle != wantCycle {
@@ -126,19 +130,18 @@ func ntscCycleStateDigest(t *testing.T) (stateHash, frameHash string) {
 
 	hasher := sha256.New()
 	var buf [16]byte
-	vic.SetTraceHook(func(s *TraceSnapshot) {
-		buf[0] = s.Phase
-		binary.LittleEndian.PutUint16(buf[1:3], s.Raster)
-		binary.LittleEndian.PutUint16(buf[3:5], s.RasterX)
-		binary.LittleEndian.PutUint16(buf[5:7], s.Video)
-		buf[7] = s.CycleBorder
-		buf[8] = h.vic.collisions.spr2SprClx
-		buf[9] = h.vic.collisions.spr2BgrClx
-		hasher.Write(buf[:10])
-	})
 	for c := 0; c < 2*65*263; c++ {
 		wantCycle := uint8(c%65) + 1
 		vic.Emulate()
+		s := vic.snapshot()
+		buf[0] = vic.currPhi2.cycle
+		binary.LittleEndian.PutUint16(buf[1:3], s.Raster)
+		binary.LittleEndian.PutUint16(buf[3:5], s.RasterX)
+		binary.LittleEndian.PutUint16(buf[5:7], s.Video)
+		buf[7] = vic.currPhi2.cycleBorder
+		buf[8] = h.vic.collisions.spr2SprClx
+		buf[9] = h.vic.collisions.spr2BgrClx
+		hasher.Write(buf[:10])
 		if vic.currPhi2.cycle != wantCycle {
 			t.Fatalf("ntsc cycle %d: currPhi2.cycle = %d, want %d", c, vic.currPhi2.cycle, wantCycle)
 		}

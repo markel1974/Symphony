@@ -32,11 +32,10 @@ func NewSequencerPhi2Pal(vic *VIC, borderFirstCycle uint8) *SequencerPhi2 {
 	for i := 0; i < drawLoopCycles; i++ {
 		seq.add(vic.phi2CAccessDisplay)
 	}
-	// Cycles 55..56: last two visible display columns (no C-access).
+	// Cycles 55..57: last two visible display columns + 40th character XSCROLL drain (no C-access).
 	seq.add(vic.phi2DisplayTeardown)
 	seq.add(vic.phi2DisplayTeardown)
-	// Cycle 57: first visible right-border column (idle access, no sprite DMA).
-	seq.add(vic.phi2BorderBackground)
+	seq.add(vic.phi2DisplayTeardown)
 	// Cycles 58..60: Sprite 0..1 DMA in visible right border.
 	seq.add(vic.phi2SpriteBorder)
 	seq.add(vic.phi2SpriteBorder)
@@ -79,8 +78,8 @@ func NewSequencerPhi2Ntsc(vic *VIC, borderFirstCycle uint8) *SequencerPhi2 {
 	seq.add(vic.phi2RefreshHBlank)
 	// Cycle 58: 40th display column teardown.
 	seq.add(vic.phi2DisplayTeardown)
-	// Cycle 59: right border commit sprite flags.
-	seq.add(vic.phi2BorderBackground)
+	// Cycle 59: right border commit sprite flags + 40th character XSCROLL drain.
+	seq.add(vic.phi2DisplayTeardown)
 	// Cycles 60..62: Sprite 0..1 DMA in visible right border.
 	seq.add(vic.phi2SpriteBorder)
 	seq.add(vic.phi2SpriteBorder)
@@ -152,6 +151,7 @@ func (vic *VIC) phi2CycleBoundary() {
 	vic.collisions.CommitSprite()
 	vic.collisions.CommitBackground()
 	vic.collisions.NewColumn()
+	vic.graphics.NewCycle()
 	vic.beam.NewCycle()
 	vic.borders.NewCycle()
 	vic.lightPenTick()

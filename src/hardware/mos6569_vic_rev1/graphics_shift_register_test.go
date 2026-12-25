@@ -83,9 +83,13 @@ func TestGraphicsModeLatch(t *testing.T) {
 	if m.Pixel7() {
 		t.Fatalf("pixel 7: MCM rising reported twice")
 	}
-	m.Pixel4(0b001) // ECM|BMM cleared: falling edges wait for pixel 6
+	m.Pixel4(0b001) // ECM|BMM cleared: falling edges wait for pixels 5 (BMM) and 6 (ECM)
 	if m.ColorMode() != 0b111 {
 		t.Fatalf("falling edge latched at pixel 4: %03b", m.ColorMode())
+	}
+	m.Pixel5(0b001)
+	if m.ColorMode() != 0b101 {
+		t.Fatalf("pixel 5: color mode %03b, want 101", m.ColorMode())
 	}
 	m.Pixel6(0b001)
 	if m.ColorMode() != 0b001 {

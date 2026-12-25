@@ -24,9 +24,14 @@ func (m *GraphicsModeLatch) Pixel4(mode uint8) {
 	m.ecmBmm |= mode & 6
 }
 
-// Pixel6 latches the falling edges of ECM/BMM.
+// Pixel5 latches the falling edge of BMM ($D011 bit 5).
+func (m *GraphicsModeLatch) Pixel5(mode uint8) {
+	m.ecmBmm &= (mode & 2) | 4
+}
+
+// Pixel6 latches the falling edge of ECM ($D011 bit 6).
 func (m *GraphicsModeLatch) Pixel6(mode uint8) {
-	m.ecmBmm &= mode & 6
+	m.ecmBmm &= (mode & 4) | 2
 }
 
 // Pixel7 updates the delayed MCM; it reports whether MCM has just risen
@@ -37,10 +42,11 @@ func (m *GraphicsModeLatch) Pixel7() bool {
 	return rose
 }
 
-// Cycle applies the three latches of a whole cycle at once (columns drawn
+// Cycle applies the latches of a whole cycle at once (columns drawn
 // without the pixel generator).
 func (m *GraphicsModeLatch) Cycle(mode uint8) bool {
 	m.Pixel4(mode)
+	m.Pixel5(mode)
 	m.Pixel6(mode)
 	return m.Pixel7()
 }

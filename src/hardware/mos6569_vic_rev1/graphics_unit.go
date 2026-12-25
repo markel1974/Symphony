@@ -59,6 +59,10 @@ type GraphicsUnit struct {
 	displayMode           uint8   // index of current display mode
 	bmm                   bool
 	ecm                   bool
+	prevBmm               bool  // previous cycle's BMM for 1-cycle falling-edge G-access hold
+	prevEcm               bool  // previous cycle's ECM for 1-cycle falling-edge G-access hold
+	addrBmm               bool  // effective BMM seen by the current cycle's φ1 G-access
+	addrEcm               bool  // effective ECM seen by the current cycle's φ1 G-access
 	b0c                   uint8 // VIC register - bgrState
 	b1c                   uint8 // VIC register - bgrState
 	b2c                   uint8 // VIC register - bgrState
@@ -447,6 +451,19 @@ func (gr *GraphicsUnit) DrawBackground() {
 	}
 }
 
+// NewCycle updates the effective BMM/ECM address-generator flags at the cycle
+// boundary: on the MOS 6569, rising edges (0 -> 1) written in φ2 are active on
+// the very next φ1 G-access, whereas falling edges (1 -> 0) stay high for one
+// more φ1 G-access.
+//
+//go:nosplit
+func (gr *GraphicsUnit) NewCycle() {
+	gr.addrBmm = gr.bmm || gr.prevBmm
+	gr.prevBmm = gr.bmm
+	gr.addrEcm = gr.ecm || gr.prevEcm
+	gr.prevEcm = gr.ecm
+}
+
 // DrawForeground generates the graphics of the beam column of this cycle:
 // pixels 0-3 in φ1, pixels 4-7 in φ2 after the CPU access (Phase2), with the mode
 // bits latched inside the cycle (GraphicsModeLatch). The g-access data are
@@ -460,6 +477,19 @@ func (gr *GraphicsUnit) DrawForeground() {
 	gr.column.Update(colStart, colStart+int(gr.xScroll), gr.gfxData, gr.charData, gr.colorData)
 	gr.drawPixels(colStart, colStart, colStart+phase2Pixel)
 	gr.drawnEnd = colStart + int(gr.xScroll) + characterPixelWidth
+	gr.baseOffset += characterPixelWidth
+}
+
+// DrawDrain shifts out the remaining XSCROLL pixels of the 40th character in
+// Cycle 57 PAL / 59 NTSC (visible when the right border is opened), loading
+// idle zeros at colStart + XSCROLL once the 40th character ends.
+//
+//go:nosplit
+func (gr *GraphicsUnit) DrawDrain() {
+	colStart := gr.baseOffset
+	gr.column.UpdateDrain(colStart)
+	gr.drawPixels(colStart, colStart, colStart+phase2Pixel)
+	gr.drawnEnd = colStart + characterPixelWidth
 	gr.baseOffset += characterPixelWidth
 }
 
@@ -491,14 +521,19 @@ func (gr *GraphicsUnit) setColorData(data uint8) {
 // readGraphics reads bgrState data from memory based on the current rendering mode and updates internal bgrState states.
 func (gr *GraphicsUnit) readGraphics(rasterY uint16) {
 	var addr uint16
-	if gr.bmm {
-		// Bitmap Mode: Calculate the address based on the video counter, bitmap base address, and row counter.
+	switch {
+	case gr.bmm:
+		// Bitmap Mode: address from video counter, bitmap base, and row counter.
 		addr = ((gr.videoCounter & 0x03ff) << 3) | gr.memory.GetBitmapBase() | gr.rowCounter
-	} else {
-		// Text Mode: Calculate the address based on the character code from the video matrix, character base address, and row counter.
+	case gr.addrBmm:
+		// BMM 1 -> 0 transition glitch (6569): both videoMatrix and videoCounter
+		// pull the NMOS address bus low (wired-AND) for one G-access, with CB13..11 from charBase.
+		addr = ((uint16(gr.videoMatrix[gr.lineIndex]) & gr.videoCounter & 0x03ff) << 3) | gr.memory.GetCharBase() | gr.rowCounter
+	default:
+		// Text Mode: address from video matrix character code, character base, and row counter.
 		addr = (uint16(gr.videoMatrix[gr.lineIndex]) << 3) | gr.memory.GetCharBase() | gr.rowCounter
 	}
-	if gr.ecm {
+	if gr.addrEcm {
 		// Extended Color Mode (ECM): Mask the address to use only the lower 13 bits of the character ROM address.
 		addr &= 0xf9ff
 	}
@@ -528,9 +563,15 @@ func (gr *GraphicsUnit) readGraphics(rasterY uint16) {
 // readGraphicsFake performs a fake read operation on memory, emulating data fetch based on ECM mode and resetting bgrState data.
 func (gr *GraphicsUnit) readGraphicsFake( /*rasterY*/ _ uint16) {
 	var rawGfx uint8
-	if gr.ecm {
+	switch {
+	case gr.badLine:
+		// MOS 6569: on the cycle a Bad Line is triggered while still in idle state
+		// (displayAccess == 0), the idle G-access fetches from $38FF instead of
+		// $3FFF/$39FF (VICE bug #1855 / vsp-tester).
+		rawGfx = gr.memory.ReadByte(0x38ff)
+	case gr.addrEcm:
 		rawGfx = gr.memory.ReadByte(0x39ff) // Fake read (ECM).
-	} else {
+	default:
 		rawGfx = gr.memory.ReadByte(0x3fff) // Fake read (non-ECM).
 	}
 	if gr.verticalBorder {
@@ -648,6 +689,8 @@ func (gr *GraphicsUnit) drawPixels(colStart, x0, x1 int) {
 		switch x - colStart {
 		case 4:
 			ml.Pixel4(gr.displayMode)
+		case 5:
+			ml.Pixel5(gr.displayMode)
 		case 6:
 			ml.Pixel6(gr.displayMode)
 		case 7:
