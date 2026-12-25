@@ -84,18 +84,13 @@ func (lp *LightPen) Reset() {
 }
 
 // SetState samples the light pen input pin level, mirroring VICE
-// vicii_set_light_pen(): the input is active low; while it is low the trigger
-// is scheduled one master cycle later and the sub-cycle correction
-// x_extra_bits is set (1, or 2 with the color latency variant). VICE has no
-// "cancel pending trigger" branch: a trigger that was already scheduled stays
-// scheduled until it fires.
+// vicii_set_light_pen(): state != 0 means the pin is physically low (active).
+// On the 0 -> 1 active edge, the trigger is scheduled one master cycle later.
+// VICE has no "cancel pending trigger" branch: a trigger that was already
+// scheduled stays scheduled until it fires.
 func (lp *LightPen) SetState(state uint8, cycle uint64) {
-	if state == 0 {
-		if lp.colorLatency {
-			lp.xExtraBits = 2
-		} else {
-			lp.xExtraBits = 1
-		}
+	if state != 0 && lp.state == 0 {
+		lp.xExtraBits = 0
 		lp.triggerCycle = cycle + 1
 	}
 	lp.state = state
@@ -118,10 +113,10 @@ func (lp *LightPen) TriggerClear() {
 // the trigger lands on the last line of the field with the beam past the
 // first cycle, where VICE ignores the trigger.
 func (lp *LightPen) Trigger(retrigger bool, x uint16, y uint16, skipLastLine bool) {
+	lp.triggerCycle = lightPenMaxCycle
 	if skipLastLine {
 		return
 	}
-	lp.triggerCycle = lightPenMaxCycle
 	if lp.triggered && !retrigger {
 		return
 	}
@@ -140,14 +135,9 @@ func (lp *LightPen) Trigger(retrigger bool, x uint16, y uint16, skipLastLine boo
 	}
 }
 
-// SetXExtraBits sets the sub-cycle correction applied to the latched X
-// (vicii_set_light_pen: 1, or 2 with the color latency variant).
+// SetXExtraBits sets the sub-cycle correction applied to the latched X.
 func (lp *LightPen) SetXExtraBits(colorLatency bool) {
-	if colorLatency {
-		lp.xExtraBits = 2
-	} else {
-		lp.xExtraBits = 1
-	}
+	lp.xExtraBits = 0
 }
 
 // ColorLatency reports whether the color latency variant is active.

@@ -22,6 +22,14 @@ type TraceSnapshot struct {
 	SpriteMmode2 byte // $d01c high nibble ($d01c is a single register; both read it)
 	SpriteExpc   byte // $d01d
 	SpriteEc     byte // $d017
+
+	// LightPen: observable state of the light-pen trigger logic.
+	Pin         uint8  // level of the light pen input pin (1 = high/idle)
+	LpState     uint8  // lightPen.state
+	LpX         uint16 // latched beam X ($d013)
+	LpY         uint16 // latched beam Y ($d014)
+	LpTriggered bool   // a trigger was already latched this frame
+	LpCycle     uint64 // absolute cycle at which the pending trigger fires (lightPenMaxCycle = none)
 }
 
 // SpriteTrace is the observable state of one sprite in a TraceSnapshot.
@@ -63,17 +71,23 @@ func (vic *VIC) trace() {
 func (vic *VIC) snapshot() *TraceSnapshot {
 	video, _ := vic.graphics.GetDisplayAccess()
 	s := &TraceSnapshot{
-		Phase:        vic.curr.cycle,
+		Phase:        vic.currPhi1.cycle,
 		Cycle:        uint32(vic.socketCycle()),
 		Raster:       vic.rasterY,
 		RasterX:      vic.rasterX,
 		Video:        video,
-		CycleBorder:  vic.curr.cycleBorder,
+		CycleBorder:  vic.currPhi1.cycleBorder,
 		ScreenX:      vic.beam.ColumnStart(),
 		SpriteEnable: vic.sprites.ReadMe(),
 		DmaFlags:     vic.sprites.GetDMAFlag(0x0f),
 		SpriteMmode:  vic.sprites.ReadMMc(),
 		SpriteExpc:   vic.sprites.ReadMXe(),
+		Pin:          vic.lightPenPin,
+		LpState:      vic.lightPen.state,
+		LpX:          vic.lightPen.x,
+		LpY:          vic.lightPen.y,
+		LpTriggered:  vic.lightPen.triggered,
+		LpCycle:      vic.lightPen.triggerCycle,
 	}
 	for i := 0; i < 8; i++ {
 		sp := vic.sprites.Sprite(i)

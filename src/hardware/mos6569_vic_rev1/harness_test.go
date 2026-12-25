@@ -98,10 +98,10 @@ func (h *vicHarness) step() {
 func (h *vicHarness) runTo(line uint16, cycle uint8) {
 	h.t.Helper()
 	for i := 0; i < 63*palTotalRasterLines*3; i++ {
-		if h.vic.curr.cycle == cycle && h.vic.rasterY == line && cycle != 1 {
+		if h.vic.currPhi1.cycle == cycle && h.vic.rasterY == line && cycle != 1 {
 			return
 		}
-		if cycle == 1 && h.vic.curr.cycle == 1 && h.vic.rasterY == line-1 {
+		if cycle == 1 && h.vic.currPhi1.cycle == 1 && h.vic.rasterY == line-1 {
 			// rasterY is incremented by cycle 1 itself
 			return
 		}

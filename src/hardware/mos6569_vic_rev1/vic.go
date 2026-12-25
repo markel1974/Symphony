@@ -32,10 +32,11 @@ type VIC struct {
 
 	traceHook func(*TraceSnapshot)
 
-	curr   *SequencerData
-	label  string
-	reads  [RegisterCount]func() uint8
-	writes [RegisterCount]func(uint8)
+	currPhi1 *SequencerData
+	currPhi2 *SequencerData
+	label    string
+	reads    [RegisterCount]func() uint8
+	writes   [RegisterCount]func(uint8)
 
 	socketCycle     func() uint64
 	socketBALow     func(bool)
@@ -109,7 +110,8 @@ func (vic *VIC) Bind(socket references.IMos6569Socket) error {
 	}
 	vic.textBuffer = NewTextBuffer() //(int(sequencer.GetRasterYMax()), columnsMax)
 
-	vic.curr = sequencer.Start()
+	vic.currPhi1 = sequencer.StartPhi1()
+	vic.currPhi2 = sequencer.StartPhi2()
 	vic.rasterYMax = sequencer.GetRasterYMax()
 	vic.rasterY = vic.rasterYMax
 	vic.row25YStart = sequencer.GetRow25YStart()
@@ -198,45 +200,16 @@ func (vic *VIC) GetVASignal() uint8 {
 func (vic *VIC) configChanged() {
 }
 
-// Emulate executes exactly one VIC-II clock cycle.
+// Emulate executes exactly one VIC-II clock cycle by coordinating the
+// complementary φ2 and φ1 sequencers in lockstep.
 //
 //go:nosplit
 func (vic *VIC) Emulate() {
-	// φ2 (previous cycle): finalize collision detection after CPU access.
-	vic.collisions.Phase2PreviousComplete(vic.busPhi2)
-	// φ2 (previous cycle): complete sprite bus access using the
-	// bus value sampled during the CPU access window.
-	vic.sprites.Phase2PreviousComplete(vic.busPhi2)
-	// CYCLE BOUNDARY: restore the internal bus pull-up state.
-	vic.busPhi2 = 0xff
-	// φ2: execute graphics-unit phase-dependent operations.
-	vic.graphics.Phase2()
-	// φ2: execute sprite-unit phase-dependent operations.
-	vic.sprites.Phase2()
-	// φ2: execute border-unit phase-dependent operations.
-	vic.borders.Phase2()
-	// φ2: complete the delayed AEC transition when its scheduled bus cycle has been reached.
-	if vic.baLow && !vic.aecLow {
-		if vic.socketCycle() >= vic.aecLowNextCycle {
-			vic.aecLow = true
-			vic.socketAECLow(true)
-		}
-	}
-	// CYCLE BOUNDARY: commit collision events generated during the previous cycle.
-	vic.collisions.CommitSprite()
-	vic.collisions.CommitBackground()
-	// CYCLE BOUNDARY: advance the collision detector to the next column.
-	vic.collisions.NewColumn()
-	// CYCLE BOUNDARY: advance the raster beam by one VIC-II cycle.
-	vic.beam.NewCycle()
-	// CYCLE BOUNDARY: initialize border processing for the next cycle.
-	vic.borders.NewCycle()
-	// CYCLE END: sample the light-pen input and latch the beam position if a trigger is pending.
-	vic.lightPenTick()
-	// φ1: execute the current sequencer operation.
-	vic.curr.fn()
-	// CYCLE BOUNDARY: advance the sequencer to the next operation.
-	vic.curr = vic.curr.next
+	vic.currPhi2.fn()
+	vic.currPhi1.fn()
+	vic.trace()
+	vic.currPhi2 = vic.currPhi2.next
+	vic.currPhi1 = vic.currPhi1.next
 }
 
 // EmulationRequired returns true if emulation is required for the current VIC (Video Interface Controller) state.
@@ -291,12 +264,14 @@ func (vic *VIC) LightPenTrigger() {
 	vic.lightPen.SetState(vic.lightPenState(), vic.socketCycle())
 }
 
-// SetLightPen sets the level of the light pen input pin (1 = high/idle).
-// The board wires CIA1 PB4 to this pin; like VICE's vicii_set_light_pen()
-// the level is re-sampled every cycle by the sequencer, and the trigger is
-// latched one master cycle later.
+// SetLightPen sets the level of the light pen input pin (0 = idle/high, 1 = active/low).
+// The board wires CIA1 PB4 to this pin; on an active transition, the trigger is
+// scheduled one master cycle later at the current master clock cycle.
 func (vic *VIC) SetLightPen(level uint8) {
 	vic.lightPenPin = level
+	if vic.lightPen != nil && vic.socketCycle != nil {
+		vic.lightPen.SetState(level, vic.socketCycle())
+	}
 }
 
 // lightPenState returns the level of the light pen input pin (1 = high/idle).
@@ -321,10 +296,10 @@ func (vic *VIC) WriteCR1(data uint8) {
 		vic.borders.SetDYBottom(vic.row24YStop)
 	}
 	vic.borders.SetDen((vic.cr1 & 0x10) != 0)
-	// In cycle 63 Phi2 (vic.curr.cycle == 1), the 6569 internal raster counter
+	// In cycle 63 Phi2 (vic.currPhi1.cycle == 1), the 6569 internal raster counter
 	// is already transitioning to the next line, so cycle 1 Phi1 will evaluate
 	// UpdateVerticalFlipFlop against rasterY+1.
-	if vic.curr.cycle != 1 {
+	if vic.currPhi1.cycle != 1 {
 		vic.borders.UpdateVerticalFlipFlop(vic.rasterY)
 	}
 	vic.graphics.SetBmm((vic.cr1 & 0x20) != 0)
