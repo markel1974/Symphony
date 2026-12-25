@@ -31,6 +31,41 @@ const (
 	spriteLatchMcPixel = 7
 )
 
+// SpritePhi2Access records a pending sprite access scheduled for the Phi2 phase.
+type SpritePhi2Access struct {
+	pending bool
+	sNum    uint8
+	bNum    int
+	aecLow  bool
+}
+
+// NewSpritePhi2Access creates a new SpritePhi2Access instance with no pending access.
+func NewSpritePhi2Access() *SpritePhi2Access {
+	return &SpritePhi2Access{}
+}
+
+// Access records a pending sprite phase-2 access with its sprite number, byte number, and AEC state.
+func (a *SpritePhi2Access) Access(sNum uint8, bNum int, aecLow bool) {
+	a.pending = true
+	a.sNum = sNum
+	a.bNum = bNum
+	a.aecLow = aecLow
+}
+
+// Fetch reports whether an access is pending and clears the pending state when one is found.
+func (a *SpritePhi2Access) Fetch() bool {
+	if !a.pending {
+		return false
+	}
+	a.pending = false
+	return true
+}
+
+// Retrieve returns the stored sprite number, byte number, and AEC-low state for the pending phi2 access.
+func (a *SpritePhi2Access) Retrieve() (uint8, int, bool) {
+	return a.sNum, a.bNum, a.aecLow
+}
+
 // SpritesUnit manages sprite functionalities within the VIC-II system, including rendering, collisions, and DMA operations.
 type SpritesUnit struct {
 	*component.BaseComponent
@@ -74,9 +109,9 @@ type SpritesUnit struct {
 	// (dmaData), one bit per sprite.
 	dmaPtr       uint8
 	dmaData      uint8
-	displayCheck bool             // display check in this cycle (cycle 58)
-	phi2         spritePhi2Access // s-access of φ2 of this cycle
-	tail         *SpriteColumn    // the column of this cycle, completed in φ2
+	displayCheck bool              // display check in this cycle (cycle 58)
+	phi2         *SpritePhi2Access // s-access of φ2 of this cycle
+	tail         *SpriteColumn     // the column of this cycle, completed in φ2
 }
 
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
@@ -106,6 +141,7 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		mm1:                sourced(srcMM1, 0),
 		active:             nil,
 		textBuffer:         textBuffer,
+		phi2:               NewSpritePhi2Access(),
 		tail:               NewSpriteColumn(),
 	}
 	s.reflect = NewSpritesUnitReflect(s, factory, parent, "spritesUnit", instance, references.IdInternalComponent(label, instance, "SpritesUnit"))
@@ -576,14 +612,14 @@ func (sp *SpritesUnit) ReadData(bNum int) {
 	sp.active.SetData(bNum, data)
 }
 
-// Phi2Access records the s-access of sprite sNum in φ2 of this cycle (byte
+// Phase2AccessStart records the s-access of sprite sNum in φ2 of this cycle (byte
 // bNum, 0 or 2). φ2 comes after the CPU access, so it is completed by
-// Phase2Access at the start of the next VIC.Emulate.
-func (sp *SpritesUnit) Phi2Access(sNum uint8, bNum int, aecLow bool) {
-	sp.phi2 = spritePhi2Access{pending: true, sNum: sNum, bNum: bNum, aecLow: aecLow}
+// Phase2AccessComplete at the start of the next VIC.Emulate.
+func (sp *SpritesUnit) Phase2AccessStart(sNum uint8, bNum int, aecLow bool) {
+	sp.phi2.Access(sNum, bNum, aecLow)
 }
 
-// Phase2Access completes the s-access of φ2 (VICE sprite_dma_cycle_0/2). With
+// Phase2AccessComplete completes the s-access of φ2 (VICE sprite_dma_cycle_0/2). With
 // the sprite DMA on and AEC low the VIC reads the memory; otherwise the CPU
 // owns the bus (the 3 cycles after BA went low, or no DMA at all) and the
 // data register takes the VIC internal bus: the value of a CPU access to a
@@ -591,21 +627,20 @@ func (sp *SpritesUnit) Phi2Access(sNum uint8, bNum int, aecLow bool) {
 // The data counter advances only with the DMA on.
 //
 //go:nosplit
-func (sp *SpritesUnit) Phase2Access(bus uint8) {
-	a := &sp.phi2
-	if !a.pending {
+func (sp *SpritesUnit) Phase2AccessComplete(bus uint8) {
+	if !sp.phi2.Fetch() {
 		return
 	}
-	a.pending = false
-	sprite := sp.sprites[a.sNum]
+	sNum, bNum, aecLow := sp.phi2.Retrieve()
+	sprite := sp.sprites[sNum]
 	if sp.dmaFlags&sprite.Mask() == 0 {
-		sprite.latch.SetData(a.bNum, bus)
+		sprite.latch.SetData(bNum, bus)
 		return
 	}
-	if a.aecLow {
+	if aecLow {
 		bus = sp.memory.ReadByte((sprite.counter & dataCounterLastByte) | sprite.ptr)
 	}
-	sprite.SetData(a.bNum, bus)
+	sprite.SetData(bNum, bus)
 }
 
 // IdleData is the s-access of φ1 (byte 1) of sprite sNum without the sprite
@@ -613,15 +648,6 @@ func (sp *SpritesUnit) Phase2Access(bus uint8) {
 // (VICE vicii_fetch_idle).
 func (sp *SpritesUnit) IdleData(sNum uint8, data uint8) {
 	sp.sprites[sNum].latch.SetData(latchData1, data)
-}
-
-// spritePhi2Access: the s-access of φ2 of the cycle, completed after the CPU
-// access.
-type spritePhi2Access struct {
-	pending bool
-	sNum    uint8
-	bNum    int
-	aecLow  bool
 }
 
 // UpdateDMA updates the Direct MemoryUnit Access (DMA) flags for sprites at the current raster line position.

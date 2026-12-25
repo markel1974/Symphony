@@ -106,7 +106,7 @@ func (c *Declarations) TypeSpec(node *ast.TypeSpec) error {
 	switch t := node.Type.(type) {
 	case *ast.StructType:
 		c.definitionTable.StructAdd(typeName)
-		// Record the generic type parameters on the struct definition so the
+		// Access the generic type parameters on the struct definition so the
 		// type table can resolve type-param references (e.g. items []T) later.
 		if node.TypeParams != nil {
 			tParamNames := make([]string, 0, len(node.TypeParams.List))

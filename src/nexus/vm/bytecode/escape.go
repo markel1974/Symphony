@@ -35,7 +35,7 @@ var _controlCharNames = map[rune]string{
 	0x1B: "\\esc", // Escape
 	0x1C: "\\fs",  // File Separator
 	0x1D: "\\gs",  // Group Separator
-	0x1E: "\\rs",  // Record Separator
+	0x1E: "\\rs",  // Access Separator
 	0x1F: "\\us",  // Unit Separator
 	0x7F: "\\del", // Delete
 }

@@ -290,6 +290,7 @@ func (vic *VIC) drawColumnDisplay() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
+	//ph1 begin
 	vic.sprites.Prepare()
 	if vic.rasterY >= vic.rasterYMax {
 		vic.vBlankNextCycle = true
@@ -304,9 +305,12 @@ func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
 		vic.sprites.ActivateSprite(3)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
+		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	}
-	vic.sprites.Phi2Access(3, 0, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(3, 0, vic.aecLow)
 	vic.sprites.StepHBlank(-96)
 	if vic.sprites.GetDMAFlag(bitSprite3|bitSprite4) == 0 {
 		vic.ClearBALow()
@@ -321,6 +325,7 @@ func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
+	//ph1 begin
 	if vic.vBlankNextCycle {
 		vic.vBlankNextCycle = false
 		vic.beam.ResetLineOffset()
@@ -344,7 +349,10 @@ func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
 	} else {
 		vic.sprites.IdleData(3, vic.memory.ReadIdle()) //ph1
 	}
-	vic.sprites.Phi2Access(3, 2, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(3, 2, vic.aecLow)
 	vic.sprites.DMADataCycle(3)
 	vic.sprites.StepHBlank(-88)
 	if vic.sprites.GetDMAFlag(bitSprite5) != 0 {
@@ -358,13 +366,17 @@ func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite4DMAPhase1() {
+	//ph1 begin
 	vic.sprites.DMAPointerCycle(4)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite4) != 0 {
 		vic.sprites.ActivateSprite(4)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 	}
-	vic.sprites.Phi2Access(4, 0, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(4, 0, vic.aecLow)
 	vic.sprites.StepHBlank(-80)
 	if vic.sprites.GetDMAFlag(bitSprite4|bitSprite5) == 0 {
 		vic.ClearBALow()
@@ -377,14 +389,18 @@ func (vic *VIC) phaseSprite4DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite4DMAPhase2() {
+	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite4) != 0 {
 		vic.sprites.ActivateSprite(4)
-		vic.sprites.ReadData(1) //ph1
+		vic.sprites.ReadData(1)
 	} else {
-		vic.sprites.IdleData(4, vic.memory.ReadIdle()) //ph1
+		vic.sprites.IdleData(4, vic.memory.ReadIdle())
 	}
-	vic.sprites.Phi2Access(4, 2, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(4, 2, vic.aecLow)
 	vic.sprites.DMADataCycle(4)
 	vic.sprites.StepHBlank(-72)
 	if vic.sprites.GetDMAFlag(bitSprite6) != 0 {
@@ -398,13 +414,17 @@ func (vic *VIC) phaseSprite4DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite5DMAPhase1() {
+	//ph1 begin
 	vic.sprites.DMAPointerCycle(5)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite5) != 0 {
 		vic.sprites.ActivateSprite(5)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
+		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	}
-	vic.sprites.Phi2Access(5, 0, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(5, 0, vic.aecLow)
 	vic.sprites.StepHBlank(-64)
 	if vic.sprites.GetDMAFlag(bitSprite5|bitSprite6) == 0 {
 		vic.ClearBALow()
@@ -417,14 +437,18 @@ func (vic *VIC) phaseSprite5DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite5DMAPhase2() {
+	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite5) != 0 {
 		vic.sprites.ActivateSprite(5)
 		vic.sprites.ReadData(1) //ph1
 	} else {
-		vic.sprites.IdleData(5, vic.memory.ReadIdle()) //ph1
+		vic.sprites.IdleData(5, vic.memory.ReadIdle())
 	}
-	vic.sprites.Phi2Access(5, 2, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(5, 2, vic.aecLow)
 	vic.sprites.DMADataCycle(5)
 	vic.sprites.StepHBlank(-56)
 	if vic.sprites.GetDMAFlag(bitSprite7) != 0 {
@@ -438,13 +462,17 @@ func (vic *VIC) phaseSprite5DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite6DMAPhase1() {
+	//ph1 begin
 	vic.sprites.DMAPointerCycle(6)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite6) != 0 {
 		vic.sprites.ActivateSprite(6)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
+		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	}
-	vic.sprites.Phi2Access(6, 0, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(6, 0, vic.aecLow)
 	vic.sprites.StepHBlank(-48)
 	if vic.sprites.GetDMAFlag(bitSprite6|bitSprite7) == 0 {
 		vic.ClearBALow()
@@ -456,6 +484,7 @@ func (vic *VIC) phaseSprite6DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite6DMAPhase2() {
+	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite6) != 0 {
 		vic.sprites.ActivateSprite(6)
@@ -463,7 +492,10 @@ func (vic *VIC) phaseSprite6DMAPhase2() {
 	} else {
 		vic.sprites.IdleData(6, vic.memory.ReadIdle()) //ph1
 	}
-	vic.sprites.Phi2Access(6, 2, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(6, 2, vic.aecLow)
 	vic.sprites.DMADataCycle(6)
 	vic.sprites.StepHBlank(-40)
 	vic.rasterX += 8
@@ -474,13 +506,17 @@ func (vic *VIC) phaseSprite6DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite7DMAPhase1() {
+	//ph1 begin
 	vic.sprites.DMAPointerCycle(7)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite7) != 0 {
 		vic.sprites.ActivateSprite(7)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 	}
-	vic.sprites.Phi2Access(7, 0, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(7, 0, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
 	vic.sprites.StepHBlank(-32)
 	if vic.sprites.GetDMAFlag(bitSprite7) == 0 {
 		vic.ClearBALow()
@@ -493,14 +529,18 @@ func (vic *VIC) phaseSprite7DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite7DMAPhase2() {
+	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite7) != 0 {
 		vic.sprites.ActivateSprite(7)
 		vic.sprites.ReadData(1) //ph1
 	} else {
-		vic.sprites.IdleData(7, vic.memory.ReadIdle()) //ph1
+		vic.sprites.IdleData(7, vic.memory.ReadIdle())
 	}
-	vic.sprites.Phi2Access(7, 2, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(7, 2, vic.aecLow)
 	vic.sprites.DMADataCycle(7)
 	vic.sprites.StepHBlank(-24)
 	vic.rasterX += 8
@@ -575,6 +615,7 @@ func (vic *VIC) phaseSetupVCounterLoad() {
 //
 //go:nosplit
 func (vic *VIC) phaseSetupRCounterCheckAndSpritePipe1() {
+	//ph1 begin
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnBackground()
 	vic.memory.AccessRefresh()
@@ -584,7 +625,10 @@ func (vic *VIC) phaseSetupRCounterCheckAndSpritePipe1() {
 	if vic.graphics.BadLine() {
 		vic.SetBALow()
 	}
-	if vic.baLow { //phi2
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	if vic.baLow {
 		if vic.aecLow {
 			vic.graphics.FetchData(vic.memory.GetMatrixBase())
 			vic.graphics.FetchColor(vic.memory.GetMatrixBase())
@@ -602,6 +646,7 @@ func (vic *VIC) phaseSetupRCounterCheckAndSpritePipe1() {
 //
 //go:nosplit
 func (vic *VIC) phaseDisplayFirstFetchAndSpritePipe2() {
+	//ph1 begin
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnBackground()
 	vic.graphics.LatchVerticalBorder(vic.borders.VerticalFlipFlop())
@@ -611,7 +656,10 @@ func (vic *VIC) phaseDisplayFirstFetchAndSpritePipe2() {
 	if vic.graphics.BadLine() {
 		vic.SetBALow()
 	}
-	if vic.baLow { //phi2
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	if vic.baLow {
 		if vic.aecLow {
 			vic.graphics.FetchData(vic.memory.GetMatrixBase())
 			vic.graphics.FetchColor(vic.memory.GetMatrixBase())
@@ -629,6 +677,7 @@ func (vic *VIC) phaseDisplayFirstFetchAndSpritePipe2() {
 //
 //go:nosplit
 func (vic *VIC) phaseDisplayMainFetchC40() {
+	//ph1 begin
 	vic.borders.Column40Update(vic.rasterY)
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnDisplay()
@@ -637,7 +686,10 @@ func (vic *VIC) phaseDisplayMainFetchC40() {
 	if vic.graphics.BadLine() {
 		vic.SetBALow()
 	}
-	if vic.baLow { //phi2
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	if vic.baLow {
 		if vic.aecLow {
 			vic.graphics.FetchData(vic.memory.GetMatrixBase())
 			vic.graphics.FetchColor(vic.memory.GetMatrixBase())
@@ -655,8 +707,8 @@ func (vic *VIC) phaseDisplayMainFetchC40() {
 //
 //go:nosplit
 func (vic *VIC) phaseDisplayMainFetchC38() {
+	//ph1 begin
 	vic.borders.Column38Update(vic.rasterY)
-
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnDisplay()
 	vic.graphics.FetchMemoryOnLine(vic.rasterY)
@@ -664,7 +716,10 @@ func (vic *VIC) phaseDisplayMainFetchC38() {
 	if vic.graphics.BadLine() {
 		vic.SetBALow()
 	}
-	if vic.baLow { //phi2
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	if vic.baLow {
 		if vic.aecLow {
 			vic.graphics.FetchData(vic.memory.GetMatrixBase())
 			vic.graphics.FetchColor(vic.memory.GetMatrixBase())
@@ -684,15 +739,18 @@ func (vic *VIC) phaseDisplayMainFetchC38() {
 //
 //go:nosplit
 func (vic *VIC) phaseDisplayMainFetch() {
+	//ph1 begin
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnDisplay()
-	// Pipelining
-	vic.graphics.FetchMemoryOnLine(vic.rasterY) //phi1
+	vic.graphics.FetchMemoryOnLine(vic.rasterY) // Pipelining
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.graphics.BadLine() {
 		vic.SetBALow()
 	}
-	if vic.baLow { //phi2
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	if vic.baLow {
 		if vic.aecLow {
 			vic.graphics.FetchData(vic.memory.GetMatrixBase())
 			vic.graphics.FetchColor(vic.memory.GetMatrixBase())
@@ -768,6 +826,7 @@ func (vic *VIC) phaseTeardownCommitSpriteFlags() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite0DMAPhase1AndScanLineEnd() {
+	//ph1 begin
 	vic.sprites.DMAPointerCycle(0)
 	vic.sprites.PrepareSpriteFlags(vic.rasterY)
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
@@ -776,7 +835,10 @@ func (vic *VIC) phaseSprite0DMAPhase1AndScanLineEnd() {
 		vic.sprites.ActivateSprite(0)
 		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
 	}
-	vic.sprites.Phi2Access(0, 0, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(0, 0, vic.aecLow)
 	vic.graphics.TryAcquireDisplayAccessOnScanlineEnd()
 	vic.rasterX += 8
 }
@@ -786,14 +848,18 @@ func (vic *VIC) phaseSprite0DMAPhase1AndScanLineEnd() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite0DMAPhase2() {
+	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite0) != 0 {
 		vic.sprites.ActivateSprite(0)
-		vic.sprites.ReadData(1) //ph1
+		vic.sprites.ReadData(1)
 	} else {
-		vic.sprites.IdleData(0, vic.memory.ReadIdle()) //ph1
+		vic.sprites.IdleData(0, vic.memory.ReadIdle())
 	}
-	vic.sprites.Phi2Access(0, 2, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(0, 2, vic.aecLow)
 	vic.sprites.DMADataCycle(0)
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnBackground()
@@ -808,17 +874,21 @@ func (vic *VIC) phaseSprite0DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite1DMAPhase1() {
+	//ph1 begin
 	vic.sprites.DMAPointerCycle(1)
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnBackground()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite1) != 0 {
 		vic.sprites.ActivateSprite(1)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
+		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	} else {
 		vic.memory.AccessIdle()
 	}
-	vic.sprites.Phi2Access(1, 0, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 start: completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(1, 0, vic.aecLow)
 	if vic.sprites.GetDMAFlag(bitSprite1|bitSprite2) == 0 {
 		vic.ClearBALow()
 	}
@@ -830,14 +900,18 @@ func (vic *VIC) phaseSprite1DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite1DMAPhase2() {
+	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite1) != 0 {
 		vic.sprites.ActivateSprite(1)
 		vic.sprites.ReadData(1) //ph1
 	} else {
-		vic.sprites.IdleData(1, vic.memory.ReadIdle()) //ph1
+		vic.sprites.IdleData(1, vic.memory.ReadIdle())
 	}
-	vic.sprites.Phi2Access(1, 2, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin : completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(1, 2, vic.aecLow)
 	vic.sprites.DMADataCycle(1)
 	vic.sprites.StepOffscreen(0)
 	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
@@ -851,13 +925,17 @@ func (vic *VIC) phaseSprite1DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite2DMAPhase1() {
+	//ph1 begin
 	vic.sprites.DMAPointerCycle(2)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite2) != 0 {
 		vic.sprites.ActivateSprite(2)
-		vic.sprites.ReadPtr(vic.memory.GetMatrixBase()) //ph1
+		vic.sprites.ReadPtr(vic.memory.GetMatrixBase())
 	}
-	vic.sprites.Phi2Access(2, 0, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin : completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(2, 0, vic.aecLow)
 	vic.sprites.StepOffscreen(8)
 	if vic.sprites.GetDMAFlag(bitSprite2|bitSprite3) == 0 {
 		vic.ClearBALow()
@@ -870,23 +948,25 @@ func (vic *VIC) phaseSprite2DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
+	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	vic.borders.UpdateVerticalFlipFlop(vic.rasterY)
 	if vic.sprites.GetDMAFlag(bitSprite2) != 0 {
 		vic.sprites.ActivateSprite(2)
-		vic.sprites.ReadData(1) //ph1
+		vic.sprites.ReadData(1)
 	} else {
-		vic.sprites.IdleData(2, vic.memory.ReadIdle()) //ph1
+		vic.sprites.IdleData(2, vic.memory.ReadIdle())
 	}
-	vic.sprites.Phi2Access(2, 2, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph1 end
+
+	//ph2 begin
+	vic.sprites.Phase2AccessStart(2, 2, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
 	vic.sprites.DMADataCycle(2)
 	if vic.sprites.GetDMAFlag(bitSprite4) != 0 {
 		vic.SetBALow()
 	}
 	vic.sprites.StepOffscreen(16)
-	// the pixels are generated on every line; only the displayed lines go
-	// to the video output
-	vic.beam.EndLine(vic.drawLine)
+	vic.beam.EndLine(vic.drawLine) // the pixels are generated on every line; only the displayed lines go to the video output
 
 	vic.socketLastCycle()
 	vic.rasterX += 8

@@ -204,11 +204,13 @@ func (vic *VIC) Emulate() {
 	// φ2 of the previous cycle: the CPU access is over (the CPU is emulated
 	// after the VIC in every cycle), pixels 4-7 of its column are generated.
 	vic.collisions.EndPhase1()
-	vic.sprites.Phase2Access(vic.busPhi2)
+
+	vic.sprites.Phase2AccessComplete(vic.busPhi2)
 	vic.busPhi2 = 0xff // the internal bus is pulled up in every cycle
 	vic.graphics.Phase2()
 	vic.sprites.Phase2()
 	vic.borders.Phase2()
+
 	vic.graphics.CommitFakeColor()
 	if vic.baLow && !vic.aecLow {
 		if vic.socketCycle() >= vic.aecLowNextCycle {
