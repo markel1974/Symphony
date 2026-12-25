@@ -9,7 +9,11 @@ import (
 // defaultJoyState represents the default joystick state value.
 // defaultKeyState represents the default keyboard state value.
 const (
-	defaultLPState  = 0x10
+	// defaultLPState is the level of the VIC-side light pen input while the
+	// CIA1 PB4 line is idle (high): the VIC trigger is scheduled only while
+	// the physical line is low, so the idle level pushed to the VIC is 0
+	// (VICE: vicii_set_light_pen(mclk, !(m & 0x10))).
+	defaultLPState  = 0x00
 	defaultJoyState = 0xff
 	defaultKeyState = 0xff
 )
@@ -79,7 +83,7 @@ type CIA1Socket struct {
 	joy2Poll                  func() (uint8, bool)
 	keysPoll                  func() (uint32, bool)
 	keysPollCommand           func() (uint32, bool)
-	vicLightPenTrigger        func()
+	vicSetLightPen            func(level uint8)
 }
 
 // NewCIA1Socket creates and initializes a new instance of CIA1Socket with default state and properties.
@@ -95,7 +99,7 @@ func NewCIA1Socket(parent references.IComponent, label string, connection CIA1So
 		joy1Ref:                   nil,
 		joy2Ref:                   nil,
 		intrId:                    intrIrqCia1Bit,
-		prevLPState:               defaultLPState,
+		prevLPState:               0,
 		keyMatrix:                 make([]uint8, 8),
 		revMatrix:                 make([]uint8, 8),
 		joy1State:                 defaultJoyState,
@@ -145,7 +149,7 @@ func (w *CIA1Socket) Wire() error {
 	w.joy2Poll = w.joy2Ref.Poll
 	w.keysPoll = w.keysRef.Poll
 	w.keysPollCommand = w.keysRef.PollCommand
-	w.vicLightPenTrigger = w.vicRef.LightPenTrigger
+	w.vicSetLightPen = w.vicRef.SetLightPen
 	return nil
 }
 
@@ -155,6 +159,7 @@ func (w *CIA1Socket) Reset() {
 	w.joy1Reset()
 	w.joy2Reset()
 	w.IMos6526.Reset()
+	w.vicSetLightPen(0)
 	for idx := range w.keyMatrix {
 		w.keyMatrix[idx] = defaultKeyState
 	}
@@ -163,7 +168,7 @@ func (w *CIA1Socket) Reset() {
 	}
 	w.joy1State = defaultJoyState
 	w.joy2State = defaultJoyState
-	w.prevLPState = defaultLPState
+	w.prevLPState = 0
 	w.typeHoldFrames = 0
 	w.typeHoldValue = 0
 	w.typeGapFrames = 0
@@ -236,12 +241,17 @@ func (w *CIA1Socket) IRQClearTrigger() {
 	w.connectionIRQClearTrigger(w.intrId)
 }
 
-// updateLightPen checks the state of the light pen line and triggers an action if the state has changed.
+// updateLightPen checks the state of the light pen line and updates the VIC
+// input pin level when the state has changed. Like VICE's
+// cia1_internal_lightpen_check() (c64cia1.c) the level pushed to the VIC is
+// the inverse of the physical PB4 line: the VIC trigger is scheduled while the
+// pin is physically low.
 func (w *CIA1Socket) updateLightPen(prB uint8, ddrB uint8) {
-	if ((prB | ^ddrB) & 0x10) != w.prevLPState {
-		w.vicLightPenTrigger()
+	level := ^((prB | ^ddrB) & 0x10)
+	if level != w.prevLPState {
+		w.vicSetLightPen(level)
 	}
-	w.prevLPState = (prB | ^ddrB) & 0x10
+	w.prevLPState = level
 }
 
 // pollJoy1 polls the state of the first joystick and updates its internal state if a valid response is received.
@@ -343,6 +353,19 @@ func (w *CIA1Socket) typeRelease() {
 // next queued command event.
 func (w *CIA1Socket) typeGapDone() {
 	w.typeNextKey()
+}
+
+// CheckLightPen re-samples the light pen input pin from the current PRB/DDRB
+// values and pushes the level to the VIC. It mirrors VICE's
+// cia1_check_lightpen() (c64cia1.c), which re-evaluates the PB4 line every
+// master cycle through the keyboard/joystick machine function instead of only
+// on CIA register writes. The VIC only sees actual level changes (the delta
+// guard lives in updateLightPen).
+func (w *CIA1Socket) CheckLightPen() {
+	if w.vicSetLightPen == nil {
+		return
+	}
+	w.updateLightPen(w.selfReadPRB(), w.selfReadDDRB())
 }
 
 // VBlank is called once per frame by the board's VBlankTrigger. It drives the

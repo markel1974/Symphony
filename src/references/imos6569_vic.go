@@ -61,7 +61,7 @@ type IMos6569 interface {
 
 	ReadRegister(addr uint16) uint8
 
-	LightPenTrigger()
+	SetLightPen(level uint8)
 
 	GetText() []byte
 
