@@ -259,7 +259,6 @@ func (vic *VIC) drawColumnBackground() {
 	x0 := vic.graphics.offset()
 	vic.beam.BeginColumn(x0)
 	vic.graphics.DrawBackground()
-	//vc := (vic.graphics.videoCounter - 1) & 0x03ff
 	vc, da := vic.graphics.GetDisplayAccess()
 	vic.sprites.DrawColumn(vc, da, x0)
 	vic.borders.DrawColumn()
@@ -290,6 +289,8 @@ func (vic *VIC) drawColumnDisplay() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
+	//ph2 end
+
 	//ph1 begin
 	vic.sprites.Prepare()
 	if vic.rasterY >= vic.rasterYMax {
@@ -325,6 +326,8 @@ func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
+	//ph2 end
+
 	//ph1 begin
 	if vic.vBlankNextCycle {
 		vic.vBlankNextCycle = false
@@ -366,6 +369,8 @@ func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite4DMAPhase1() {
+	//ph2 end
+
 	//ph1 begin
 	vic.sprites.DMAPointerCycle(4)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -389,6 +394,8 @@ func (vic *VIC) phaseSprite4DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite4DMAPhase2() {
+	//ph2 end
+
 	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite4) != 0 {
@@ -414,6 +421,8 @@ func (vic *VIC) phaseSprite4DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite5DMAPhase1() {
+	//ph2 end
+
 	//ph1 begin
 	vic.sprites.DMAPointerCycle(5)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -437,6 +446,8 @@ func (vic *VIC) phaseSprite5DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite5DMAPhase2() {
+	//ph2 end
+
 	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite5) != 0 {
@@ -462,6 +473,8 @@ func (vic *VIC) phaseSprite5DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite6DMAPhase1() {
+	//ph2 end
+
 	//ph1 begin
 	vic.sprites.DMAPointerCycle(6)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -484,13 +497,15 @@ func (vic *VIC) phaseSprite6DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite6DMAPhase2() {
+	//ph2 end
+
 	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite6) != 0 {
 		vic.sprites.ActivateSprite(6)
-		vic.sprites.ReadData(1) //ph1
+		vic.sprites.ReadData(1)
 	} else {
-		vic.sprites.IdleData(6, vic.memory.ReadIdle()) //ph1
+		vic.sprites.IdleData(6, vic.memory.ReadIdle())
 	}
 	//ph1 end
 
@@ -506,6 +521,8 @@ func (vic *VIC) phaseSprite6DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite7DMAPhase1() {
+	//ph2 end
+
 	//ph1 begin
 	vic.sprites.DMAPointerCycle(7)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -529,6 +546,8 @@ func (vic *VIC) phaseSprite7DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite7DMAPhase2() {
+	//ph2 end
+
 	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite7) != 0 {
@@ -615,6 +634,8 @@ func (vic *VIC) phaseSetupVCounterLoad() {
 //
 //go:nosplit
 func (vic *VIC) phaseSetupRCounterCheckAndSpritePipe1() {
+	//ph2 end
+
 	//ph1 begin
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnBackground()
@@ -646,6 +667,8 @@ func (vic *VIC) phaseSetupRCounterCheckAndSpritePipe1() {
 //
 //go:nosplit
 func (vic *VIC) phaseDisplayFirstFetchAndSpritePipe2() {
+	//ph2 end
+
 	//ph1 begin
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnBackground()
@@ -677,6 +700,8 @@ func (vic *VIC) phaseDisplayFirstFetchAndSpritePipe2() {
 //
 //go:nosplit
 func (vic *VIC) phaseDisplayMainFetchC40() {
+	//ph2 end
+
 	//ph1 begin
 	vic.borders.Column40Update(vic.rasterY)
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
@@ -707,6 +732,8 @@ func (vic *VIC) phaseDisplayMainFetchC40() {
 //
 //go:nosplit
 func (vic *VIC) phaseDisplayMainFetchC38() {
+	//ph2 end
+
 	//ph1 begin
 	vic.borders.Column38Update(vic.rasterY)
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
@@ -739,6 +766,8 @@ func (vic *VIC) phaseDisplayMainFetchC38() {
 //
 //go:nosplit
 func (vic *VIC) phaseDisplayMainFetch() {
+	//ph2 end
+
 	//ph1 begin
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnDisplay()
@@ -826,6 +855,8 @@ func (vic *VIC) phaseTeardownCommitSpriteFlags() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite0DMAPhase1AndScanLineEnd() {
+	//ph2 end
+
 	//ph1 begin
 	vic.sprites.DMAPointerCycle(0)
 	vic.sprites.PrepareSpriteFlags(vic.rasterY)
@@ -848,6 +879,8 @@ func (vic *VIC) phaseSprite0DMAPhase1AndScanLineEnd() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite0DMAPhase2() {
+	//ph2 end
+
 	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite0) != 0 {
@@ -874,6 +907,8 @@ func (vic *VIC) phaseSprite0DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite1DMAPhase1() {
+	//ph2 end
+
 	//ph1 begin
 	vic.sprites.DMAPointerCycle(1)
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
@@ -900,6 +935,8 @@ func (vic *VIC) phaseSprite1DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite1DMAPhase2() {
+	//ph2 end
+
 	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite1) != 0 {
@@ -925,6 +962,8 @@ func (vic *VIC) phaseSprite1DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite2DMAPhase1() {
+	//ph2 end
+
 	//ph1 begin
 	vic.sprites.DMAPointerCycle(2)
 	vic.graphics.AcquireDisplayAccessIfBadLine()
@@ -948,6 +987,8 @@ func (vic *VIC) phaseSprite2DMAPhase1() {
 //
 //go:nosplit
 func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
+	//ph2 end
+
 	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	vic.borders.UpdateVerticalFlipFlop(vic.rasterY)
@@ -959,8 +1000,8 @@ func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
 	}
 	//ph1 end
 
-	//ph2 begin
-	vic.sprites.Phase2AccessStart(2, 2, vic.aecLow) //ph2: completed after the CPU access (VIC.Emulate)
+	//ph2 begin : completed after the CPU access (VIC.Emulate)
+	vic.sprites.Phase2AccessStart(2, 2, vic.aecLow)
 	vic.sprites.DMADataCycle(2)
 	if vic.sprites.GetDMAFlag(bitSprite4) != 0 {
 		vic.SetBALow()
