@@ -44,16 +44,16 @@ func NewSpritePhi2Access() *SpritePhi2Access {
 	return &SpritePhi2Access{}
 }
 
-// Access records a pending sprite phase-2 access with its sprite number, byte number, and AEC state.
-func (a *SpritePhi2Access) Access(sNum uint8, bNum int, aecLow bool) {
+// Update records a pending sprite phase-2 access with its sprite number, byte number, and AEC state.
+func (a *SpritePhi2Access) Update(sNum uint8, bNum int, aecLow bool) {
 	a.pending = true
 	a.sNum = sNum
 	a.bNum = bNum
 	a.aecLow = aecLow
 }
 
-// Fetch reports whether an access is pending and clears the pending state when one is found.
-func (a *SpritePhi2Access) Fetch() bool {
+// PendingAck reports whether an access is pending and clears the pending state when one is found.
+func (a *SpritePhi2Access) PendingAck() bool {
 	if !a.pending {
 		return false
 	}
@@ -78,7 +78,7 @@ type SpritesUnit struct {
 	mXx                []uint16  // VIC registers [m0x - m1x - m2x - m3x - m4x - m5x - m6x - m7x]
 	mXy                []uint8   // VIC registers [m0y - m1y - m2y - m3y - m4y - m5y - m6y - m7y]
 	mXc                []uint8   // VIC registers [m0c - m1c - m2c - m3c - m4c - m5c - m6c - m7c]
-	dmaFlags           uint8     // dmaFlags represents the active Direct MemoryUnit Access (DMA) flags for sprite operations in the current cycle.
+	dmaFlags           uint8     // dmaFlags represents the active Direct MemoryUnit Update (DMA) flags for sprite operations in the current cycle.
 	spriteFlags        uint8     // spriteFlags represents the combined state of sprite display activity for the current line in the VIC-II system.
 	lineFlags          uint8     // lineFlags: sprites pending for the X comparator (VICE sprite_pending_bits), set from the display check at pixel 4 of its cycle (58)
 	lineWidth          int       // lineWidth: drawn pixels per line
@@ -111,7 +111,7 @@ type SpritesUnit struct {
 	dmaData      uint8
 	displayCheck bool              // display check in this cycle (cycle 58)
 	phi2         *SpritePhi2Access // s-access of φ2 of this cycle
-	tail         *SpriteColumn     // the column of this cycle, completed in φ2
+	column       *SpriteColumn     // the column of this cycle, completed in φ2
 }
 
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
@@ -142,7 +142,7 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		active:             nil,
 		textBuffer:         textBuffer,
 		phi2:               NewSpritePhi2Access(),
-		tail:               NewSpriteColumn(),
+		column:             NewSpriteColumn(),
 	}
 	s.reflect = NewSpritesUnitReflect(s, factory, parent, "spritesUnit", instance, references.IdInternalComponent(label, instance, "SpritesUnit"))
 	for i := range s.mXc {
@@ -614,12 +614,12 @@ func (sp *SpritesUnit) ReadData(bNum int) {
 
 // Phase2AccessStart records the s-access of sprite sNum in φ2 of this cycle (byte
 // bNum, 0 or 2). φ2 comes after the CPU access, so it is completed by
-// Phase2AccessComplete at the start of the next VIC.Emulate.
+// Phase2PreviousComplete at the start of the next VIC.Emulate.
 func (sp *SpritesUnit) Phase2AccessStart(sNum uint8, bNum int, aecLow bool) {
-	sp.phi2.Access(sNum, bNum, aecLow)
+	sp.phi2.Update(sNum, bNum, aecLow)
 }
 
-// Phase2AccessComplete completes the s-access of φ2 (VICE sprite_dma_cycle_0/2). With
+// Phase2PreviousComplete completes the s-access of φ2 (VICE sprite_dma_cycle_0/2). With
 // the sprite DMA on and AEC low the VIC reads the memory; otherwise the CPU
 // owns the bus (the 3 cycles after BA went low, or no DMA at all) and the
 // data register takes the VIC internal bus: the value of a CPU access to a
@@ -627,8 +627,8 @@ func (sp *SpritesUnit) Phase2AccessStart(sNum uint8, bNum int, aecLow bool) {
 // The data counter advances only with the DMA on.
 //
 //go:nosplit
-func (sp *SpritesUnit) Phase2AccessComplete(bus uint8) {
-	if !sp.phi2.Fetch() {
+func (sp *SpritesUnit) Phase2PreviousComplete(bus uint8) {
+	if !sp.phi2.PendingAck() {
 		return
 	}
 	sNum, bNum, aecLow := sp.phi2.Retrieve()
@@ -650,7 +650,7 @@ func (sp *SpritesUnit) IdleData(sNum uint8, data uint8) {
 	sp.sprites[sNum].latch.SetData(latchData1, data)
 }
 
-// UpdateDMA updates the Direct MemoryUnit Access (DMA) flags for sprites at the current raster line position.
+// UpdateDMA updates the Direct MemoryUnit Update (DMA) flags for sprites at the current raster line position.
 // It resets the counter-base for active sprites and handles vertical expansion mode and line-specific configurations.
 func (sp *SpritesUnit) UpdateDMA(rasterY uint16) {
 	rasterYLow := uint8(rasterY & 0xff)
@@ -755,7 +755,7 @@ func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 			xPos[sNum] = rawX + spriteNumber
 		}
 	}
-	sp.column(x0, x0+characterPixelWidth, &xPos, vc, inDisplay)
+	sp.drawColumn(x0, x0+characterPixelWidth, &xPos, vc, inDisplay)
 }
 
 // noXMatch: beam x never reached (sprite X beyond the X comparator range).
@@ -776,7 +776,7 @@ func (sp *SpritesUnit) StepHBlank(x0 int) {
 			xPos[sNum] = rawX - wrapBase
 		}
 	}
-	sp.column(x0, x0+characterPixelWidth, &xPos, 0, false)
+	sp.drawColumn(x0, x0+characterPixelWidth, &xPos, 0, false)
 }
 
 // StepOffscreen advances the sprites across an off-screen HBLANK beam range
@@ -794,7 +794,7 @@ func (sp *SpritesUnit) StepOffscreen(offsetFromRight int) {
 			xPos[sNum] = int(sp.mXx[sNum]) + spriteNumber
 		}
 	}
-	sp.column(x0, x1, &xPos, 0, false)
+	sp.drawColumn(x0, x1, &xPos, 0, false)
 }
 
 // column generates the φ1 half of the sprite pixels of the column [x0, x1)
@@ -802,21 +802,10 @@ func (sp *SpritesUnit) StepOffscreen(offsetFromRight int) {
 // sprite DMA cycles marked in this cycle belong to this column.
 //
 //go:nosplit
-func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, vc uint16, inDisplay bool) {
+func (sp *SpritesUnit) drawColumn(x0, x1 int, xPos *[spriteNumber]int, vc uint16, inDisplay bool) {
 	head := x0 + phase2Pixel
 	sp.drawSprites(x0, head, x0, xPos, sp.dmaPtr, sp.dmaData, vc, inDisplay)
-	t := sp.tail
-	t.pending = true
-	t.x0 = head
-	t.x1 = x1
-	t.colStart = x0
-	//TODO BETTER IMPLEMENTATION
-	t.xPos = *xPos
-	t.vc = vc
-	t.inDisplay = inDisplay
-	t.dmaPtr = sp.dmaPtr
-	t.dmaData = sp.dmaData
-	t.displayCheck = sp.displayCheck
+	sp.column.Update(head, x0, x1, xPos, vc, inDisplay, sp.dmaPtr, sp.dmaData, sp.displayCheck)
 	sp.dmaPtr = 0
 	sp.dmaData = 0
 	sp.displayCheck = false
@@ -830,11 +819,10 @@ func (sp *SpritesUnit) column(x0, x1 int, xPos *[spriteNumber]int, vc uint16, in
 //
 //go:nosplit
 func (sp *SpritesUnit) Phase2() {
-	t := sp.tail
-	if !t.pending {
+	t := sp.column
+	if !t.PendingAck() {
 		return
 	}
-	t.pending = false
 	// pixel 4 of the cycle of the display check: the sprites displayed on
 	// the next line become pending (VICE sprite_pending_bits), so a sprite
 	// whose X is still ahead of the beam starts on this line with the data
@@ -842,14 +830,15 @@ func (sp *SpritesUnit) Phase2() {
 	if t.displayCheck {
 		sp.lineFlags = sp.currentSpriteFlags
 	}
-	p6 := t.colStart + spriteLatchPixel
-	p7 := t.colStart + spriteLatchMcPixel
+	colStart := t.GetColStart()
+	p6 := colStart + spriteLatchPixel
+	p7 := colStart + spriteLatchMcPixel
 	// pixels 4-5: bits latched in the previous cycle
-	sp.drawSprites(t.x0, p6, t.colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
+	sp.drawSprites(t.x0, p6, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 	// pixel 6
 	sp.latchMdp = sp.mdp
 	sp.latchMxe = sp.mxe
-	sp.drawSprites(p6, p7, t.colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
+	sp.drawSprites(p6, p7, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 	// pixel 7
 	if toggled := sp.mmc ^ sp.latchMmc; toggled != 0 {
 		for sNum := 0; sNum < spriteNumber; sNum++ {
@@ -859,7 +848,7 @@ func (sp *SpritesUnit) Phase2() {
 		}
 		sp.latchMmc = sp.mmc
 	}
-	sp.drawSprites(p7, t.x1, t.colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
+	sp.drawSprites(p7, t.x1, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 }
 
 // drawSprites generates the pixels [x0, x1) of the sprites that are

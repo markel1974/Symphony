@@ -62,6 +62,7 @@ type VIC struct {
 	vBlankNextCycle bool   // vBlankNextCycle indicates whether the next cycle will trigger a vertical blanking interval (vBlank) in the display.
 	drawLine        bool
 	busPhi2         uint8 // VIC internal data bus in φ2: a CPU access to a VIC register drives it, $FF otherwise (VICE last_bus_phi2)
+	lightPenPin     uint8 // Level of the light pen input pin (1 = high/idle), sampled by LightPenTrigger (CIA1 PB4 on the C64)
 	textBuffer      *TextBuffer
 }
 
@@ -197,35 +198,44 @@ func (vic *VIC) GetVASignal() uint8 {
 func (vic *VIC) configChanged() {
 }
 
-// Emulate executes the current function assigned to the VIC and transitions to the next function in the sequence.
+// Emulate executes exactly one VIC-II clock cycle.
 //
 //go:nosplit
 func (vic *VIC) Emulate() {
-	// φ2 of the previous cycle: the CPU access is over (the CPU is emulated
-	// after the VIC in every cycle), pixels 4-7 of its column are generated.
-	vic.collisions.EndPhase1()
-
-	vic.sprites.Phase2AccessComplete(vic.busPhi2)
-	vic.busPhi2 = 0xff // the internal bus is pulled up in every cycle
+	// φ2 (previous cycle): finalize collision detection after CPU access.
+	vic.collisions.Phase2PreviousComplete(vic.busPhi2)
+	// φ2 (previous cycle): complete sprite bus access using the
+	// bus value sampled during the CPU access window.
+	vic.sprites.Phase2PreviousComplete(vic.busPhi2)
+	// CYCLE BOUNDARY: restore the internal bus pull-up state.
+	vic.busPhi2 = 0xff
+	// φ2: execute graphics-unit phase-dependent operations.
 	vic.graphics.Phase2()
+	// φ2: execute sprite-unit phase-dependent operations.
 	vic.sprites.Phase2()
+	// φ2: execute border-unit phase-dependent operations.
 	vic.borders.Phase2()
-
-	vic.graphics.CommitFakeColor()
+	// φ2: complete the delayed AEC transition when its scheduled bus cycle has been reached.
 	if vic.baLow && !vic.aecLow {
 		if vic.socketCycle() >= vic.aecLowNextCycle {
 			vic.aecLow = true
 			vic.socketAECLow(true)
 		}
 	}
-	// collisions generated in the previous cycle become visible now
+	// CYCLE BOUNDARY: commit collision events generated during the previous cycle.
 	vic.collisions.CommitSprite()
 	vic.collisions.CommitBackground()
+	// CYCLE BOUNDARY: advance the collision detector to the next column.
 	vic.collisions.NewColumn()
+	// CYCLE BOUNDARY: advance the raster beam by one VIC-II cycle.
 	vic.beam.NewCycle()
+	// CYCLE BOUNDARY: initialize border processing for the next cycle.
 	vic.borders.NewCycle()
+	// CYCLE END: sample the light-pen input and latch the beam position if a trigger is pending.
+	vic.lightPenTick()
+	// φ1: execute the current sequencer operation.
 	vic.curr.fn()
-	vic.trace()
+	// CYCLE BOUNDARY: advance the sequencer to the next operation.
 	vic.curr = vic.curr.next
 }
 
@@ -272,8 +282,26 @@ func (vic *VIC) ChangedVA(newVA uint8) {
 }
 
 // LightPenTrigger handles triggering the light pen functionality based on the current raster position.
+//
+// It follows VICE vicii_set_light_pen(): the input is sampled every master
+// cycle and the trigger is latched one master cycle later, when the beam has
+// already moved to the next X position. The trigger itself is fired from the
+// sequencer when the scheduled cycle is reached (TriggerPending).
 func (vic *VIC) LightPenTrigger() {
-	vic.lightPen.Trigger(vic.rasterX, vic.rasterY)
+	vic.lightPen.SetState(vic.lightPenState(), vic.socketCycle())
+}
+
+// SetLightPen sets the level of the light pen input pin (1 = high/idle).
+// The board wires CIA1 PB4 to this pin; like VICE's vicii_set_light_pen()
+// the level is re-sampled every cycle by the sequencer, and the trigger is
+// latched one master cycle later.
+func (vic *VIC) SetLightPen(level uint8) {
+	vic.lightPenPin = level
+}
+
+// lightPenState returns the level of the light pen input pin (1 = high/idle).
+func (vic *VIC) lightPenState() uint8 {
+	return vic.lightPenPin
 }
 
 // ReadRasterY returns the current raster Y position as an 8-bit unsigned integer.

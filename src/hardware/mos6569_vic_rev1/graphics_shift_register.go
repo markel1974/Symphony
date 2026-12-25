@@ -104,8 +104,8 @@ func (r *GraphicsShiftRegister) Empty() bool {
 	return r.gBuf == 0 && r.pixel == 0
 }
 
-// ClearMultiColorFlop clears the multicolor flip-flop (MCM rising, pixel 7).
-func (r *GraphicsShiftRegister) ClearMultiColorFlop() {
+// ClearMultiColorFlipFlop clears the multicolor flip-flop (MCM rising, pixel 7).
+func (r *GraphicsShiftRegister) ClearMultiColorFlipFlop() {
 	r.mcFlop = false
 }
 

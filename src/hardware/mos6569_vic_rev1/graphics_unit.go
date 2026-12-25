@@ -70,7 +70,7 @@ type GraphicsUnit struct {
 	sequencerFirstDmaLine uint16
 	sequencerLastDmaLine  uint16
 	gsr                   *GraphicsShiftRegister // pixel generator of the foreground graphics
-	tail                  *GraphicsColumn        // the column of this cycle, completed in φ2 (Phase2)
+	column                *GraphicsColumn        // the column of this cycle, completed in φ2 (Phase2)
 	modeLatch             *GraphicsModeLatch     // display mode bits latched inside the cycle
 	backgroundSequencer   []func(int)
 	memoryRead            [memoryUnitSize]func(uint16)
@@ -114,7 +114,7 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 		badLineEnabler:        false,
 		textBuffer:            textBuffer,
 		modeLatch:             NewGraphicsModeLatch(),
-		tail:                  NewGraphicsColumnTail(),
+		column:                NewGraphicsColumn(),
 	}
 	for x := range gr.memoryRead {
 		gr.memoryRead[x] = gr.readGraphics
@@ -312,7 +312,7 @@ func (gr *GraphicsUnit) offset() int {
 func (gr *GraphicsUnit) ResetOffset() {
 	gr.baseOffset = 0
 	gr.drawnEnd = 0
-	gr.tail.Reset()
+	gr.column.Reset()
 }
 
 // CommitCharData processes the character data latch and updates the ECM background color based on bits 7 and 6 of the latch.
@@ -438,7 +438,7 @@ func (gr *GraphicsUnit) DrawBackground() {
 		}
 	}
 	if gr.modeLatch.Cycle(gr.displayMode) {
-		gr.gsr.ClearMultiColorFlop()
+		gr.gsr.ClearMultiColorFlipFlop()
 	}
 	gr.backgroundSequencer[gr.displayMode](gr.baseOffset)
 	gr.baseOffset += characterPixelWidth
@@ -457,8 +457,8 @@ func (gr *GraphicsUnit) DrawBackground() {
 // line).
 func (gr *GraphicsUnit) DrawForeground() {
 	colStart := gr.baseOffset
-	gr.tail.Update(colStart, colStart+int(gr.xScroll), gr.gfxData, gr.charData, gr.colorData)
-	gr.drawPixels(colStart, colStart+phase2Pixel)
+	gr.column.Update(colStart, colStart+int(gr.xScroll), gr.gfxData, gr.charData, gr.colorData)
+	gr.drawPixels(colStart, colStart, colStart+phase2Pixel)
 	gr.drawnEnd = colStart + int(gr.xScroll) + characterPixelWidth
 	gr.baseOffset += characterPixelWidth
 }
@@ -638,21 +638,21 @@ func (gr *GraphicsUnit) pixelColor(src uint8) uint8 {
 	}
 }
 
-// drawPixels generates the graphics pixels [x0, x1) of the column of this cycle.
+// drawPixels generates the graphics pixels [x0, x1] of the column of this cycle.
 //
 //go:nosplit
-func (gr *GraphicsUnit) drawPixels(x0, x1 int) {
-	t := gr.tail
+func (gr *GraphicsUnit) drawPixels(colStart, x0, x1 int) {
+	t := gr.column
 	ml := gr.modeLatch
 	for x := x0; x < x1; x++ {
-		switch x - t.colStart {
+		switch x - colStart {
 		case 4:
 			ml.Pixel4(gr.displayMode)
 		case 6:
 			ml.Pixel6(gr.displayMode)
 		case 7:
 			if ml.Pixel7() {
-				gr.gsr.ClearMultiColorFlop()
+				gr.gsr.ClearMultiColorFlipFlop()
 			}
 		}
 		if t.load && x == t.loadX {
@@ -686,8 +686,10 @@ func (gr *GraphicsUnit) drawPixels(x0, x1 int) {
 //
 //go:nosplit
 func (gr *GraphicsUnit) Phase2() {
-	if !gr.tail.PendingAck() {
-		return
+	if gr.column.PendingAck() {
+		colStart := gr.column.GetColStart()
+		gr.drawPixels(colStart, colStart+phase2Pixel, colStart+characterPixelWidth)
 	}
-	gr.drawPixels(gr.tail.colStart+phase2Pixel, gr.tail.colStart+characterPixelWidth)
+	// φ2: commit the pending fake-color transition.
+	gr.CommitFakeColor()
 }

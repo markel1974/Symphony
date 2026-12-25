@@ -1,0 +1,25 @@
+
+
+Attivita'
+
+1. SequencerPhi1: estrarre dal sequencer attuale esclusivamente le operazioni φ1.
+2. SequencerPhi2: costruire la sequenza complementare, estraendo le operazioni φ2.
+3. Sincronizzazione: entrambi devono avanzare esattamente una posizione per ciclo VIC-II.
+4. PAL/NTSC: mantenere le differenze di temporizzazione e pipeline già definite.
+5. VIC.Emulate(): diventare il coordinatore delle due fasi, senza contenere la logica operativa delle unità.
+6. Regressione: tutti i 168 test VICE devono essere eseguiti e confrontati con la baseline precedente.
+La regola più importante
+L'AI non deve inventare nuove operazioni hardware, cambiare l'ordine degli accessi o spostare arbitrariamente gli effetti temporali.
+
+Deve preservare:
+- ogni chiamata esistente;
+- l'ordine delle operazioni all'interno di ciascuna fase;
+- il valore del bus osservato;
+- le transizioni BA/AEC;
+- i ritardi delle pipeline;
+- il contratto Emulate() = un ciclo di clock.
+
+tre passaggi:
+- Passaggio 1: analisi statica e produzione della mappa φ1/φ2 di tutte le funzioni del sequencer.
+- Passaggio 2: implementazione dei due sequencer, senza modificare il comportamento.
+- Passaggio 3: confronto ciclo per ciclo dello stato interno e regressione VICE.

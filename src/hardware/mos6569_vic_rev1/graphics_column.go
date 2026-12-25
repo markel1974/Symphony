@@ -2,7 +2,7 @@ package mos6569
 
 // GraphicsColumn : the beam column of the cycle between its φ1 half (pixels
 // 0-3) and its φ2 half (pixels 4-7, from phase2Pixel, after the CPU access):
-// its position and the g-access data (gbuf/vbuf/cbuf) waiting to be loaded
+// its position and the g-access data (gBuf/vBuf/cBuf) waiting to be loaded
 // into the shift register at beam x loadX (column start + XSCROLL).
 type GraphicsColumn struct {
 	pending  bool
@@ -14,8 +14,8 @@ type GraphicsColumn struct {
 	cBuf     uint8
 }
 
-// NewGraphicsColumnTail creates a GraphicsColumn with no column in progress.
-func NewGraphicsColumnTail() *GraphicsColumn {
+// NewGraphicsColumn creates a GraphicsColumn with no column in progress.
+func NewGraphicsColumn() *GraphicsColumn {
 	return &GraphicsColumn{}
 }
 
@@ -44,4 +44,9 @@ func (t *GraphicsColumn) PendingAck() bool {
 	}
 	t.pending = false
 	return true
+}
+
+// GetColStart returns the beam x coordinate of the column in progress.
+func (t *GraphicsColumn) GetColStart() int {
+	return t.colStart
 }

@@ -96,12 +96,16 @@ func (c *CollisionsUnit) RetrieveSprite2Background() uint8 {
 	return ret
 }
 
-// EndPhase1 is called at the end of φ1 of every cycle (start of VIC.Emulate,
-// before the φ2 half of the column is generated): it counts down the clear
-// started by a read of $D01E/$D01F.
+// Phase2PreviousComplete applies the pending collision-register clear countdown.
+//
+// It is called at the beginning of VIC.Emulate(), after the CPU's φ2
+// access has completed and before the remaining pixels of the previous
+// graphics column are generated.
+//
+// A read of $D01E or $D01F starts the corresponding clear countdown.
 //
 //go:nosplit
-func (c *CollisionsUnit) EndPhase1() {
+func (c *CollisionsUnit) Phase2PreviousComplete(bus uint8) {
 	if c.clearSprite != 0 {
 		c.clearSprite--
 		c.sprState = 0

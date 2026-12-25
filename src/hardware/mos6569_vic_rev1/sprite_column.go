@@ -23,3 +23,31 @@ type SpriteColumn struct {
 func NewSpriteColumn() *SpriteColumn {
 	return &SpriteColumn{}
 }
+
+func (t *SpriteColumn) Update(head, x0, x1 int, xPos *[spriteNumber]int, vc uint16, inDisplay bool, dmaPtr, dmaData uint8, displayCheck bool) {
+	t.pending = true
+	t.x0 = head
+	t.x1 = x1
+	t.colStart = x0
+	//TODO BETTER IMPLEMENTATION
+	t.xPos = *xPos
+	t.vc = vc
+	t.inDisplay = inDisplay
+	t.dmaPtr = dmaPtr
+	t.dmaData = dmaData
+	t.displayCheck = displayCheck
+}
+
+// PendingAck reports whether a column is waiting for its φ2 half and clears
+// the state.
+func (t *SpriteColumn) PendingAck() bool {
+	if !t.pending {
+		return false
+	}
+	t.pending = false
+	return true
+}
+
+func (t *SpriteColumn) GetColStart() int {
+	return t.colStart
+}

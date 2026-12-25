@@ -38,7 +38,7 @@ func NewSpritesUnitReflect(r *SpritesUnit, factory references.IComponentFactory,
 		readOnlyError:    errors.New("property is read-only"),
 	}
 	r.BaseComponent.Register(factory, parent, identifier, instance, r, hardwareId)
-	r.PropertyAdd(reflectDmaFlagsId, "dmaFlags represents the active Direct MemoryUnit Access (DMA) flags for sprite operations in the current cycle.", false, reflector.getDmaFlags, reflector.setDmaFlags)
+	r.PropertyAdd(reflectDmaFlagsId, "dmaFlags represents the active Direct MemoryUnit Update (DMA) flags for sprite operations in the current cycle.", false, reflector.getDmaFlags, reflector.setDmaFlags)
 
 	r.PropertyAdd(reflectSpriteFlagsId, "spriteFlags represents the combined state of sprite display activity for the current line in the VIC-II system.", false, reflector.getSpriteFlags, reflector.setSpriteFlags)
 
@@ -150,7 +150,7 @@ func NewSpritesUnitReflect(r *SpritesUnit, factory references.IComponentFactory,
 	_ = r.CommandAdd("Prepare", "Prepare() - ", r.Prepare)
 	_ = r.CommandAdd("ReadMXc7", "ReadMXc7() uint8 - ReadMXc7 retrieves the 8th sprite's collision configuration, combining it with a constant value of 0xf0.", r.ReadMXc7)
 	_ = r.CommandAdd("WriteMXy1", "WriteMXy1(data) - WriteMXy1 writes the given uint8 data to the second index (1) of the mXy slice in the SpritesUnit struct.", r.WriteMXy1)
-	_ = r.CommandAdd("UpdateDMA", "UpdateDMA(rasterY) - UpdateDMA updates the Direct MemoryUnit Access (DMA) flags for sprites at the current raster line position.  It resets the counter-base for active sprites and handles vertical expansion mode and line-specific configurations.", r.UpdateDMA)
+	_ = r.CommandAdd("UpdateDMA", "UpdateDMA(rasterY) - UpdateDMA updates the Direct MemoryUnit Update (DMA) flags for sprites at the current raster line position.  It resets the counter-base for active sprites and handles vertical expansion mode and line-specific configurations.", r.UpdateDMA)
 	_ = r.CommandAdd("ReadMXc0", "ReadMXc0() uint8 - ReadMXc0 reads and returns the first element of the mXc array combined with a fixed mask of 0xf0.", r.ReadMXc0)
 	_ = r.CommandAdd("WriteMXy2", "WriteMXy2(data) - WriteMXy2 sets the third index of the mXy slice to the specified data value.", r.WriteMXy2)
 	_ = r.CommandAdd("WriteMXc4", "WriteMXc4(data) - WriteMXc4 writes a uint8 value to the fifth element of the mXc array within the SpritesUnit struct.", r.WriteMXc4)

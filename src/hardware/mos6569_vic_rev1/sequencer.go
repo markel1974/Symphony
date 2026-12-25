@@ -293,6 +293,7 @@ func (vic *VIC) phaseSprite3DMAPhase1AndInit() {
 
 	//ph1 begin
 	vic.sprites.Prepare()
+	vic.LightPenTrigger()
 	if vic.rasterY >= vic.rasterYMax {
 		vic.vBlankNextCycle = true
 	} else {
@@ -331,6 +332,8 @@ func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
 	//ph1 begin
 	if vic.vBlankNextCycle {
 		vic.vBlankNextCycle = false
+		vic.lightPen.frameStart = true
+		vic.LightPenTrigger()
 		vic.beam.ResetLineOffset()
 		vic.graphics.ResetVideoCounterLatch()
 		vic.memory.ResetRefreshCounter()
@@ -341,9 +344,9 @@ func (vic *VIC) phaseSprite3DMAPhase2AndVBlank() {
 		vic.graphics.BadLineVerify(vic.rasterY, vic.borders.GetDen())
 		vic.drawLine = (vic.rasterY >= vic.firstDisplayedLine) && (vic.rasterY <= vic.lastDisplayedLine)
 
-		vic.lightPen.TriggerClear()
 		vic.socketVBlank()
 	}
+	vic.lightPenTick()
 	vic.graphics.ResetOffset()
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	if vic.sprites.GetDMAFlag(bitSprite3) != 0 {
@@ -570,6 +573,9 @@ func (vic *VIC) phaseSprite7DMAPhase2() {
 //
 //go:nosplit
 func (vic *VIC) phaseRefresh() {
+	//ph2 end
+
+	//ph1 begin
 	vic.graphics.AcquireDisplayAccessIfBadLine()
 	vic.ClearBALow()
 	vic.memory.AccessRefresh()
@@ -599,6 +605,9 @@ func (vic *VIC) phaseSetupBadLineCheck() {
 //
 //go:nosplit
 func (vic *VIC) phaseSetupRasterXReset() {
+	//ph2 end
+
+	//ph1 begin
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnBackground()
 	vic.memory.AccessRefresh()
@@ -616,6 +625,9 @@ func (vic *VIC) phaseSetupRasterXReset() {
 //
 //go:nosplit
 func (vic *VIC) phaseSetupVCounterLoad() {
+	//ph2 end
+
+	//ph1 begin
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnBackground()
 	vic.memory.AccessRefresh()
@@ -798,6 +810,9 @@ func (vic *VIC) phaseDisplayMainFetch() {
 //
 //go:nosplit
 func (vic *VIC) phaseDMASetupAndTeardownLastFetch() {
+	//ph2 end
+
+	//ph1 begin
 	vic.borders.Column55Apply()
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnDisplay()
@@ -819,6 +834,9 @@ func (vic *VIC) phaseDMASetupAndTeardownLastFetch() {
 //
 //go:nosplit
 func (vic *VIC) phaseTeardownIdle() {
+	//ph2 end
+
+	//ph1 begin
 	vic.borders.Column38Apply()
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
 	vic.drawColumnDisplay()
@@ -838,6 +856,9 @@ func (vic *VIC) phaseTeardownIdle() {
 //
 //go:nosplit
 func (vic *VIC) phaseTeardownCommitSpriteFlags() {
+	//ph2 end
+
+	//ph1 begin
 	vic.borders.Column40Apply()
 	vic.sprites.CommitSpriteFlags()
 	vic.borders.BeginColumn(vic.curr.cycleBorder)
@@ -1009,6 +1030,34 @@ func (vic *VIC) phaseSprite2DMAPhase2AndTeardownFinal() {
 	vic.sprites.StepOffscreen(16)
 	vic.beam.EndLine(vic.drawLine) // the pixels are generated on every line; only the displayed lines go to the video output
 
+	vic.lightPenTick()
+
 	vic.socketLastCycle()
 	vic.rasterX += 8
+}
+
+// lightPenTick samples the light-pen input pin and, when a trigger is pending,
+// latches the beam position. It is called at the end of every sequencer phase
+// so the sampling is as close as possible to VICE's per-cycle sampling.
+//
+//go:nosplit
+func (vic *VIC) lightPenTick() {
+	vic.LightPenTrigger()
+	if vic.lightPen.frameStart {
+		// vicii_cycle_start_of_frame(): the trigger is cleared and, while the
+		// pen is held down, a retrigger fires with the beam at the left edge.
+		vic.lightPen.frameStart = false
+		vic.lightPen.TriggerClear()
+		if vic.lightPenState() != 0 {
+			vic.lightPen.SetXExtraBits(vic.lightPen.ColorLatency())
+			vic.lightPen.Trigger(true, 0xd1, 0, false)
+		}
+		return
+	}
+	if vic.lightPen.TriggerPending(vic.socketCycle()) {
+		// VICE latches x = beam position / 2 + x_extra_bits and y = raster line;
+		// the last line of the frame is skipped unless the beam is at cycle 0
+		// (the frame-start retrigger case).
+		vic.lightPen.Trigger(false, uint16(vic.rasterX)/2, vic.rasterY, vic.rasterY == vic.rasterYMax)
+	}
 }
