@@ -245,9 +245,12 @@ func (w *CIA1Socket) IRQClearTrigger() {
 // input pin level when the state has changed. Like VICE's
 // cia1_internal_lightpen_check() (c64cia1.c) the level pushed to the VIC is
 // the inverse of the physical PB4 line: the VIC trigger is scheduled while the
-// pin is physically low.
+// pin is physically low. VICE uses state != 0 to mean "pin is low/active".
 func (w *CIA1Socket) updateLightPen(prB uint8, ddrB uint8) {
-	level := ^((prB | ^ddrB) & 0x10)
+	// Physical PB4: 0 = pin low (active), 1 = pin high (idle; DDRB=0 input bits are pulled high).
+	// Extract bit 4 and invert it: 0 (low) -> 1 (active), 1 (high) -> 0 (idle).
+	pin := (((prB | ^ddrB) & w.joy1State) >> 4) & 0x01
+	level := pin ^ 0x01
 	if level != w.prevLPState {
 		w.vicSetLightPen(level)
 	}
@@ -356,8 +359,7 @@ func (w *CIA1Socket) typeGapDone() {
 }
 
 // CheckLightPen re-samples the light pen input pin from the current PRB/DDRB
-// values and pushes the level to the VIC. It mirrors VICE's
-// cia1_check_lightpen() (c64cia1.c), which re-evaluates the PB4 line every
+// values and pushes the level to the VIC. Re-evaluates the PB4 line every
 // master cycle through the keyboard/joystick machine function instead of only
 // on CIA register writes. The VIC only sees actual level changes (the delta
 // guard lives in updateLightPen).
