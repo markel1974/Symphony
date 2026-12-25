@@ -82,6 +82,7 @@ func NewSequencerPhi1Ntsc(vic *VIC, borderFirstCycle uint8) *SequencerPhi1 {
 	return seq
 }
 
+// add appends a new sequencer node wrapping fn to the φ1 sequence.
 func (seq *SequencerPhi1) add(fn func()) {
 	seq.data = append(seq.data, NewSequencerData(fn))
 }
@@ -91,7 +92,7 @@ func (seq *SequencerPhi1) Start() *SequencerData {
 	return seq.data[0]
 }
 
-// Len returns the number of cycles per scanline in the φ1 sequencer.
+// Len returns the number of cycles per scan-line in the φ1 sequencer.
 func (seq *SequencerPhi1) Len() int {
 	return len(seq.data)
 }

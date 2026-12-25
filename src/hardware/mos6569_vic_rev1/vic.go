@@ -207,7 +207,8 @@ func (vic *VIC) configChanged() {
 func (vic *VIC) Emulate() {
 	vic.currPhi2.fn()
 	vic.currPhi1.fn()
-	vic.trace()
+	//trace is disabled
+	//vic.trace()
 	vic.currPhi2 = vic.currPhi2.next
 	vic.currPhi1 = vic.currPhi1.next
 }
