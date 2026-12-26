@@ -90,6 +90,7 @@ type Timer struct {
 	underflowSync      bool   // symphony:export underflowSync latches Timer A underflow for one-cycle cascade sync delay.
 	countModes         []func(bool) bool
 	timerStates        []func()
+	countStates        []bool
 }
 
 // NewTimer initializes and returns a new Timer instance with the given parentId and suffix.
@@ -116,6 +117,7 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 		underflowSync:      false,
 		timerStates:        make([]func(), 1<<8),
 		countModes:         make([]func(bool) bool, 1<<8),
+		countStates:        make([]bool, 1<<8),
 	}
 
 	for i := range m.timerStates {
@@ -136,6 +138,14 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 	m.countModes[countModeCNT] = m.countCNT
 	m.countModes[countModeTimerUnderflow] = m.countTimerUnderflow
 	m.countModes[countModeTimerUnderflowCNT] = m.countTimerUnderflowCNT
+
+	for i := range m.countStates {
+		m.countStates[i] = false
+	}
+	m.countStates[timerLoadThenCount] = true
+	m.countStates[timerWaitThenCount] = true
+	m.countStates[timerCount] = true
+	m.countStates[timerCountThenStop] = true
 
 	//m.BaseComponent.Register(factory, parent, "timer", instance, m, references.IdInternalComponent(label, instance, "Timer"))
 	m.reflect = NewTimerReflect(m, factory, parent, "timer", instance, references.IdInternalComponent(label, instance, "Timer"))
@@ -268,10 +278,17 @@ func (m *Timer) setCountMode(countMode uint8) {
 // For Timer B counting Timer A underflows (countMode 2/3), the underflowIn pulse is
 // synchronized through an extra latch stage (underflowSync), adding one cycle of
 // delay vs. direct Φ2 operation, matching real silicon behavior.
+// A CNT pulse latched while the timer is stopped (or in a non-CNT count mode) is
+// discarded, as on real silicon: countCNT() is only ever called from the counting
+// states, so a stale latch would otherwise cause one spurious decrement after start.
 func (m *Timer) Emulate() {
 	m.underflowOut = false
 
 	m.timerStates[m.timerState]()
+
+	if !m.countStates[m.timerState] {
+		m.cntPulse = false
+	}
 
 	// Update the sync latch for next cycle (only relevant in cascade modes).
 	if m.countMode == countModeTimerUnderflow || m.countMode == countModeTimerUnderflowCNT {

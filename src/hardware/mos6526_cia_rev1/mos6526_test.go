@@ -13,6 +13,7 @@ type mockCIASocket struct {
 	lastDDRB  uint8
 	spIn      bool
 	spOutBits []bool
+	cntEdges  int
 	irqLine   bool
 	irqCount  int
 }
@@ -38,6 +39,7 @@ func (s *mockCIASocket) SignalPRA(prA uint8)   { s.lastPRA = prA }
 func (s *mockCIASocket) SignalPRB(prB uint8)   { s.lastPRB = prB }
 func (s *mockCIASocket) SignalDDRA(ddrA uint8) { s.lastDDRA = ddrA }
 func (s *mockCIASocket) SignalDDRB(ddrB uint8) { s.lastDDRB = ddrB }
+func (s *mockCIASocket) SignalCNT(_ bool)      { s.cntEdges++ }
 func (s *mockCIASocket) IRQTrigger()           { s.irqLine = true; s.irqCount++ }
 func (s *mockCIASocket) IRQClearTrigger()      { s.irqLine = false }
 

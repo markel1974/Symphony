@@ -13,6 +13,8 @@ import (
 // SignalPRB sets the value of Port B (8-bit) to the specified value.
 // SignalDDRA sets the Code Direction Register for Port A (8-bit).
 // SignalDDRB sets the Code Direction Register for Port B (8-bit).
+// SignalCNT sets the level of the CNT pin toward the socket: in SP output mode
+// (CRA bit 6) Timer A underflows drive the pin as a shift clock output.
 // IRQTrigger signals an Interrupt Request (IRQ) to be triggered.
 // IRQClearTrigger clears any triggered Interrupt Request (IRQ).
 type IMos6526Socket interface {
@@ -31,6 +33,8 @@ type IMos6526Socket interface {
 	SignalDDRA(ddrA uint8)
 
 	SignalDDRB(ddrB uint8)
+
+	SignalCNT(level bool)
 
 	IRQTrigger()
 

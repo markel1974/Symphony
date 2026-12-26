@@ -269,6 +269,12 @@ func (w *CIA1Socket) ReadSP() bool {
 func (w *CIA1Socket) SignalSP( /*level*/ _ bool) {
 }
 
+// SignalCNT signals the level of the CNT pin on the socket. In SP output mode
+// (CRA bit 6) the chip drives the pin as a shift clock; on the C64 the CIA-1
+// CNT pin is unconnected, so no external action is taken (fidelity only).
+func (w *CIA1Socket) SignalCNT( /*level*/ _ bool) {
+}
+
 // IRQTrigger triggers an interrupt request (IRQ) using the associated interrupt Id managed by the connection interface.
 func (w *CIA1Socket) IRQTrigger() {
 	w.connectionIRQTrigger(w.intrId)

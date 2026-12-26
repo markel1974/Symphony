@@ -11,12 +11,21 @@ const (
 )
 
 const (
-	// PAL C64 mains TOD pin runs at 50 Hz (~19,705 Phi2 cycles per mains pulse at 985,248 Hz).
-	// CRA bit 7 selects the internal prescaler: ÷5 for 50 Hz (exact 0.1 s = 98,525 cycles)
-	// or ÷6 for 60 Hz (6 * 19,705 = 118,230 cycles on 50 Hz mains).
-	todMainsCyclesPAL = 19705
-	dividerPAL        = todMainsCyclesPAL * 5 // 98,525 Phi2 cycles per 1/10 s (CRA bit 7 = 1, 50 Hz prescaler ÷5)
-	dividerNTSC       = todMainsCyclesPAL * 6 // 118,230 Phi2 cycles per 1/10 s (CRA bit 7 = 0, 60 Hz prescaler ÷6)
+	// TOD pin clock frequency (external mains on the TOD pin, not the system Phi2 clock):
+	// the C64 feeds 50 Hz on the PAL boards and 60 Hz on NTSC boards.
+	todMainsHzPAL  = 50 // Hz on the TOD pin, PAL mains
+	todMainsHzNTSC = 60 // Hz on the TOD pin, NTSC mains
+	// Phi2 system clock: 985,248 Hz on the PAL board, 1,022,727 Hz on the NTSC board.
+	phi2HzPAL  = 985_248
+	phi2HzNTSC = 1_022_727
+
+	todMainsCyclesPAL  = phi2HzPAL / todMainsHzPAL   // 19,705 Phi2 cycles per 50 Hz mains period
+	todMainsCyclesNTSC = phi2HzNTSC / todMainsHzNTSC // 17,045 Phi2 cycles per 60 Hz mains period
+
+	// CRA bit 7 selects the internal prescaler; each mains pulse feeds a 4-bit ÷10 counter
+	// that ticks the TOD in 1/10 s, so the divider reload is (cycles per mains period) x 5.
+	dividerPAL  = todMainsCyclesPAL * 5  // 50 Hz: 19,705 x 5 = 98,525 Phi2 cycles per 1/10 s
+	dividerNTSC = todMainsCyclesNTSC * 5 // 60 Hz: 17,045 x 5 = 85,225 Phi2 cycles per 1/10 s
 )
 
 // IRQUnderflowTimerA represents the IRQ flag for underflow on Timer A.
@@ -66,6 +75,7 @@ type CIA struct {
 	socketSignalPRB       func(uint8)
 	socketSignalDDRA      func(uint8)
 	socketSignalDDRB      func(uint8)
+	socketSignalCNT       func(bool)
 	socketIRQTrigger      func()
 	socketIRQClearTrigger func()
 }
@@ -104,6 +114,7 @@ func (m *CIA) Bind(socket references.IMos6526Socket) error {
 	m.socketSignalPRB = socket.SignalPRB
 	m.socketSignalDDRA = socket.SignalDDRA
 	m.socketSignalDDRB = socket.SignalDDRB
+	m.socketSignalCNT = socket.SignalCNT
 	m.socketIRQTrigger = socket.IRQTrigger
 	m.socketIRQClearTrigger = socket.IRQClearTrigger
 
@@ -168,6 +179,10 @@ func (m *CIA) EmulationRequired() bool {
 // and scheduling the 1-cycle delayed Timer A underflow IRQ.
 func (m *CIA) timerAUnderflowSlot() {
 	if (m.timerA.ReadCR() & crBitSPMode) != 0 {
+		// SP output mode: Timer A underflows generate a falling edge on the CNT pin
+		// (the pin becomes an output clock for the shift register), like real silicon.
+		m.cntPinLevel = false
+		m.socketSignalCNT(false)
 		if m.shiftRegister.StepOutputOnTimerA() {
 			m.icr |= IRQSDRFullOrEmpty
 			m.irqTrigger()

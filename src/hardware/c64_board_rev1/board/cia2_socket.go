@@ -123,6 +123,12 @@ func (w *CIA2Socket) ReadSP() bool {
 func (w *CIA2Socket) SignalSP( /*level*/ _ bool) {
 }
 
+// SignalCNT signals the level of the CNT pin on the socket. The CIA-2 CNT pin
+// is used internally as a Timer B gate; on the C64 board it is unconnected, so
+// no external action is taken (fidelity only).
+func (w *CIA2Socket) SignalCNT( /*level*/ _ bool) {
+}
+
 // updateVA updates the VIC-memory bank based on the current states of prA and ddrA and triggers a corresponding VA change event.
 func (w *CIA2Socket) updateVA(prA uint8, ddrA uint8) {
 	//Bit 0..1: Select the position of the VIC-memory
