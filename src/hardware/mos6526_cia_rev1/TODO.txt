@@ -1,5 +1,6 @@
 
 Propagazione in cascata Timer A → Timer B (cia1tb123) e collisioni su ICR nello stesso ciclo: sul silicio reale, quando Timer B conta gli underflow di Timer A (countMode = 2, 3), l'impulso di underflow attraversa un ulteriore stadio di sincronizzazione interna (1 ciclo extra rispetto al Φ2 diretto), e scrivere la maschera ICR nello stesso identico ciclo in cui avviene un underflow ha micro-interazioni tra vecchia e nuova CIA (6526 vs 6526A).
+[RISOLTO - 2026-12-26] Timer.go: latch `underflowSync` applicato solo in countMode 2/3 per aggiungere 1 ciclo di sincronizzazione. Le collisioni ICR (ReadICR/WriteICR) sono rimaste invariate (il flag `timerAIrqCycle`/`timerBIrqCycle` è consumato in Emulate() prima dei timer, già gestito correttamente).
 
 Valori non-BCD ($A–$F) scritti nei registri TOD: il vero 6526 usa comparatori di uguaglianza (non > 9), quindi se un test scrive $0A nei secondi continua a contare in esadecimale fino a $0F prima del wrap (rilevante praticamente solo per tod/bcdtest di VICE).
 

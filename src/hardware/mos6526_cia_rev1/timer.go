@@ -1,8 +1,6 @@
 package mos6526
 
 import (
-	"log"
-
 	"github.com/markel1974/symphony/src/common/signals"
 	"github.com/markel1974/symphony/src/kernel/component"
 	"github.com/markel1974/symphony/src/references"
@@ -90,6 +88,7 @@ type Timer struct {
 	underflowIn        bool   // symphony:export underflowIn indicates whether the timer underflow input signal is active or not.
 	underflowOut       bool   // symphony:export underflowOut indicates the current state of the underflow output signal for the Timer instance.
 	underflowSync      bool   // symphony:export underflowSync latches Timer A underflow for one-cycle cascade sync delay.
+	countModes         []func(bool) bool
 }
 
 // NewTimer initializes and returns a new Timer instance with the given parentId and suffix.
@@ -114,7 +113,16 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 		underflowIn:        false,
 		underflowOut:       false,
 		underflowSync:      false,
+		countModes:         make([]func(bool) bool, 1<<8),
 	}
+	for i := range m.countModes {
+		m.countModes[i] = m.countTick
+	}
+	m.countModes[countModeTick] = m.countTick
+	m.countModes[countModeCNT] = m.countCNT
+	m.countModes[countModeTimerUnderflow] = m.countTimerUnderflow
+	m.countModes[countModeTimerUnderflowCNT] = m.countTimerUnderflowCNT
+
 	//m.BaseComponent.Register(factory, parent, "timer", instance, m, references.IdInternalComponent(label, instance, "Timer"))
 	m.reflect = NewTimerReflect(m, factory, parent, "timer", instance, references.IdInternalComponent(label, instance, "Timer"))
 	m.Reset()
@@ -236,19 +244,7 @@ func (m *Timer) SetControlRegister(data uint8, countMode uint8) {
 // It sets the appropriate counting function (m.count) and logs unsupported or partially supported modes.
 func (m *Timer) setCountMode(countMode uint8) {
 	m.countMode = countMode
-	switch m.countMode {
-	case countModeTick:
-		m.countFn = m.countTick
-	case countModeCNT:
-		m.countFn = m.countCNT
-	case countModeTimerUnderflow:
-		m.countFn = m.countTimerUnderflow
-	case countModeTimerUnderflowCNT:
-		m.countFn = m.countTimerUnderflowCNT
-	default:
-		log.Printf("[timerCount] %s UNSUPPORTED Count Mode %d", m.GetId(), m.countMode)
-		m.countFn = m.countTick
-	}
+	m.countFn = m.countModes[m.countMode]
 }
 
 // Emulate processes the current timer state and performs actions such as counting or toggling based on the timer configuration.
@@ -257,7 +253,6 @@ func (m *Timer) setCountMode(countMode uint8) {
 // delay vs. direct Φ2 operation, matching real silicon behavior.
 func (m *Timer) Emulate() {
 	m.underflowOut = false
-
 	// Cascade sync stage: when counting Timer A underflows, latch the current
 	// underflowIn into underflowSync; the actual count uses the latched value
 	// from the previous cycle. This models the extra synchronization stage on
