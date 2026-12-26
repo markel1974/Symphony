@@ -5,14 +5,18 @@ import (
 )
 
 // IMos6522Socket defines the interface for interacting with a MOS 6522 VIA socket in a system.
-// ReadPortA reads the current state of port A.
-// ReadPortB reads the current state of port B.
+// ReadPortA reads the current external pin state of port A.
+// ReadPortB reads the current external pin state of port B.
 // ReadCA1 returns the logic state of control line CA1.
-// ReadCB1 returns the logic state of control line CB1.
-// ReadCB2 returns the logic state of control line CB2.
-// ReadPB6 returns the logic state of bit 6 of port B.
-// SignalPRA sends an updated value to the port A register.
-// SignalPRB sends an updated value to the port B register.
+// ReadCA2 returns the logic state of control line CA2 when configured as an input.
+// WriteCA2 drives the logic state of control line CA2 when configured as an output.
+// ReadCB1 returns the logic state of control line CB1 when configured as an input.
+// WriteCB1 drives the logic state of control line CB1 when driven by the internal shift clock.
+// ReadCB2 returns the logic state of control line CB2 when configured as an input.
+// WriteCB2 drives the logic state of control line CB2 when configured as an output or serial data out.
+// ReadPB6 returns the logic state of bit 6 of port B (Timer 2 pulse-counting input).
+// SignalPRA sends an updated value to the port A output register.
+// SignalPRB sends an updated effective output value for port B (including PB7 when ACR[7]=1).
 // SignalDDRA sends an updated value to the data direction register A.
 // SignalDDRB sends an updated value to the data direction register B.
 // SignalPCR updates the peripheral control register with a new value.
@@ -25,7 +29,13 @@ type IMos6522Socket interface {
 
 	ReadCA1() bool
 
+	ReadCA2() bool
+
+	WriteCA2(bool)
+
 	ReadCB1() bool
+
+	WriteCB1(bool)
 
 	ReadCB2() bool
 

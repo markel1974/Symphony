@@ -4,15 +4,19 @@ package mos6522
 
 import (
 	"errors"
+
 	"github.com/markel1974/symphony/src/references"
 )
 
 const (
-	reflectCounterId    = "counter"
-	reflectLatchId      = "latch"
-	reflectClockPulseId = "clockPulse"
-	reflectLoadSignalId = "loadSignal"
-	reflectUnderflowId  = "underflow"
+	reflectCounterId       = "counter"
+	reflectLatchId         = "latch"
+	reflectClockPulseId    = "clockPulse"
+	reflectLoadSignalId    = "loadSignal"
+	reflectLoadLowSignalId = "loadLowSignal"
+	reflectUnderflowId     = "underflow"
+	reflectLowUnderflowId  = "lowUnderflow"
+	reflectArmedId         = "armed"
 )
 
 type TimerReflect struct {
@@ -29,81 +33,45 @@ func NewTimerReflect(r *Timer, factory references.IComponentFactory, parent refe
 	}
 	r.BaseComponent.Register(factory, parent, identifier, instance, r, hardwareId)
 	r.PropertyAdd(reflectCounterId, "counter is a 16-bit register used for counting cycles or steps in the Timer's operation.", false, reflector.getCounter, reflector.setCounter)
-
 	r.PropertyAdd(reflectLatchId, "latch is a 16-bit register used to store a predefined value for reloading the counter during Timer operations.", false, reflector.getLatch, reflector.setLatch)
-
 	r.PropertyAdd(reflectClockPulseId, "clockPulse indicates whether the timer's clock signal is active during the current emulation cycle.", false, reflector.getClockPulse, reflector.setClockPulse)
-
 	r.PropertyAdd(reflectLoadSignalId, "loadSignal indicates a flag to signal reloading the counter from the latch value in the Timer.", false, reflector.getLoadSignal, reflector.setLoadSignal)
+	r.PropertyAdd(reflectLoadLowSignalId, "loadLowSignal reloads only the low 8 bits of the counter from T2L-L on the next cycle.", false, reflector.getLoadLowSignal, reflector.setLoadLowSignal)
+	r.PropertyAdd(reflectUnderflowId, "underflow indicates whether the timer has wrapped from 0x0000 to 0xffff during the current cycle.", false, reflector.getUnderflow, reflector.setUnderflow)
+	r.PropertyAdd(reflectLowUnderflowId, "lowUnderflow indicates whether the low 8 bits of the counter wrapped from 0x00 to 0xff during the current cycle.", false, reflector.getLowUnderflow, reflector.setLowUnderflow)
+	r.PropertyAdd(reflectArmedId, "armed tracks whether the one-shot interrupt latch is armed for the next 16-bit underflow.", false, reflector.getArmed, reflector.setArmed)
 
-	r.PropertyAdd(reflectUnderflowId, "underflow indicates whether the timer has reached zero and triggered an underflow condition during operation.", false, reflector.getUnderflow, reflector.setUnderflow)
-
-	_ = r.CommandAdd("Emulate", "Emulate() - Emulate performs a single emulation cycle for the timer, handling countdown, reload, and underflow detection.", r.Emulate)
-	_ = r.CommandAdd("CounterLow", "CounterLow() uint8 - CounterLow returns the lower byte (8 bits) of the 16-bit counter value.", r.CounterLow)
-	_ = r.CommandAdd("SetClockPulse", "SetClockPulse(clockPulse) - SetClockPulse updates the clock pulse signal for the current emulation cycle.", r.SetClockPulse)
-	_ = r.CommandAdd("Load", "Load() - Load sets the loadSignal flag to true, indicating a request to reload the counter from the latch value.", r.Load)
-	_ = r.CommandAdd("SetLatchLow", "SetLatchLow(data) - SetLatchLow sets the low byte of the latch register without altering the high byte.", r.SetLatchLow)
-	_ = r.CommandAdd("Underflow", "Underflow() bool - Underflow returns true if the timer has experienced an underflow during the current emulation cycle.", r.Underflow)
-	_ = r.CommandAdd("LatchHigh", "LatchHigh() uint8 - LatchHigh returns the high byte (bits 8-15) of the 16-bit latch value as an unsigned 8-bit integer.", r.LatchHigh)
-	_ = r.CommandAdd("SetLatchHigh", "SetLatchHigh(data) - SetLatchHigh sets the high byte of the latch value with the provided data, retaining the low byte unchanged.", r.SetLatchHigh)
-	_ = r.CommandAdd("Reset", "Reset() - Reset initializes the Timer to its default state, resetting all internal fields to predefined default values.", r.Reset)
-	_ = r.CommandAdd("CounterHigh", "CounterHigh() uint8 - CounterHigh returns the high 8 bits of the 16-bit counter value as a uint8.", r.CounterHigh)
-	_ = r.CommandAdd("LatchLow", "LatchLow() uint8 - LatchLow returns the low byte of the 16-bit `latch` value of the Timer as an unsigned 8-bit integer.", r.LatchLow)
+	_ = r.CommandAdd("Emulate", "Emulate() - Emulate executes one Phi2 cycle of the timer.", r.Emulate)
+	_ = r.CommandAdd("CounterLow", "CounterLow() uint8 - CounterLow returns the lower byte (bits 0-7) of the 16-bit counter.", r.CounterLow)
+	_ = r.CommandAdd("SetClockPulse", "SetClockPulse(clockPulse) - SetClockPulse updates the clock pulse input for the current Phi2 cycle.", r.SetClockPulse)
+	_ = r.CommandAdd("Load", "Load() - Load schedules a full 16-bit counter load from the latch on the next Phi2 cycle.", r.Load)
+	_ = r.CommandAdd("LoadLow", "LoadLow() - LoadLow schedules an 8-bit low-byte counter reload from the low latch on the next Phi2 cycle.", r.LoadLow)
+	_ = r.CommandAdd("Arm", "Arm() - Arm enables interrupt generation for the next underflow.", r.Arm)
+	_ = r.CommandAdd("SetLatchLow", "SetLatchLow(data) - SetLatchLow updates the low byte of the latch without altering the high byte.", r.SetLatchLow)
+	_ = r.CommandAdd("Underflow", "Underflow() bool - Underflow returns true if the 16-bit counter wrapped from 0x0000 to 0xffff on the current cycle.", r.Underflow)
+	_ = r.CommandAdd("LowUnderflow", "LowUnderflow() bool - LowUnderflow returns true if the low 8-bit counter wrapped from 0x00 to 0xff on the current cycle.", r.LowUnderflow)
+	_ = r.CommandAdd("LatchHigh", "LatchHigh() uint8 - LatchHigh returns the high byte (bits 8-15) of the latch.", r.LatchHigh)
+	_ = r.CommandAdd("SetLatchHigh", "SetLatchHigh(data) - SetLatchHigh updates the high byte of the latch, retaining the low byte unchanged.", r.SetLatchHigh)
+	_ = r.CommandAdd("Reset", "Reset() - Reset restores the Timer to power-on state.", r.Reset)
+	_ = r.CommandAdd("CounterHigh", "CounterHigh() uint8 - CounterHigh returns the upper byte (bits 8-15) of the 16-bit counter.", r.CounterHigh)
+	_ = r.CommandAdd("LatchLow", "LatchLow() uint8 - LatchLow returns the low byte (bits 0-7) of the latch.", r.LatchLow)
 
 	return reflector
 }
 
-// getCounter is the generated getter for the counter.
-func (s *TimerReflect) getCounter() uint16 {
-	return s.ref.counter
-}
-
-// setCounter is the generated setter for the counter field.
-func (s *TimerReflect) setCounter(v uint16) error {
-	s.ref.counter = v
-	return nil
-}
-
-// getLatch is the generated getter for the latch.
-func (s *TimerReflect) getLatch() uint16 {
-	return s.ref.latch
-}
-
-// setLatch is the generated setter for the latch field.
-func (s *TimerReflect) setLatch(v uint16) error {
-	s.ref.latch = v
-	return nil
-}
-
-// getClockPulse is the generated getter for the clockPulse.
-func (s *TimerReflect) getClockPulse() bool {
-	return s.ref.clockPulse
-}
-
-// setClockPulse is the generated setter for the clockPulse field.
-func (s *TimerReflect) setClockPulse(v bool) error {
-	s.ref.SetClockPulse(v)
-	return nil
-}
-
-// getLoadSignal is the generated getter for the loadSignal.
-func (s *TimerReflect) getLoadSignal() bool {
-	return s.ref.loadSignal
-}
-
-// setLoadSignal is the generated setter for the loadSignal field.
-func (s *TimerReflect) setLoadSignal(v bool) error {
-	s.ref.loadSignal = v
-	return nil
-}
-
-// getUnderflow is the generated getter for the underflow.
-func (s *TimerReflect) getUnderflow() bool {
-	return s.ref.underflow
-}
-
-// setUnderflow is the generated setter for the underflow field.
-func (s *TimerReflect) setUnderflow(v bool) error {
-	s.ref.underflow = v
-	return nil
-}
+func (s *TimerReflect) getCounter() uint16            { return s.ref.counter }
+func (s *TimerReflect) setCounter(v uint16) error     { s.ref.counter = v; return nil }
+func (s *TimerReflect) getLatch() uint16              { return s.ref.latch }
+func (s *TimerReflect) setLatch(v uint16) error       { s.ref.latch = v; return nil }
+func (s *TimerReflect) getClockPulse() bool           { return s.ref.clockPulse }
+func (s *TimerReflect) setClockPulse(v bool) error    { s.ref.SetClockPulse(v); return nil }
+func (s *TimerReflect) getLoadSignal() bool           { return s.ref.loadSignal }
+func (s *TimerReflect) setLoadSignal(v bool) error    { s.ref.loadSignal = v; return nil }
+func (s *TimerReflect) getLoadLowSignal() bool        { return s.ref.loadLowSignal }
+func (s *TimerReflect) setLoadLowSignal(v bool) error { s.ref.loadLowSignal = v; return nil }
+func (s *TimerReflect) getUnderflow() bool            { return s.ref.underflow }
+func (s *TimerReflect) setUnderflow(v bool) error     { s.ref.underflow = v; return nil }
+func (s *TimerReflect) getLowUnderflow() bool         { return s.ref.lowUnderflow }
+func (s *TimerReflect) setLowUnderflow(v bool) error  { s.ref.lowUnderflow = v; return nil }
+func (s *TimerReflect) getArmed() bool                { return s.ref.armed }
+func (s *TimerReflect) setArmed(v bool) error         { s.ref.armed = v; return nil }

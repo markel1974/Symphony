@@ -1,0 +1,18 @@
+# MOS 6522 VIA (`mos6522_via_rev1`) — Audit & Status
+
+Stato: tutti i punti dell'audit iniziale (`A–G` + decomposizione architetturale) e i bug aggiuntivi sul silicio 6522 sono stati risolti e coperti da unit test in `mos6522_test.go`.
+
+- [x] **A. Timer 1 `PB7` (`ACR` bit 7)**:
+      Implementato il flip-flop interno `t1PB7`: portato basso (`0`) alla scrittura di `T1C-H` (`$05`), riportato alto (`1`) all'underflow in modalità one-shot (`ACR[6]=0`) o invertito a ogni underflow in modalità free-running (`ACR[6]=1`), con override sul bit 7 di `IRB` (`$00`) e propagazione tramite `SignalPRB`.
+- [x] **B. Latching delle porte (`ACR` bit 0 e bit 1) e separazione `ORA`/`ORB` vs `iraLatch`/`irbLatch`**:
+      Separati i latch trasparenti di ingresso `iraLatch` e `irbLatch` dai registri di uscita `pra` (`ORA`) e `prb` (`ORB`). Corretto `ACR` bit 0 (`=1` abilita latch Port A su fronte attivo `CA1`, congelato finché `IFR[1]=1`) e `ACR` bit 1 (`=1` abilita latch Port B su fronte attivo `CB1`, congelato finché `IFR[4]=1`), rispettando l'asimmetria hardware tra Port A (lettura dei pad a 8 bit) e Port B (bit di uscita letti sempre da `ORB`).
+- [x] **C. Clock esterno `CB1` dello Shift Register**:
+      Campionamento unificato per ciclo $\Phi_2$ in `stepControlLines()` (`handshake.go`), che propaga il fronte di salita `extCB1Rising` allo Shift Register senza sovrascrivere prematuramente `lastCB1`.
+- [x] **D. Gestione centralizzata della linea `/IRQ`**:
+      Centralizzata in `setIFR`, `clearIFR` e `updateIRQ()` con condizione `/IRQ = ((IFR & IER & 0x7F) != 0)`, notificata al socket solo sulle transizioni effettive. Tutte le letture/scritture che modificano `IFR` o `IER` (`$00`, `$01`, `$04`, `$05`, `$07`, `$08`, `$09`, `$0A`, `$0D`, `$0E`) aggiornano coerentemente `/IRQ`.
+- [x] **E. Shift Register completo (tutte le 8 modalità `0..7` e clock `CB1`)**:
+      Riarmo del contatore e clear di `IFR[2]` su lettura/scrittura di `SR` (`$0A`), ricircolo `SR[7] -> SR[0]` in tutte le modalità shift-out, modalità `4` free-running continua a frequenza T2 senza stop a 8 bit e senza `IFR[2]`, ricarica a 8 bit di `T2C-L` da `T2L-L` (semiperiodo `T2L-L + 2` cicli $\Phi_2$) nelle modalità `1, 4, 5`, divisione $\Phi_2 / 2$ nelle modalità `2, 6` e generazione del clock seriale in uscita su `WriteCB1(bool)`.
+- [x] **F. Linee `CA2` e `CB2` (`PCR` completo)**:
+      Implementate tutte le 8 modalità di `CA2` (`PCR[3:1]`, `IFR[0]`) e `CB2` (`PCR[7:5]`, `IFR[3]` quando `SR` è disabilitato): input negative/positive edge, independent interrupt (non azzerati dall'accesso alla porta), handshake output (`CA2` su R/W `$01`, `CB2` solo su W `$00`; ripristino sul fronte attivo di `CA1`/`CB1`), pulse output di 1 ciclo $\Phi_2$ e manual output LOW/HIGH.
+- [x] **G & Architettura + Timing Timer 1 / Timer 2**:
+      Corretto il ciclo di load sincrono (`N + 2` cicli $\Phi_2$ in modalità clock interno e `N + 1` fronti di discesa su `PB6` per `T2`), aggiunto il flip-flop `armed` per evitare falsi re-trigger one-shot ogni 65.536 cicli, implementato il clear di `IFR[6]` sulla scrittura di `T1L-H` (`$07`) e differenziato `$01` (`ORA`/`IRA` con handshake) da `$0F` (`ORA_NH`/`IRA_NH` senza handshake).

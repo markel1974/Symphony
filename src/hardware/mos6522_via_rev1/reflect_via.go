@@ -4,22 +4,30 @@ package mos6522
 
 import (
 	"errors"
+
 	"github.com/markel1974/symphony/src/references"
 )
 
 const (
-	reflectPraId     = "pra"
-	reflectDdraId    = "ddra"
-	reflectPrbId     = "prb"
-	reflectDdrbId    = "ddrb"
-	reflectAcrId     = "acr"
-	reflectPcrId     = "pcr"
-	reflectIfrId     = "ifr"
-	reflectIerId     = "ier"
-	reflectLastCA1Id = "lastCA1"
-	reflectLastCB2Id = "lastCB2"
-	reflectLastPB6Id = "lastPB6"
-	reflectLastCB1Id = "lastCB1"
+	reflectPraId         = "pra"
+	reflectDdraId        = "ddra"
+	reflectPrbId         = "prb"
+	reflectDdrbId        = "ddrb"
+	reflectIraLatchId    = "iraLatch"
+	reflectIrbLatchId    = "irbLatch"
+	reflectAcrId         = "acr"
+	reflectPcrId         = "pcr"
+	reflectIfrId         = "ifr"
+	reflectIerId         = "ier"
+	reflectIrqAssertedId = "irqAsserted"
+	reflectT1PB7Id       = "t1PB7"
+	reflectCa2OutId      = "ca2Out"
+	reflectCb2OutId      = "cb2Out"
+	reflectLastCA1Id     = "lastCA1"
+	reflectLastCA2Id     = "lastCA2"
+	reflectLastCB1Id     = "lastCB1"
+	reflectLastCB2Id     = "lastCB2"
+	reflectLastPB6Id     = "lastPB6"
 )
 
 type VIAReflect struct {
@@ -35,172 +43,75 @@ func NewVIAReflect(r *VIA, factory references.IComponentFactory, parent referenc
 		readOnlyError:    errors.New("property is read-only"),
 	}
 	r.BaseComponent.Register(factory, parent, identifier, instance, r, hardwareId)
-	r.PropertyAdd(reflectPraId, "pra represents the Peripheral Register A (PRA) used to store or output data for port A in the VIA.", false, reflector.getPra, reflector.setPra)
+	r.PropertyAdd(reflectPraId, "pra represents Output Register A (ORA) driving Port A pins configured as outputs.", false, reflector.getPra, reflector.setPra)
+	r.PropertyAdd(reflectDdraId, "ddra represents Data Direction Register A configuring Port A pins (0=input, 1=output).", false, reflector.getDdra, reflector.setDdra)
+	r.PropertyAdd(reflectPrbId, "prb represents Output Register B (ORB) driving Port B pins configured as outputs.", false, reflector.getPrb, reflector.setPrb)
+	r.PropertyAdd(reflectDdrbId, "ddrb represents Data Direction Register B configuring Port B pins (0=input, 1=output).", false, reflector.getDdrb, reflector.setDdrb)
+	r.PropertyAdd(reflectIraLatchId, "iraLatch holds the 8-bit Port A input latch captured on an active CA1 transition.", false, reflector.getIraLatch, reflector.setIraLatch)
+	r.PropertyAdd(reflectIrbLatchId, "irbLatch holds the 8-bit Port B input latch captured on an active CB1 transition.", false, reflector.getIrbLatch, reflector.setIrbLatch)
+	r.PropertyAdd(reflectAcrId, "acr represents the Auxiliary Control Register configuring latching, SR, T2, and T1 modes.", false, reflector.getAcr, reflector.setAcr)
+	r.PropertyAdd(reflectPcrId, "pcr represents the Peripheral Control Register configuring CA1, CA2, CB1, and CB2 lines.", false, reflector.getPcr, reflector.setPcr)
+	r.PropertyAdd(reflectIfrId, "ifr holds bits 0..6 of the Interrupt Flag Register (bit 7 is derived dynamically).", false, reflector.getIfr, reflector.setIfr)
+	r.PropertyAdd(reflectIerId, "ier holds bits 0..6 of the Interrupt Enable Register.", false, reflector.getIer, reflector.setIer)
+	r.PropertyAdd(reflectIrqAssertedId, "irqAsserted tracks whether the open-drain /IRQ output is currently asserted low.", false, reflector.getIrqAsserted, reflector.setIrqAsserted)
+	r.PropertyAdd(reflectT1PB7Id, "t1PB7 holds Timer 1's internal PB7 flip-flop output state (driven onto PB7 when ACR[7]=1).", false, reflector.getT1PB7, reflector.setT1PB7)
+	r.PropertyAdd(reflectCa2OutId, "ca2Out holds the current CA2 output latch level when PCR[3]=1.", false, reflector.getCa2Out, reflector.setCa2Out)
+	r.PropertyAdd(reflectCb2OutId, "cb2Out holds the current CB2 output latch level when PCR[7]=1 and SR is disabled.", false, reflector.getCb2Out, reflector.setCb2Out)
+	r.PropertyAdd(reflectLastCA1Id, "lastCA1 indicates the previous Phi2 cycle level of CA1.", false, reflector.getLastCA1, reflector.setLastCA1)
+	r.PropertyAdd(reflectLastCA2Id, "lastCA2 indicates the previous Phi2 cycle level of CA2.", false, reflector.getLastCA2, reflector.setLastCA2)
+	r.PropertyAdd(reflectLastCB1Id, "lastCB1 indicates the previous Phi2 cycle level of CB1.", false, reflector.getLastCB1, reflector.setLastCB1)
+	r.PropertyAdd(reflectLastCB2Id, "lastCB2 indicates the previous Phi2 cycle level of CB2.", false, reflector.getLastCB2, reflector.setLastCB2)
+	r.PropertyAdd(reflectLastPB6Id, "lastPB6 indicates the previous Phi2 cycle level of PB6.", false, reflector.getLastPB6, reflector.setLastPB6)
 
-	r.PropertyAdd(reflectDdraId, "ddra represents the Code Direction Register A in the VIA, used to configure the direction of port A pins as input or output.", false, reflector.getDdra, reflector.setDdra)
-
-	r.PropertyAdd(reflectPrbId, "prb represents the Peripheral Register B (PRB) used to store or output data for port B in the VIA.", false, reflector.getPrb, reflector.setPrb)
-
-	r.PropertyAdd(reflectDdrbId, "ddrb represents the Code Direction Register B, controlling the input/output configuration of the VIA Port B pins.", false, reflector.getDdrb, reflector.setDdrb)
-
-	r.PropertyAdd(reflectAcrId, "acr represents the Auxiliary Control Register used for configuring VIA operating modes and functionalities.", false, reflector.getAcr, reflector.setAcr)
-
-	r.PropertyAdd(reflectPcrId, "pcr represents the Peripheral Control Register for managing control pin configurations and interrupt settings.", false, reflector.getPcr, reflector.setPcr)
-
-	r.PropertyAdd(reflectIfrId, "ifr represents the interrupt flag register, which indicates pending interrupts for the VIA component.", false, reflector.getIfr, reflector.setIfr)
-
-	r.PropertyAdd(reflectIerId, "ier represents the Interrupt Enable Register, used to enable or disable specific interrupt sources in the VIA.", false, reflector.getIer, reflector.setIer)
-
-	r.PropertyAdd(reflectLastCA1Id, "lastCA1 indicates the last observed state of the CA1 control pin for edge detection or handshake operations.", false, reflector.getLastCA1, reflector.setLastCA1)
-
-	r.PropertyAdd(reflectLastCB2Id, "lastCB2 tracks the last state of the CB2 pin for edge detection or state comparison purposes.", false, reflector.getLastCB2, reflector.setLastCB2)
-
-	r.PropertyAdd(reflectLastPB6Id, "lastPB6 tracks the previous state of the PB6 control line for edge detection and timer operations.", false, reflector.getLastPB6, reflector.setLastPB6)
-
-	r.PropertyAdd(reflectLastCB1Id, "lastCB1 indicates the previous state of the CB1 control line for edge detection or handshake operations.", false, reflector.getLastCB1, reflector.setLastCB1)
-
-	_ = r.CommandAdd("Reset", "Reset() - Reset initializes all VIA internal registers to their default state of zero.", r.Reset)
-	_ = r.CommandAdd("Emulate", "Emulate() - Emulate executes a single emulation cycle for VIA, decrementing timers and handling interrupts based on current settings.  go:nosplit", r.Emulate)
-	_ = r.CommandAdd("ReadPRA", "ReadPRA() uint8 - ReadPRA returns the current value of the Peripheral Register A (PRA) from the VIA.", r.ReadPRA)
-	_ = r.CommandAdd("ReadPCR", "ReadPCR() uint8 - ReadPCR retrieves the current value of the Peripheral Control Register (PCR) from the VIA.", r.ReadPCR)
-	_ = r.CommandAdd("ReadDDRA", "ReadDDRA() uint8 - ReadDDRA returns the current value of the Code Direction Register A (DDRA) of the VIA.", r.ReadDDRA)
-	_ = r.CommandAdd("ReadDDRB", "ReadDDRB() uint8 - ReadDDRB returns the current value of the Code Direction Register A (DDRB) of the VIA.", r.ReadDDRB)
-	_ = r.CommandAdd("ReadPRB", "ReadPRB() uint8 - ReadPRB returns the current value of the Peripheral Register B (PRB) from the VIA.", r.ReadPRB)
-	_ = r.CommandAdd("ReadACR", "ReadACR() uint8 - ReadACR returns the current value of the Auxiliary Control Register (ACR) from the VIA.", r.ReadACR)
-	_ = r.CommandAdd("ReadByte", "ReadByte(addr) uint8 - ReadByte reads a byte from the specified VIA register address and returns the corresponding value based on its state.", r.ReadByte)
-	_ = r.CommandAdd("WriteByte", "WriteByte(addr, data) - WriteByte writes a byte of data to the specified register address in the VIA and updates the internal state accordingly.", r.WriteByte)
+	_ = r.CommandAdd("Reset", "Reset() - Reset restores all internal registers, timers, shift register, control outputs, and /IRQ line to their hardware reset state.", r.Reset)
+	_ = r.CommandAdd("Emulate", "Emulate() - Emulate executes a single Phi2 cycle of the MOS 6522 VIA.", r.Emulate)
+	_ = r.CommandAdd("ReadPRA", "ReadPRA() uint8 - ReadPRA returns Output Register A (ORA).", r.ReadPRA)
+	_ = r.CommandAdd("ReadPCR", "ReadPCR() uint8 - ReadPCR returns the Peripheral Control Register (PCR).", r.ReadPCR)
+	_ = r.CommandAdd("ReadDDRA", "ReadDDRA() uint8 - ReadDDRA returns Data Direction Register A (DDRA).", r.ReadDDRA)
+	_ = r.CommandAdd("ReadDDRB", "ReadDDRB() uint8 - ReadDDRB returns Data Direction Register B (DDRB).", r.ReadDDRB)
+	_ = r.CommandAdd("ReadPRB", "ReadPRB() uint8 - ReadPRB returns Output Register B (ORB).", r.ReadPRB)
+	_ = r.CommandAdd("ReadACR", "ReadACR() uint8 - ReadACR returns the Auxiliary Control Register (ACR).", r.ReadACR)
+	_ = r.CommandAdd("ReadByte", "ReadByte(addr) uint8 - ReadByte reads a byte from VIA register addr & 0x0F.", r.ReadByte)
+	_ = r.CommandAdd("WriteByte", "WriteByte(addr, data) - WriteByte writes a byte to VIA register addr & 0x0F.", r.WriteByte)
 
 	return reflector
 }
 
-// getPra is the generated getter for the pra.
-func (s *VIAReflect) getPra() uint8 {
-	return s.ref.pra
-}
-
-// setPra is the generated setter for the pra field.
-func (s *VIAReflect) setPra(v uint8) error {
-	s.ref.pra = v
-	return nil
-}
-
-// getDdra is the generated getter for the ddra.
-func (s *VIAReflect) getDdra() uint8 {
-	return s.ref.ddra
-}
-
-// setDdra is the generated setter for the ddra field.
-func (s *VIAReflect) setDdra(v uint8) error {
-	s.ref.ddra = v
-	return nil
-}
-
-// getPrb is the generated getter for the prb.
-func (s *VIAReflect) getPrb() uint8 {
-	return s.ref.prb
-}
-
-// setPrb is the generated setter for the prb field.
-func (s *VIAReflect) setPrb(v uint8) error {
-	s.ref.prb = v
-	return nil
-}
-
-// getDdrb is the generated getter for the ddrb.
-func (s *VIAReflect) getDdrb() uint8 {
-	return s.ref.ddrb
-}
-
-// setDdrb is the generated setter for the ddrb field.
-func (s *VIAReflect) setDdrb(v uint8) error {
-	s.ref.ddrb = v
-	return nil
-}
-
-// getAcr is the generated getter for the acr.
-func (s *VIAReflect) getAcr() uint8 {
-	return s.ref.acr
-}
-
-// setAcr is the generated setter for the acr field.
-func (s *VIAReflect) setAcr(v uint8) error {
-	s.ref.acr = v
-	return nil
-}
-
-// getPcr is the generated getter for the pcr.
-func (s *VIAReflect) getPcr() uint8 {
-	return s.ref.pcr
-}
-
-// setPcr is the generated setter for the pcr field.
-func (s *VIAReflect) setPcr(v uint8) error {
-	s.ref.pcr = v
-	return nil
-}
-
-// getIfr is the generated getter for the ifr.
-func (s *VIAReflect) getIfr() uint8 {
-	return s.ref.ifr
-}
-
-// setIfr is the generated setter for the ifr field.
-func (s *VIAReflect) setIfr(v uint8) error {
-	s.ref.ifr = v
-	return nil
-}
-
-// getIer is the generated getter for the ier.
-func (s *VIAReflect) getIer() uint8 {
-	return s.ref.ier
-}
-
-// setIer is the generated setter for the ier field.
-func (s *VIAReflect) setIer(v uint8) error {
-	s.ref.ier = v
-	return nil
-}
-
-// getLastCA1 is the generated getter for the lastCA1.
-func (s *VIAReflect) getLastCA1() bool {
-	return s.ref.lastCA1
-}
-
-// setLastCA1 is the generated setter for the lastCA1 field.
-func (s *VIAReflect) setLastCA1(v bool) error {
-	s.ref.lastCA1 = v
-	return nil
-}
-
-// getLastCB2 is the generated getter for the lastCB2.
-func (s *VIAReflect) getLastCB2() bool {
-	return s.ref.lastCB2
-}
-
-// setLastCB2 is the generated setter for the lastCB2 field.
-func (s *VIAReflect) setLastCB2(v bool) error {
-	s.ref.lastCB2 = v
-	return nil
-}
-
-// getLastPB6 is the generated getter for the lastPB6.
-func (s *VIAReflect) getLastPB6() bool {
-	return s.ref.lastPB6
-}
-
-// setLastPB6 is the generated setter for the lastPB6 field.
-func (s *VIAReflect) setLastPB6(v bool) error {
-	s.ref.lastPB6 = v
-	return nil
-}
-
-// getLastCB1 is the generated getter for the lastCB1.
-func (s *VIAReflect) getLastCB1() bool {
-	return s.ref.lastCB1
-}
-
-// setLastCB1 is the generated setter for the lastCB1 field.
-func (s *VIAReflect) setLastCB1(v bool) error {
-	s.ref.lastCB1 = v
-	return nil
-}
+func (s *VIAReflect) getPra() uint8               { return s.ref.pra }
+func (s *VIAReflect) setPra(v uint8) error        { s.ref.pra = v; return nil }
+func (s *VIAReflect) getDdra() uint8              { return s.ref.ddra }
+func (s *VIAReflect) setDdra(v uint8) error       { s.ref.ddra = v; return nil }
+func (s *VIAReflect) getPrb() uint8               { return s.ref.prb }
+func (s *VIAReflect) setPrb(v uint8) error        { s.ref.prb = v; return nil }
+func (s *VIAReflect) getDdrb() uint8              { return s.ref.ddrb }
+func (s *VIAReflect) setDdrb(v uint8) error       { s.ref.ddrb = v; return nil }
+func (s *VIAReflect) getIraLatch() uint8          { return s.ref.iraLatch }
+func (s *VIAReflect) setIraLatch(v uint8) error   { s.ref.iraLatch = v; return nil }
+func (s *VIAReflect) getIrbLatch() uint8          { return s.ref.irbLatch }
+func (s *VIAReflect) setIrbLatch(v uint8) error   { s.ref.irbLatch = v; return nil }
+func (s *VIAReflect) getAcr() uint8               { return s.ref.acr }
+func (s *VIAReflect) setAcr(v uint8) error        { s.ref.acr = v; return nil }
+func (s *VIAReflect) getPcr() uint8               { return s.ref.pcr }
+func (s *VIAReflect) setPcr(v uint8) error        { s.ref.pcr = v; return nil }
+func (s *VIAReflect) getIfr() uint8               { return s.ref.ifr }
+func (s *VIAReflect) setIfr(v uint8) error        { s.ref.ifr = v; return nil }
+func (s *VIAReflect) getIer() uint8               { return s.ref.ier }
+func (s *VIAReflect) setIer(v uint8) error        { s.ref.ier = v; return nil }
+func (s *VIAReflect) getIrqAsserted() bool        { return s.ref.irqAsserted }
+func (s *VIAReflect) setIrqAsserted(v bool) error { s.ref.irqAsserted = v; return nil }
+func (s *VIAReflect) getT1PB7() bool              { return s.ref.t1PB7 }
+func (s *VIAReflect) setT1PB7(v bool) error       { s.ref.t1PB7 = v; return nil }
+func (s *VIAReflect) getCa2Out() bool             { return s.ref.ca2Out }
+func (s *VIAReflect) setCa2Out(v bool) error      { s.ref.ca2Out = v; return nil }
+func (s *VIAReflect) getCb2Out() bool             { return s.ref.cb2Out }
+func (s *VIAReflect) setCb2Out(v bool) error      { s.ref.cb2Out = v; return nil }
+func (s *VIAReflect) getLastCA1() bool            { return s.ref.lastCA1 }
+func (s *VIAReflect) setLastCA1(v bool) error     { s.ref.lastCA1 = v; return nil }
+func (s *VIAReflect) getLastCA2() bool            { return s.ref.lastCA2 }
+func (s *VIAReflect) setLastCA2(v bool) error     { s.ref.lastCA2 = v; return nil }
+func (s *VIAReflect) getLastCB1() bool            { return s.ref.lastCB1 }
+func (s *VIAReflect) setLastCB1(v bool) error     { s.ref.lastCB1 = v; return nil }
+func (s *VIAReflect) getLastCB2() bool            { return s.ref.lastCB2 }
+func (s *VIAReflect) setLastCB2(v bool) error     { s.ref.lastCB2 = v; return nil }
+func (s *VIAReflect) getLastPB6() bool            { return s.ref.lastPB6 }
+func (s *VIAReflect) setLastPB6(v bool) error     { s.ref.lastPB6 = v; return nil }

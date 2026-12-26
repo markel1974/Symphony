@@ -4,12 +4,16 @@ package mos6522
 
 import (
 	"errors"
+
 	"github.com/markel1974/symphony/src/references"
 )
 
 const (
 	reflectShiftCounterId = "shiftCounter"
 	reflectSrId           = "sr"
+	reflectActiveId       = "active"
+	reflectCb1OutId       = "cb1Out"
+	reflectCb2OutSrId     = "cb2Out"
 )
 
 type ShiftRegisterReflect struct {
@@ -25,37 +29,28 @@ func NewShiftRegisterReflect(r *ShiftRegister, factory references.IComponentFact
 		readOnlyError:    errors.New("property is read-only"),
 	}
 	r.BaseComponent.Register(factory, parent, identifier, instance, r, hardwareId)
-	r.PropertyAdd(reflectShiftCounterId, "shiftCounter tracks the number of shifts performed, resetting after completing an 8-bit operation.", false, reflector.getShiftCounter, reflector.setShiftCounter)
+	r.PropertyAdd(reflectShiftCounterId, "shiftCounter tracks the number of shifted bits (0..8) in the current byte transfer.", false, reflector.getShiftCounter, reflector.setShiftCounter)
+	r.PropertyAdd(reflectSrId, "sr represents the internal 8-bit shift register data storage.", false, reflector.getSr, reflector.setSr)
+	r.PropertyAdd(reflectActiveId, "active indicates whether the internal shift clock generator is running.", false, reflector.getActive, reflector.setActive)
+	r.PropertyAdd(reflectCb1OutId, "cb1Out holds the current level of the internally generated CB1 shift clock (idles high).", false, reflector.getCb1Out, reflector.setCb1Out)
+	r.PropertyAdd(reflectCb2OutSrId, "cb2Out holds the last serial data bit driven onto CB2 in shift-out modes.", false, reflector.getCb2Out, reflector.setCb2Out)
 
-	r.PropertyAdd(reflectSrId, "sr represents the internal 8-bit storage for the shift register operations.", false, reflector.getSr, reflector.setSr)
-
-	_ = r.CommandAdd("Set", "Set(data) - Set updates the internal shift register with the provided 8-bit data.", r.Set)
-	_ = r.CommandAdd("Handle", "Handle(shiftIn) bool - Handle processes a single shift operation in the shift register, either shifting in or out based on isShiftIn flag.  It increments the shift counter and returns true when a full 8-bit operation is completed.", r.Handle)
-	_ = r.CommandAdd("Reset", "Reset() - Reset resets the shift register and shift counter to their initial state (0).", r.Reset)
-	_ = r.CommandAdd("Emulate", "Emulate() - Emulate triggers the emulation process for the shift register, updating its internal state as required.", r.Emulate)
-	_ = r.CommandAdd("Get", "Get() uint8 - Get retrieves the current value stored in the shift register.", r.Get)
+	_ = r.CommandAdd("Set", "Set(data) - Set writes an 8-bit value into the shift register.", r.Set)
+	_ = r.CommandAdd("Handle", "Handle(shiftIn) bool - Handle preserves backwards-compatible reflect command invocation for a single immediate shift step.", r.Handle)
+	_ = r.CommandAdd("Reset", "Reset() - Reset clears the shift register, bit counter, and active clock state.", r.Reset)
+	_ = r.CommandAdd("Emulate", "Emulate() - Emulate is a no-op placeholder satisfying IComponent.", r.Emulate)
+	_ = r.CommandAdd("Get", "Get() uint8 - Get returns the current 8-bit shift register value.", r.Get)
 
 	return reflector
 }
 
-// getShiftCounter is the generated getter for the shiftCounter.
-func (s *ShiftRegisterReflect) getShiftCounter() uint8 {
-	return s.ref.shiftCounter
-}
-
-// setShiftCounter is the generated setter for the shiftCounter field.
-func (s *ShiftRegisterReflect) setShiftCounter(v uint8) error {
-	s.ref.shiftCounter = v
-	return nil
-}
-
-// getSr is the generated getter for the sr.
-func (s *ShiftRegisterReflect) getSr() uint8 {
-	return s.ref.sr
-}
-
-// setSr is the generated setter for the sr field.
-func (s *ShiftRegisterReflect) setSr(v uint8) error {
-	s.ref.sr = v
-	return nil
-}
+func (s *ShiftRegisterReflect) getShiftCounter() uint8        { return s.ref.shiftCounter }
+func (s *ShiftRegisterReflect) setShiftCounter(v uint8) error { s.ref.shiftCounter = v; return nil }
+func (s *ShiftRegisterReflect) getSr() uint8                  { return s.ref.sr }
+func (s *ShiftRegisterReflect) setSr(v uint8) error           { s.ref.sr = v; return nil }
+func (s *ShiftRegisterReflect) getActive() bool               { return s.ref.active }
+func (s *ShiftRegisterReflect) setActive(v bool) error        { s.ref.active = v; return nil }
+func (s *ShiftRegisterReflect) getCb1Out() bool               { return s.ref.cb1Out }
+func (s *ShiftRegisterReflect) setCb1Out(v bool) error        { s.ref.cb1Out = v; return nil }
+func (s *ShiftRegisterReflect) getCb2Out() bool               { return s.ref.cb2Out }
+func (s *ShiftRegisterReflect) setCb2Out(v bool) error        { s.ref.cb2Out = v; return nil }
