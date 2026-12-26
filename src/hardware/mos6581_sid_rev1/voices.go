@@ -104,6 +104,11 @@ func (v *Voices) Compute() (int32, int32) {
 			// units, so it is scaled by the envelope like the waveform itself).
 			// The digital read at $D41B (ReadVoice2Waveform) is not affected.
 			sample := float64(signedWaveOutput) + voice.sawPulseCorrection()
+			if sample > 32767.0 {
+				sample = 32767.0
+			} else if sample < -32768.0 {
+				sample = -32768.0
+			}
 			voiceContribution = int32(sample) * int32(effectiveEnvelope)
 		}
 		if voice.ReadFilter() != 0 {

@@ -1,7 +1,4 @@
-
-
-Anti-aliasing (PolyBLEP) su Sawtooth e Pulse (~0.4 pt): generando direttamente a 44.1 kHz senza oversampling a 1 MHz, sulle note molto acute i fronti netti di dente di sega e onda quadra producono ancora un po' di aliasing digitale (facilmente eliminabile nel percorso audio lasciando intatto il valore digitale letto da $D41B OSC3).
-
-Interazione analogica NMOS sulle onde combinate (~0.4 pt): Tri+Saw e Pulse+Saw usano ancora l'AND digitale puro, mentre sul vero 6581 i bit a 0 tirano giù anche i bit adiacenti sul bus dell'oscillatore dando quel timbro "nasale/sottile" tipico di molti lead classici (Hubbard, Galway, Huelsbeck).
-
-Micro-quirk a livello di singolo ciclo Φ2 (~0.2 pt): il 15-bit LFSR rate counter dell'ADSR (per l'ADSR delay bug), i "kink" R-2R dei DAC a 12/8 bit e, lato scheda C64, il multiplexer CD4066 ($DC00 bit 6–7 di CIA1) davanti a POTX/POTY.
+Micro-quirk opzionali residui a livello di singolo ciclo Φ2 (~0.2 pt):
+- 15-bit LFSR rate counter dell'ADSR (per riprodurre l'ADSR delay bug nei tracker che lo sfruttano).
+- Non-linearità ("kink") dei DAC R-2R a 12 bit (waveform) e 8 bit (envelope).
+- Lato scheda C64 (CIA1Socket): multiplexer CD4066 (U28, $DC00 bit 6-7) davanti a POTX/POTY.

@@ -395,10 +395,12 @@ func (v *Voice) buildWaveFormTest() []func() uint16 {
 	waveFormTest[WaveTri] = v.waveTriTest
 	waveFormTest[WaveSaw] = v.waveSawTest
 	waveFormTest[WaveRect] = v.waveRectTest
-	waveFormTest[WaveTriSaw] = func() uint16 { return v.waveTriTest() & v.waveSawTest() }
-	waveFormTest[WaveTriRect] = func() uint16 { return v.waveTriTest() & v.waveRectTest() }
-	waveFormTest[WaveSawRect] = func() uint16 { return v.waveSawTest() & v.waveRectTest() }
-	waveFormTest[WaveTriSawRect] = func() uint16 { return v.waveTriTest() & v.waveSawTest() & v.waveRectTest() }
+	waveFormTest[WaveTriSaw] = func() uint16 { return nmosBusPull(v.waveTriTest() & v.waveSawTest()) }
+	waveFormTest[WaveTriRect] = func() uint16 { return nmosBusPull(v.waveTriTest() & v.waveRectTest()) }
+	waveFormTest[WaveSawRect] = func() uint16 { return nmosBusPull(v.waveSawTest() & v.waveRectTest()) }
+	waveFormTest[WaveTriSawRect] = func() uint16 {
+		return nmosBusPull(v.waveTriTest() & v.waveSawTest() & v.waveRectTest())
+	}
 	waveFormTest[WaveNoise] = v.waveNoiseTest
 	return waveFormTest
 }
@@ -445,22 +447,11 @@ func (v *Voice) waveRect() uint16 {
 	return 0x0000
 }
 
-// nmosBusPull models the analog interaction of the real 6581 oscillator bus.
-// On silicon, the waveforms of a voice are ANDed on a shared NMOS transistor
-// bus, not with an ideal digital gate: when a bit of the bus is pulled to zero,
-// the same transistor drags the two adjacent bits down with it, which is the
-// source of the 6581's characteristic "nasal/thin" combined-wave timbre.
-//
-// The effect is modelled on the raw 16-bit waveform word as a single-pass
-// pull-down: each zero bit clears itself plus the bits immediately on either
-// side (the kernel spreads the contention outward exactly once, the way a
-// single bus transaction would). The digital waveform read from $D41B (OSC3)
-// is deliberately left untouched: only the audio path is affected.
+// nmosBusPull applies the precomputed 12-bit MOS 6581 resistive NMOS oscillator bus pull-down
+// to a raw combined waveform word. On real 6581 silicon, this pull-down occurs on the shared
+// 12-bit oscillator bus prior to both the waveform DAC and the $D41B (OSC3) read buffer.
 func nmosBusPull(word uint16) uint16 {
-	zeros := ^word & 0xffff
-	// Kernel [1,1,1]: a zero bit pulls itself and its two neighbours low.
-	mask := zeros | (zeros << 1) | (zeros >> 1)
-	return word & (^mask) & 0xffff
+	return _nmosBus12LUT[(word>>4)&0x0fff]
 }
 
 // waveTriSaw generates a combination waveform by bitwise ANDing triangle and sawtooth waveforms.
@@ -518,48 +509,55 @@ func (v *Voice) waveNoiseTest() uint16 {
 	return v.waveNoise()
 }
 
-// sawPulseCorrection returns the PolyBLEP correction for the audio path of a
-// saw/pulse oscillator, expressed in the same signed 16-bit DAC units used by
-// ComputeWaveForm outputs (0x8000 = silence). It is applied on top of the naive
-// waveform when synthesizing samples so that sharp saw/pulse edges are smoothed
-// before the analog mixer/filter path; the digital waveform read from $D41B
-// (ComputeWaveForm) is left untouched.
-//
-// The correction only fires when the voice oscillator wraps its 24-bit phase
-// accumulator within the current audio sample, and only for waveforms with
-// hard transitions: saw, pulse, and every combination that includes them.
-//
-// The accumulator is a 16.8 fixed-point ramp: one full turn spans 2^24 counts,
-// and add is the per-sample step (freq * Frequency / SampleFreq), so the phase
-// width of one sample is dt = add / 2^24. When bit 19's 0->1 transition (the
-// wrap detector, same expression advancePhase uses) fires, the naive saw/pulse
-// jumps by two full scales; the quadratic polyBLEP pulse centered on that jump
-// removes the aliasing while keeping the wave continuous.
+// sawPulseCorrection returns the PolyBLEP anti-aliasing correction for the audio path
+// of waveforms with hard step discontinuities (Sawtooth, Pulse, and Saw+Pulse), expressed
+// in signed 16-bit DAC units. It is applied only during audio mixing so digital reads from
+// $D41B (OSC3) continue to observe the exact unsmoothed digital oscillator bits.
 func (v *Voice) sawPulseCorrection() float64 {
-	if v.test != 0 {
-		return 0
-	}
-	switch v.wave {
-	case WaveSaw, WaveRect, WaveTriSaw, WaveSawRect, WaveTriSawRect:
-	default:
-		return 0
-	}
-	// Number of accumulator wraps crossed this sample: each wrap is one
-	// 0->1 transition of bit 19 and one discontinuity to correct.
-	wraps := ((v.count + 0x080000 + v.add) >> 20) - ((v.count + 0x080000) >> 20)
-	if wraps == 0 {
+	if v.test != 0 || v.add == 0 {
 		return 0
 	}
 	dt := float64(v.add) / 16777216.0
-	if dt <= 0 || dt >= 1 {
+	if dt <= 0 || dt >= 0.5 {
 		return 0
 	}
-	// Phase at the moment of the last wrap: the wrap lands exactly on
-	// accumulator 0, so subtracting the wrapped turns from the current
-	// count leaves the fractional phase reached after the wrap.
-	phase := float64((v.count-uint32(wraps)*0x01000000)&Max24BitValue) / 16777216.0
-	c := polyBlep(phase, dt)
-	// Scale from normalized [-1, 1] to signed 16-bit DAC units.
+	phase := float64(v.count) / 16777216.0
+
+	var c float64
+	switch v.wave {
+	case WaveSaw:
+		// Sawtooth has a single falling discontinuity (+1 -> -1) at phase wrap (0.0).
+		c = polyBlep(phase, dt)
+
+	case WaveRect:
+		// When PW == 0, (count >> 12) >= 0 is always true (constant +1 DC, no edges).
+		if v.pw == 0 {
+			return 0
+		}
+		// Falling edge (+1 -> -1) at phase = 0.0 and rising edge (-1 -> +1) at pwPhase.
+		pwPhase := float64(v.pw) / 4096.0
+		relPhase := phase - pwPhase
+		if relPhase < 0.0 {
+			relPhase += 1.0
+		}
+		c = polyBlep(phase, dt) - polyBlep(relPhase, dt)
+
+	case WaveSawRect:
+		// Falling edge (+1 -> -1) at phase = 0.0.
+		c = polyBlep(phase, dt)
+		if v.pw > 0 {
+			// Rising edge at pwPhase jumps from -1 up to ~2*pwPhase - 1 (step height 2*pwPhase).
+			pwPhase := float64(v.pw) / 4096.0
+			relPhase := phase - pwPhase
+			if relPhase < 0.0 {
+				relPhase += 1.0
+			}
+			c -= pwPhase * polyBlep(relPhase, dt)
+		}
+
+	default:
+		return 0
+	}
 	return c * 32768.0
 }
 

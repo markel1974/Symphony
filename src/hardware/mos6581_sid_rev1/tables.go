@@ -54,6 +54,10 @@ var _triTable8192 [triTableSize]uint16
 // _sawTable8192 holds precomputed 16-bit scaled values of the 12-bit SID sawtooth waveform.
 var _sawTable8192 [sawTableSize]uint16
 
+// _nmosBus12LUT maps a 12-bit raw bitwise-AND combined waveform word (0x000..0xFFF)
+// through the MOS 6581 resistive NMOS oscillator bus pull-down model to a 16-bit DAC value.
+var _nmosBus12LUT [4096]uint16
+
 // scale12To16 maps a 12-bit SID waveform DAC value (0x000..0xFFF) across the full
 // 16-bit unsigned range (0x0000..0xFFFF) while preserving the upper 8 bits for OSC3 ($D41B).
 func scale12To16(w12 uint16) uint16 {
@@ -121,6 +125,36 @@ func sawLut(count uint32) uint16 {
 	return _sawTable8192[idx]
 }
 
+// computeNMOSBus12 models the resistive ladder contention on the 12-bit MOS 6581 oscillator bus
+// when multiple waveforms are selected simultaneously (residfp-style spatial pull-down decay).
+// Zero bits sink current from nearby high bits with exponential distance weights (c1, c2, c3);
+// bits whose net node voltage drops below the NMOS latch threshold are pulled to 0.
+func computeNMOSBus12(w12 uint16) uint16 {
+	var weights = [4]float64{0.0, 0.34, 0.14, 0.06}
+	const threshold = 0.52
+
+	var out12 uint16
+	for b := 0; b < 12; b++ {
+		if ((w12 >> uint(b)) & 1) == 0 {
+			continue
+		}
+		// Smaller LSB drivers on the 6581 die have slightly weaker pull-up than upper MSB drivers.
+		v := 1.0 - 0.09*float64(11-b)/11.0
+		for d := 1; d <= 3; d++ {
+			if b-d >= 0 && ((w12>>uint(b-d))&1) == 0 {
+				v -= weights[d]
+			}
+			if b+d < 12 && ((w12>>uint(b+d))&1) == 0 {
+				v -= weights[d]
+			}
+		}
+		if v >= threshold {
+			out12 |= 1 << uint(b)
+		}
+	}
+	return scale12To16(out12)
+}
+
 // init initializes precomputed lookup tables used for waveform synthesis and efficient operations in the system.
 func init() {
 	for idx := range _eGDRDivTable256 {
@@ -131,5 +165,8 @@ func init() {
 	}
 	for idx := range _sawTable8192 {
 		_sawTable8192[idx] = computeSawtooth(idx)
+	}
+	for idx := range _nmosBus12LUT {
+		_nmosBus12LUT[idx] = computeNMOSBus12(uint16(idx))
 	}
 }
