@@ -99,7 +99,12 @@ func (v *Voices) Compute() (int32, int32) {
 		if !voice.isSilentWave() {
 			waveOutput := voice.ComputeWaveForm()
 			signedWaveOutput := int32(int16(waveOutput ^ 0x8000))
-			voiceContribution = signedWaveOutput * int32(effectiveEnvelope)
+			// Anti-aliasing: on the audio path only, smooth the sharp saw/pulse
+			// discontinuities with a polyBLEP correction (in signed 16-bit DAC
+			// units, so it is scaled by the envelope like the waveform itself).
+			// The digital read at $D41B (ReadVoice2Waveform) is not affected.
+			sample := float64(signedWaveOutput) + voice.sawPulseCorrection()
+			voiceContribution = int32(sample) * int32(effectiveEnvelope)
 		}
 		if voice.ReadFilter() != 0 {
 			// On MOS 6581, $D418 bit 7 (3OFF) only disconnects Voice 3's direct

@@ -445,24 +445,42 @@ func (v *Voice) waveRect() uint16 {
 	return 0x0000
 }
 
+// nmosBusPull models the analog interaction of the real 6581 oscillator bus.
+// On silicon, the waveforms of a voice are ANDed on a shared NMOS transistor
+// bus, not with an ideal digital gate: when a bit of the bus is pulled to zero,
+// the same transistor drags the two adjacent bits down with it, which is the
+// source of the 6581's characteristic "nasal/thin" combined-wave timbre.
+//
+// The effect is modelled on the raw 16-bit waveform word as a single-pass
+// pull-down: each zero bit clears itself plus the bits immediately on either
+// side (the kernel spreads the contention outward exactly once, the way a
+// single bus transaction would). The digital waveform read from $D41B (OSC3)
+// is deliberately left untouched: only the audio path is affected.
+func nmosBusPull(word uint16) uint16 {
+	zeros := ^word & 0xffff
+	// Kernel [1,1,1]: a zero bit pulls itself and its two neighbours low.
+	mask := zeros | (zeros << 1) | (zeros >> 1)
+	return word & (^mask) & 0xffff
+}
+
 // waveTriSaw generates a combination waveform by bitwise ANDing triangle and sawtooth waveforms.
 func (v *Voice) waveTriSaw() uint16 {
-	return v.waveTri() & v.waveSaw()
+	return nmosBusPull(v.waveTri() & v.waveSaw())
 }
 
 // waveTriRect combines the outputs of waveTri and waveRect methods using a bitwise AND operation and returns the result.
 func (v *Voice) waveTriRect() uint16 {
-	return v.waveTri() & v.waveRect()
+	return nmosBusPull(v.waveTri() & v.waveRect())
 }
 
 // waveSawRect combines waveSaw and waveRect result with a bitwise AND operation and return the resulting value.
 func (v *Voice) waveSawRect() uint16 {
-	return v.waveSaw() & v.waveRect()
+	return nmosBusPull(v.waveSaw() & v.waveRect())
 }
 
 // waveTriSawRect generates a combined wave by applying a bitwise AND operation on tri, saw, and rect waveforms.
 func (v *Voice) waveTriSawRect() uint16 {
-	return v.waveTri() & v.waveSaw() & v.waveRect()
+	return nmosBusPull(v.waveTri() & v.waveSaw() & v.waveRect())
 }
 
 // waveNoise extracts the 8 hardware output tap bits (20, 18, 14, 11, 9, 5, 2, 0) from the 23-bit noise LFSR
@@ -498,4 +516,76 @@ func (v *Voice) waveRectTest() uint16 {
 // waveNoiseTest returns the current noise DAC output from the LFSR state when TEST=1.
 func (v *Voice) waveNoiseTest() uint16 {
 	return v.waveNoise()
+}
+
+// sawPulseCorrection returns the PolyBLEP correction for the audio path of a
+// saw/pulse oscillator, expressed in the same signed 16-bit DAC units used by
+// ComputeWaveForm outputs (0x8000 = silence). It is applied on top of the naive
+// waveform when synthesizing samples so that sharp saw/pulse edges are smoothed
+// before the analog mixer/filter path; the digital waveform read from $D41B
+// (ComputeWaveForm) is left untouched.
+//
+// The correction only fires when the voice oscillator wraps its 24-bit phase
+// accumulator within the current audio sample, and only for waveforms with
+// hard transitions: saw, pulse, and every combination that includes them.
+//
+// The accumulator is a 16.8 fixed-point ramp: one full turn spans 2^24 counts,
+// and add is the per-sample step (freq * Frequency / SampleFreq), so the phase
+// width of one sample is dt = add / 2^24. When bit 19's 0->1 transition (the
+// wrap detector, same expression advancePhase uses) fires, the naive saw/pulse
+// jumps by two full scales; the quadratic polyBLEP pulse centered on that jump
+// removes the aliasing while keeping the wave continuous.
+func (v *Voice) sawPulseCorrection() float64 {
+	if v.test != 0 {
+		return 0
+	}
+	switch v.wave {
+	case WaveSaw, WaveRect, WaveTriSaw, WaveSawRect, WaveTriSawRect:
+	default:
+		return 0
+	}
+	// Number of accumulator wraps crossed this sample: each wrap is one
+	// 0->1 transition of bit 19 and one discontinuity to correct.
+	wraps := ((v.count + 0x080000 + v.add) >> 20) - ((v.count + 0x080000) >> 20)
+	if wraps == 0 {
+		return 0
+	}
+	dt := float64(v.add) / 16777216.0
+	if dt <= 0 || dt >= 1 {
+		return 0
+	}
+	// Phase at the moment of the last wrap: the wrap lands exactly on
+	// accumulator 0, so subtracting the wrapped turns from the current
+	// count leaves the fractional phase reached after the wrap.
+	phase := float64((v.count-uint32(wraps)*0x01000000)&Max24BitValue) / 16777216.0
+	c := polyBlep(phase, dt)
+	// Scale from normalized [-1, 1] to signed 16-bit DAC units.
+	return c * 32768.0
+}
+
+// polyBlep returns the polyBLEP correction pulse for a waveform discontinuity.
+//
+// The naive sawtooth (2*phase - 1) jumps down by 2 when the phase wraps from
+// 1 back to 0. A band-limited version replaces that jump with a smooth
+// quadratic transition spanning one sample on each side of the wrap, passing
+// through zero at the discontinuity. The correction c added to the naive wave
+// is:
+//
+//	phase in [0, dt):    c = (1 - phase/dt)^2       (+1 at the edge, decaying to 0)
+//	phase in (1-dt, 1]:  c = -((phase - (1-dt))/dt)^2  (0 growing to -1)
+//
+// so that band = naive + c is continuous: band(0) = band(1) = 0. The polynomial
+// has zero derivative at the outer boundary of each half, giving the classic
+// polyBLEP shape. dt is the phase width of one sample (frequency / sample rate).
+func polyBlep(phase, dt float64) float64 {
+	if phase < dt {
+		x := phase / dt
+		y := 1.0 - x
+		return y * y
+	}
+	if phase > 1.0-dt {
+		x := (phase - 1.0 + dt) / dt
+		return -x * x
+	}
+	return 0.0
 }
