@@ -89,6 +89,7 @@ type Timer struct {
 	underflowOut       bool   // symphony:export underflowOut indicates the current state of the underflow output signal for the Timer instance.
 	underflowSync      bool   // symphony:export underflowSync latches Timer A underflow for one-cycle cascade sync delay.
 	countModes         []func(bool) bool
+	timerStates        []func()
 }
 
 // NewTimer initializes and returns a new Timer instance with the given parentId and suffix.
@@ -113,8 +114,21 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 		underflowIn:        false,
 		underflowOut:       false,
 		underflowSync:      false,
+		timerStates:        make([]func(), 1<<8),
 		countModes:         make([]func(bool) bool, 1<<8),
 	}
+
+	for i := range m.timerStates {
+		m.timerStates[i] = m.timerStateTimerStop
+	}
+	m.timerStates[timerStop] = m.timerStateTimerStop
+	m.timerStates[timerLoadThenStop] = m.timerStateTimerLoadThenStop
+	m.timerStates[timerCountThenStop] = m.timerStateTimerCountThenStop
+	m.timerStates[timerCount] = m.timerStateTimerCount
+	m.timerStates[timerWaitThenCount] = m.timerStateTimerWaitThenCount
+	m.timerStates[timerLoadThenCount] = m.timerStateTimerLoadThenCount
+	m.timerStates[timerLoadThenWaitThenCount] = m.timerStateTimerLoadThenWaitThenCount
+
 	for i := range m.countModes {
 		m.countModes[i] = m.countTick
 	}
@@ -129,14 +143,17 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 	return m
 }
 
+// Setup prepares the timer for use.
 func (m *Timer) Setup() error {
 	return nil
 }
 
+// Connect prepares the timer for use.
 func (m *Timer) Connect() error {
 	return nil
 }
 
+// Internal reports whether the timer is internal.
 func (m *Timer) Internal() bool {
 	return true
 }
@@ -253,62 +270,8 @@ func (m *Timer) setCountMode(countMode uint8) {
 // delay vs. direct Φ2 operation, matching real silicon behavior.
 func (m *Timer) Emulate() {
 	m.underflowOut = false
-	// Cascade sync stage: when counting Timer A underflows, latch the current
-	// underflowIn into underflowSync; the actual count uses the latched value
-	// from the previous cycle. This models the extra synchronization stage on
-	// real 6526 silicon for the Timer A→B cascade.
-	underflowEffective := m.underflowIn
-	if m.countMode == countModeTimerUnderflow || m.countMode == countModeTimerUnderflowCNT {
-		underflowEffective = m.underflowSync
-	}
 
-	switch m.timerState {
-	case timerStop:
-		//nothing to do
-	case timerLoadThenStop:
-		m.timer = m.timerLatch
-		m.timerState = timerStop
-		m.cr &= crBitStartUnset
-	case timerCountThenStop:
-		if m.countFn(underflowEffective) {
-			m.toggleMode = !m.toggleMode // Toggle PB6/PB7 output
-			if (m.cr & crBitRunMode) != 0 {
-				m.timer = m.timerLatch
-				m.timerState = timerStop
-				m.cr &= crBitStartUnset
-			} else {
-				m.timer = m.timerLatch
-				m.timerState = timerLoadThenCount
-			}
-			m.underflowOut = true
-			m.underflowOutSignal.Emit()
-		} else {
-			m.cr &= crBitStartUnset //0xfe
-			m.timerState = timerStop
-		}
-	case timerCount:
-		if m.countFn(underflowEffective) {
-			m.toggleMode = !m.toggleMode // Toggle PB6/PB7 output
-			if (m.cr & crBitRunMode) != 0 {
-				m.timer = m.timerLatch
-				m.timerState = timerStop
-				m.cr &= crBitStartUnset
-			} else {
-				m.timer = m.timerLatch
-				m.timerState = timerLoadThenCount
-			}
-			m.underflowOut = true
-			m.underflowOutSignal.Emit()
-		}
-	case timerWaitThenCount:
-		m.timerState = timerCount
-	case timerLoadThenCount:
-		m.timer = m.timerLatch
-		m.timerState = timerCount
-	case timerLoadThenWaitThenCount:
-		m.timer = m.timerLatch
-		m.timerState = timerWaitThenCount
-	}
+	m.timerStates[m.timerState]()
 
 	// Update the sync latch for next cycle (only relevant in cascade modes).
 	if m.countMode == countModeTimerUnderflow || m.countMode == countModeTimerUnderflowCNT {
@@ -428,4 +391,79 @@ func (m *Timer) countTimerUnderflowCNT(underflowX bool) bool {
 		m.timer--
 	}
 	return false
+}
+
+// timerStateTimerStop is a no-op handler for the timer stop state.
+func (m *Timer) timerStateTimerStop() {
+	//nothing to do
+}
+
+// timerStateTimerLoadThenStop loads the timer latch, stops the timer, and clears the start bit.
+func (m *Timer) timerStateTimerLoadThenStop() {
+	m.timer = m.timerLatch
+	m.timerState = timerStop
+	m.cr &= crBitStartUnset
+}
+
+// timerStateTimerCountThenStop counts the timer, handles underflow, reloads or stops, and emits the underflow signal.
+func (m *Timer) timerStateTimerCountThenStop() {
+	underflowEffective := m.underflowIn
+	if m.countMode == countModeTimerUnderflow || m.countMode == countModeTimerUnderflowCNT {
+		underflowEffective = m.underflowSync
+	}
+	if m.countFn(underflowEffective) {
+		m.toggleMode = !m.toggleMode // Toggle PB6/PB7 output
+		if (m.cr & crBitRunMode) != 0 {
+			m.timer = m.timerLatch
+			m.timerState = timerStop
+			m.cr &= crBitStartUnset
+		} else {
+			m.timer = m.timerLatch
+			m.timerState = timerLoadThenCount
+		}
+		m.underflowOut = true
+		m.underflowOutSignal.Emit()
+	} else {
+		m.cr &= crBitStartUnset //0xfe
+		m.timerState = timerStop
+	}
+}
+
+// timerStateTimerCount advances the timer, handles underflow, toggles output, reloads or stops, and emits the underflow signal.
+func (m *Timer) timerStateTimerCount() {
+	underflowEffective := m.underflowIn
+	if m.countMode == countModeTimerUnderflow || m.countMode == countModeTimerUnderflowCNT {
+		underflowEffective = m.underflowSync
+	}
+
+	if m.countFn(underflowEffective) {
+		m.toggleMode = !m.toggleMode // Toggle PB6/PB7 output
+		if (m.cr & crBitRunMode) != 0 {
+			m.timer = m.timerLatch
+			m.timerState = timerStop
+			m.cr &= crBitStartUnset
+		} else {
+			m.timer = m.timerLatch
+			m.timerState = timerLoadThenCount
+		}
+		m.underflowOut = true
+		m.underflowOutSignal.Emit()
+	}
+}
+
+// timerStateTimerWaitThenCount transitions the timer state from waiting to counting.
+func (m *Timer) timerStateTimerWaitThenCount() {
+	m.timerState = timerCount
+}
+
+// timerStateTimerLoadThenCount loads the latched timer value and transitions the timer to counting.
+func (m *Timer) timerStateTimerLoadThenCount() {
+	m.timer = m.timerLatch
+	m.timerState = timerCount
+}
+
+// timerStateTimerLoadThenWaitThenCount loads the latched timer value and switches to wait-then-count state.
+func (m *Timer) timerStateTimerLoadThenWaitThenCount() {
+	m.timer = m.timerLatch
+	m.timerState = timerWaitThenCount
 }
