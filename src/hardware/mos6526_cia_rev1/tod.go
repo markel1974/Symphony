@@ -6,6 +6,10 @@ import (
 )
 
 // TOD represents a Time of Day (TOD) and Alarm functionality with tracking for hours, minutes, seconds, and tenths.
+//
+// The digits are modelled after the real silicon: each digit is a binary counter compared by
+// equality (never "> 9"), so a digit written with a non-BCD value ($A-$F) keeps counting in
+// hex until it wraps at its own maximum (VICE testprogs CIA/tod, tod/bcdtest).
 type TOD struct {
 	*component.BaseComponent
 	reflect        *TODReflect
@@ -33,13 +37,16 @@ func NewTOD(parent references.IComponent, factory references.IComponentFactory, 
 	return t
 }
 
+// Setup performs any required initialization for the TOD component.
 func (m *TOD) Setup() error {
 	return nil
 }
 
 // Reset reinitializes the TOD registers (01:00:00.0 AM on MOS 6526), alarm registers, and control flags.
+// The clock starts halted (the real chip stops counting after writing the hour and restarts on
+// a write to 10ths), matching VICE/libsidplayfp power-up state.
 func (m *TOD) Reset() {
-	m.todHalt = false
+	m.todHalt = true
 	m.tod10ths = 0
 	m.todSec = 0
 	m.todMin = 0
@@ -72,17 +79,14 @@ func (m *TOD) EmulationRequired() bool {
 }
 
 // Set10ths updates the 10ths component of the time or alarm based on the `alarm` flag and provided `data`.
-// If updating the time and TOD is halted, it resets the divider and unhalts TOD.
+// If updating the time while TOD is halted, it unhalts TOD so the caller can reload its divider.
 func (m *TOD) Set10ths(alarm bool, data uint8) {
 	d := data & 0x0f
 	if alarm {
 		m.alm10ths = d
 	} else {
 		m.tod10ths = d
-		if m.todHalt {
-			//m.todDivider = 0
-			m.todHalt = false
-		}
+		m.todHalt = false
 	}
 }
 
@@ -107,10 +111,12 @@ func (m *TOD) SetMin(alarm bool, data uint8) {
 }
 
 // SetHour sets the hour for either the alarm or the time of day based on the `alarm` flag and provided `data` input.
-// Replicates the MOS 6526 silicon quirk where writing BCD hour 12 (0x12) inverts the AM/PM bit (bit 7).
+// Replicates the MOS 6526 silicon quirk where writing hour 12 ($12) as the TIME inverts the
+// AM/PM bit (bit 7); the alarm register does NOT flip bit 7 (VICE hour-test.prg).
+// Writing the hour stops the TOD clock until 10ths is written again.
 func (m *TOD) SetHour(alarm bool, data uint8) {
 	d := data & 0x9f
-	if (d & 0x1f) == 0x12 {
+	if !alarm && (d&0x1f) == 0x12 {
 		d ^= 0x80
 	}
 	if alarm {
@@ -170,60 +176,62 @@ func (m *TOD) unfreeze() {
 	m.todShadowMin = -1
 }
 
-// Update processes the TOD counter, increments time fields, and checks if the alarm matches the current TOD time.
+// Update processes the TOD counter, increments time fields with equality-comparator carries,
+// and checks if the alarm matches the current TOD time.
 // Returns true if an alarm match occurs, otherwise false.
-// Automatically handles AM/PM and 24-hour format transitions.
-// Resets the divider when time fields are updated.
+// Each digit is a binary counter compared by value (VICE ciacore_inttod), so a non-BCD digit
+// written by the CPU ($A-$F) counts on within its bits instead of wrapping at 9.
+// Hours run 1-12 with PM (bit 7): reaching 12 flips AM/PM; 12:59:59.9 PM wraps to 01:00:00.0 PM.
 func (m *TOD) Update() bool {
 	if m.todHalt {
 		return false
 	}
-	// 1/10 seconds
-	m.tod10ths++
-	if m.tod10ths > 9 {
-		m.tod10ths = 0
-		lo := (m.todSec & 0x0f) + 1
-		hi := m.todSec >> 4
-		if lo > 9 {
-			lo = 0
-			hi++
-		}
-		if hi > 5 {
-			m.todSec = 0
-			lo = (m.todMin & 0x0f) + 1
-			hi = m.todMin >> 4
-			if lo > 9 {
-				lo = 0
-				hi++
-			}
-			if hi > 5 {
-				m.todMin = 0
-				pm := m.todHr & 0x80
-				hr := m.todHr & 0x1f
-				lo = (hr & 0x0f) + 1
-				hi = (hr >> 4) & 1
-				if lo > 9 {
-					lo = 0
-					hi++
+	// Equality-comparator cascade:
+	// each digit is a binary counter compared by value; carries happen when a digit equals its
+	// maximum (tenths/sec-low/min-low at 10, sec-high/min-high at 6). Non-BCD digits ($A-$F)
+	// count on within their bits until they wrap at their own maximum.
+	ts := (m.tod10ths + 1) & 0x0f
+	sl := m.todSec & 0x0f
+	sh := (m.todSec >> 4) & 0x07
+	ml := m.todMin & 0x0f
+	mh := (m.todMin >> 4) & 0x07
+	hl := m.todHr & 0x0f
+	hh := (m.todHr >> 4) & 0x01
+	pm := m.todHr & 0x80
+	if ts == 10 {
+		ts = 0
+		sl = (sl + 1) & 0x0f
+		if sl == 10 {
+			sl = 0
+			sh = (sh + 1) & 0x07
+			if sh == 6 {
+				sh = 0
+				ml = (ml + 1) & 0x0f
+				if ml == 10 {
+					ml = 0
+					mh = (mh + 1) & 0x07
+					if mh == 6 {
+						mh = 0
+						if (hh == 1 && hl == 2) || (hh == 0 && hl == 9) {
+							// 11:59:59.9 -> 12:00:00.0 (keep PM) or 09:59:59.9 -> 10:00:00.0.
+							hl = hh
+							hh ^= 1
+						} else {
+							hl = (hl + 1) & 0x0f
+							if hh == 1 && hl == 2 {
+								pm ^= 0x80 // Reaching 12 flips AM/PM.
+							}
+						}
+					}
 				}
-				hr = (hi << 4) | lo
-				// On MOS 6526 12-hour BCD clock:
-				// 11:59:59.9 -> 12:00:00.0 toggles AM/PM;
-				// 12:59:59.9 -> 01:00:00.0 wraps to 01 without toggling AM/PM.
-				if hr == 0x12 {
-					pm ^= 0x80
-				} else if hr > 0x12 {
-					hr = 0x01
-				}
-				m.todHr = pm | hr
-			} else {
-				m.todMin = (hi << 4) | lo
 			}
-		} else {
-			m.todSec = (hi << 4) | lo
 		}
 	}
-	if m.tod10ths == m.alm10ths && m.todSec == m.almSec && m.todMin == m.almMin && m.todHr == m.almHr {
+	m.tod10ths = ts
+	m.todSec = sl | sh<<4
+	m.todMin = ml | mh<<4
+	m.todHr = pm | hh<<4 | hl
+	if ts == m.alm10ths && m.todSec == m.almSec && m.todMin == m.almMin && m.todHr == m.almHr {
 		return true
 	}
 	return false

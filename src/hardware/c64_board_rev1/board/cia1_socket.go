@@ -53,6 +53,8 @@ type CIA1SocketConnection interface {
 // keyMatrix is a direct lookup table representing the state of the keyboard matrix.
 // revMatrix is the reversed lookup table to assist with keyboard matrix computation.
 // joy1State and joy2State track the current states of two connected joysticks.
+// mouseMode tracks whether the CD4066 (U28) analog multiplexer switches are closed,
+// routing the joystick POT lines to the SID POTX/POTY inputs for Commodore mouse support.
 type CIA1Socket struct {
 	references.IMos6526
 	label                     string
@@ -68,12 +70,15 @@ type CIA1Socket struct {
 	revMatrix                 []uint8 // Reversed keyboard matrix
 	joy1State                 uint8   // Joystick 1
 	joy2State                 uint8   // Joystick 2
+	mouseMode                 bool    // CD4066 (U28) analog switch state: true = closed (mouse mode)
 	hwId                      string
 	typeHoldFrames            uint32 // frames remaining to hold the currently-typed command key (0 = idle)
 	typeHoldValue             uint32 // raw event value of the key currently being held
 	typeGapFrames             uint32 // frames remaining for the release gap before typing the next key
 	selfReadDDRB              func() uint8
 	selfReadPRB               func() uint8
+	selfReadPRA               func() uint8
+	selfReadDDRA              func() uint8
 	connectionIRQTrigger      func(uint32)
 	connectionIRQClearTrigger func(uint32)
 	keysReset                 func()
@@ -142,6 +147,8 @@ func (w *CIA1Socket) Wire() error {
 	}
 	w.selfReadDDRB = w.ReadDDRB
 	w.selfReadPRB = w.ReadPRB
+	w.selfReadPRA = w.ReadPRA
+	w.selfReadDDRA = w.ReadDDRA
 	w.keysReset = w.keysRef.Reset
 	w.joy1Reset = w.joy1Ref.Reset
 	w.joy2Reset = w.joy2Ref.Reset
@@ -169,6 +176,7 @@ func (w *CIA1Socket) Reset() {
 	w.joy1State = defaultJoyState
 	w.joy2State = defaultJoyState
 	w.prevLPState = 0
+	w.mouseMode = false
 	w.typeHoldFrames = 0
 	w.typeHoldValue = 0
 	w.typeGapFrames = 0
@@ -203,11 +211,41 @@ func (w *CIA1Socket) ReadPortB(prA uint8, prB uint8, ddrA uint8, ddrB uint8) uin
 }
 
 // SignalPRA handles data writing to port A based on the current state and provided parameters.
-func (w *CIA1Socket) SignalPRA(_ uint8) {
+// It also re-evaluates the CD4066 (U28) multiplexer state: when PRA bits 6 and 7 are
+// both high (and DDRA bits 6-7 are outputs), the analog switches close and the
+// joystick POT lines are routed to the SID POTX/POTY inputs for mouse support.
+func (w *CIA1Socket) SignalPRA(prA uint8) {
+	w.updateMouseMode(prA)
 }
 
-// SignalDDRA updates the Code Direction Register A (DDRA) with the provided parameters without performing any operation.
-func (w *CIA1Socket) SignalDDRA(_ uint8) {
+// SignalDDRA updates the Code Direction Register A (DDRA) with the provided parameters.
+// It also re-evaluates the CD4066 (U28) multiplexer state: the switches close only
+// when DDRA bits 6-7 are outputs (set) and PRA bits 6-7 are high.
+func (w *CIA1Socket) SignalDDRA(ddrA uint8) {
+	prA := w.selfReadPRA()
+	w.updateMouseMode2(prA, ddrA)
+}
+
+// updateMouseMode recomputes the CD4066 switch state from the current PRA value
+// and the current DDRB (read via selfReadDDRA). Called from SignalPRA.
+func (w *CIA1Socket) updateMouseMode(prA uint8) {
+	ddrA := w.selfReadDDRA()
+	w.updateMouseMode2(prA, ddrA)
+}
+
+// updateMouseMode2 recomputes the CD4066 switch state from explicit PRA and DDRA values.
+// The CD4066 analog switches (U28) close when both PA6 and PA7 are configured as outputs
+// (DDRA bits 6-7 = 1) and driven high (PRA bits 6-7 = 1). When closed, the joystick
+// POTX/POTY lines are disconnected from the SID and the Commodore mouse takes over.
+func (w *CIA1Socket) updateMouseMode2(prA uint8, ddrA uint8) {
+	w.mouseMode = (prA&0xc0) == 0xc0 && (ddrA&0xc0) == 0xc0
+}
+
+// MouseModeActive returns true when the CD4066 (U28) analog multiplexer switches
+// are closed (PA6 and PA7 both driven high as outputs), indicating that the
+// Commodore mouse is connected and should control the SID POTX/POTY inputs.
+func (w *CIA1Socket) MouseModeActive() bool {
+	return w.mouseMode
 }
 
 // SignalPRB handles writing to port B by updating the light pen state based on the given port and data direction registers.

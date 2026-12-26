@@ -320,9 +320,15 @@ func (s *Board) KeyboardCapitalToggle() {
 }
 
 // SetMouse sets the mouse pointer coordinates using the specified x and y values.
+// The coordinates are only forwarded to the SID POTX/POTY inputs when the CD4066
+// (U28) analog multiplexer is closed (CIA1 PA6/PA7 driven high as outputs), which
+// is the Commodore mouse selection signal. When the multiplexer is open the joystick
+// potentiometers control the SID POT inputs instead.
 func (s *Board) SetMouse(x uint8, y uint8) {
-	s.sidSocket.SetPotX(x)
-	s.sidSocket.SetPotY(y)
+	if s.cia1Socket.MouseModeActive() {
+		s.sidSocket.SetPotX(x)
+		s.sidSocket.SetPotY(y)
+	}
 }
 
 // KeyboardSetKey updates the state of a virtual key on the keyboard, specifying whether it is pressed or not.
