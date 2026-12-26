@@ -170,9 +170,22 @@ func (v *VIA2Socket) ReadCA1() bool {
 	return false
 }
 
+// ReadCA2 returns the state of the CA2 control line when configured as an input.
+func (v *VIA2Socket) ReadCA2() bool {
+	return false
+}
+
 // ReadCB1 returns the current state of the CB1 control line as a boolean value.
 func (v *VIA2Socket) ReadCB1() bool {
 	return false
+}
+
+// WriteCA2 receives the CA2 output line (SOE — Set Overflow Enable on C1541 VIA2).
+func (v *VIA2Socket) WriteCA2(_ bool) {
+}
+
+// WriteCB1 receives the CB1 serial clock output line (unused on C1541 VIA2).
+func (v *VIA2Socket) WriteCB1(_ bool) {
 }
 
 // ReadCB2 checks and returns the state of the Control Register B2 signal line as a boolean value.

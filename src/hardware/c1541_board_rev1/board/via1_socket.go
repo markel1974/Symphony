@@ -121,6 +121,14 @@ func (v *VIA1Socket) SignalDDRB(ddrb uint8) {
 func (v *VIA1Socket) SignalPCR(_ uint8) {
 }
 
+// WriteCA2 drives the CA2 control line (unconnected as output on C1541 VIA1).
+func (v *VIA1Socket) WriteCA2(bool) {
+}
+
+// WriteCB1 drives the CB1 serial clock output line (unconnected on C1541 VIA1).
+func (v *VIA1Socket) WriteCB1(bool) {
+}
+
 // WriteCB2 sets or clears the CB2 control line based on the provided boolean value.
 func (v *VIA1Socket) WriteCB2(bool) {
 
@@ -128,6 +136,11 @@ func (v *VIA1Socket) WriteCB2(bool) {
 
 // ReadCA1 checks and returns the current state of the CA1 input signal for the VIA1 socket as a boolean value.
 func (v *VIA1Socket) ReadCA1() bool {
+	return false
+}
+
+// ReadCA2 checks and returns the current state of the CA2 input signal for the VIA1 socket as a boolean value.
+func (v *VIA1Socket) ReadCA2() bool {
 	return false
 }
 
