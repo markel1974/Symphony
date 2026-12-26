@@ -11,21 +11,18 @@ const (
 )
 
 const (
-	// TOD pin clock frequency (external mains on the TOD pin, not the system Phi2 clock):
-	// the C64 feeds 50 Hz on the PAL boards and 60 Hz on NTSC boards.
-	todMainsHzPAL  = 50 // Hz on the TOD pin, PAL mains
-	todMainsHzNTSC = 60 // Hz on the TOD pin, NTSC mains
-	// Phi2 system clock: 985,248 Hz on the PAL board, 1,022,727 Hz on the NTSC board.
-	phi2HzPAL  = 985_248
-	phi2HzNTSC = 1_022_727
+	// External mains clock fed into the TOD pin on the PAL C64 board (50 Hz at 985,248 Hz Phi2).
+	todMainsHzPAL     = 50
+	phi2HzPAL         = 985_248
+	todMainsCyclesPAL = phi2HzPAL / todMainsHzPAL // 19,705 Phi2 cycles per 50 Hz mains pulse
 
-	todMainsCyclesPAL  = phi2HzPAL / todMainsHzPAL   // 19,705 Phi2 cycles per 50 Hz mains period
-	todMainsCyclesNTSC = phi2HzNTSC / todMainsHzNTSC // 17,045 Phi2 cycles per 60 Hz mains period
-
-	// CRA bit 7 selects the internal prescaler; each mains pulse feeds a 4-bit ÷10 counter
-	// that ticks the TOD in 1/10 s, so the divider reload is (cycles per mains period) x 5.
-	dividerPAL  = todMainsCyclesPAL * 5  // 50 Hz: 19,705 x 5 = 98,525 Phi2 cycles per 1/10 s
-	dividerNTSC = todMainsCyclesNTSC * 5 // 60 Hz: 17,045 x 5 = 85,225 Phi2 cycles per 1/10 s
+	// CRA bit 7 selects the CIA's internal TOD prescaler applied to the TOD pin pulses:
+	//   - CRA bit 7 = 1 (50 Hz mode): ÷5 prescaler -> 5 pulses per 1/10 s (exact 0.100 s on 50 Hz mains)
+	//   - CRA bit 7 = 0 (60 Hz mode): ÷6 prescaler -> 6 pulses per 1/10 s (0.120 s on 50 Hz mains, 5/6 speed)
+	todPrescaler50Hz = 5
+	todPrescaler60Hz = 6
+	dividerPAL       = todMainsCyclesPAL * todPrescaler50Hz // 98,525 Phi2 cycles per 1/10 s (CRA bit 7 = 1)
+	dividerNTSC      = todMainsCyclesPAL * todPrescaler60Hz // 118,230 Phi2 cycles per 1/10 s (CRA bit 7 = 0)
 )
 
 // IRQUnderflowTimerA represents the IRQ flag for underflow on Timer A.
@@ -179,13 +176,21 @@ func (m *CIA) EmulationRequired() bool {
 // and scheduling the 1-cycle delayed Timer A underflow IRQ.
 func (m *CIA) timerAUnderflowSlot() {
 	if (m.timerA.ReadCR() & crBitSPMode) != 0 {
-		// SP output mode: Timer A underflows generate a falling edge on the CNT pin
-		// (the pin becomes an output clock for the shift register), like real silicon.
-		m.cntPinLevel = false
-		m.socketSignalCNT(false)
-		if m.shiftRegister.StepOutputOnTimerA() {
-			m.icr |= IRQSDRFullOrEmpty
-			m.irqTrigger()
+		// In SP output mode, active shift transmissions toggle CNT low on odd underflows
+		// and high on even underflows, propagating CNT internally to Timer B and externally to the socket.
+		if active, cntLevel, byteDone := m.shiftRegister.StepOutputOnTimerA(); active {
+			rising := !m.cntPinLevel && cntLevel
+			m.cntPinLevel = cntLevel
+			m.timerA.SetCNTLevel(cntLevel)
+			m.timerB.SetCNTLevel(cntLevel)
+			if rising {
+				m.timerB.SetCNTPulse()
+			}
+			m.socketSignalCNT(cntLevel)
+			if byteDone {
+				m.icr |= IRQSDRFullOrEmpty
+				m.irqTrigger()
+			}
 		}
 	}
 	m.timerAIrqCycle = true
@@ -417,10 +422,17 @@ func (m *CIA) WriteControlRegisterTimerA(data uint8) {
 	if (data & crBitInMode) != 0 {
 		countMode = 1
 	}
+	wasSPOut := (m.timerA.ReadCR() & crBitSPMode) != 0
 	wasRTC := m.timerA.GetRTC()
 	m.timerA.SetControlRegister(data, countMode)
 	if (data & crBitSPMode) != 0 {
 		m.shiftRegister.EnsureOutputStarted()
+	} else if wasSPOut && !m.cntPinLevel {
+		// Releasing SP output mode restores the pulled-up CNT line to high.
+		m.cntPinLevel = true
+		m.timerA.SetCNTLevel(true)
+		m.timerB.SetCNTLevel(true)
+		m.socketSignalCNT(true)
 	}
 	nowRTC := (data & crBitTODIn) != 0
 	if nowRTC != wasRTC {
@@ -441,6 +453,14 @@ func (m *CIA) WriteControlRegisterTimerB(data uint8) {
 	m.timerB.SetControlRegister(data, countMode)
 }
 
+// checkTODAlarmOnWrite raises IRQTODAlarmEqual if a register write caused TOD == ALARM to transition false -> true.
+func (m *CIA) checkTODAlarmOnWrite() {
+	if m.tod.checkAlarmEdge() {
+		m.icr |= IRQTODAlarmEqual
+		m.irqTrigger()
+	}
+}
+
 // WriteTOD10ths writes the 10ths component of the Time-of-Day (TOD) clock using the provided data.
 func (m *CIA) WriteTOD10ths(data uint8) {
 	wasHalted := m.tod.todHalt
@@ -449,21 +469,25 @@ func (m *CIA) WriteTOD10ths(data uint8) {
 	if !alarm && wasHalted && !m.tod.todHalt {
 		m.todClockDivider = m.currentTODDivider()
 	}
+	m.checkTODAlarmOnWrite()
 }
 
 // WriteTODSec sets the seconds value of the Time of Day (TOD) clock using the provided data parameter.
 func (m *CIA) WriteTODSec(data uint8) {
 	m.tod.SetSec(m.timerB.GetRTC(), data)
+	m.checkTODAlarmOnWrite()
 }
 
 // WriteTODMin updates the minute value of the TOD clock using the provided data and RTC configuration.
 func (m *CIA) WriteTODMin(data uint8) {
 	m.tod.SetMin(m.timerB.GetRTC(), data)
+	m.checkTODAlarmOnWrite()
 }
 
 // WriteTODHour updates the TOD hour value using the provided data and the RTC configuration from Timer B.
 func (m *CIA) WriteTODHour(data uint8) {
 	m.tod.SetHour(m.timerB.GetRTC(), data)
+	m.checkTODAlarmOnWrite()
 }
 
 // createReadRegister initializes and returns an array of functions to read various registers of the CIA chip.

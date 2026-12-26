@@ -25,6 +25,7 @@ type TOD struct {
 	almSec         uint8 // symphony:export almSec represents the seconds value for the alarm time.
 	almMin         uint8 // symphony:export almMin represents the minutes value for the alarm time.
 	almHr          uint8 // symphony:export almHr represents the hour value for the alarm time.
+	alarmMatched   bool
 }
 
 // NewTOD creates and returns a new instance of the TOD struct with the specified Id initialized.
@@ -58,6 +59,16 @@ func (m *TOD) Reset() {
 	m.almSec = 0
 	m.almMin = 0
 	m.almHr = 0
+	m.alarmMatched = false
+}
+
+// checkAlarmEdge evaluates the combinational TOD == ALARM equality comparator and returns true
+// only on a false -> true rising edge (matching MOS 6526 alarm edge-detection on both ticks and writes).
+func (m *TOD) checkAlarmEdge() bool {
+	eq := m.tod10ths == m.alm10ths && m.todSec == m.almSec && m.todMin == m.almMin && m.todHr == m.almHr
+	triggered := !m.alarmMatched && eq
+	m.alarmMatched = eq
+	return triggered
 }
 
 func (m *TOD) Connect() error {
@@ -213,13 +224,13 @@ func (m *TOD) Update() bool {
 					if mh == 6 {
 						mh = 0
 						if (hh == 1 && hl == 2) || (hh == 0 && hl == 9) {
-							// 11:59:59.9 -> 12:00:00.0 (keep PM) or 09:59:59.9 -> 10:00:00.0.
+							// 12:59:59.9 -> 01:00:00.0 (keep PM) or 09:59:59.9 -> 10:00:00.0.
 							hl = hh
 							hh ^= 1
 						} else {
 							hl = (hl + 1) & 0x0f
 							if hh == 1 && hl == 2 {
-								pm ^= 0x80 // Reaching 12 flips AM/PM.
+								pm ^= 0x80 // 11:59:59.9 -> 12:00:00.0 flips AM/PM.
 							}
 						}
 					}
@@ -231,8 +242,5 @@ func (m *TOD) Update() bool {
 	m.todSec = sl | sh<<4
 	m.todMin = ml | mh<<4
 	m.todHr = pm | hh<<4 | hl
-	if ts == m.alm10ths && m.todSec == m.almSec && m.todMin == m.almMin && m.todHr == m.almHr {
-		return true
-	}
-	return false
+	return m.checkAlarmEdge()
 }

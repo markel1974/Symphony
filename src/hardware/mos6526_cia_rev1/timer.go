@@ -89,16 +89,7 @@ type Timer struct {
 	underflowOut       bool   // symphony:export underflowOut indicates the current state of the underflow output signal for the Timer instance.
 	underflowSync      bool   // symphony:export underflowSync latches Timer A underflow for one-cycle cascade sync delay.
 	countModes         []func(bool) bool
-	stateFns           []stateFn
-}
-
-// stateFn describes the behavior of a timer state: the handler invoked each cycle
-// and whether that state advances the counter (and therefore consumes cntPulse).
-// Only counting states may keep a CNT pulse latched; a pulse left over from a
-// stopped state is discarded by Emulate().
-type stateFn struct {
-	run   func()
-	count bool
+	stateFns           []func()
 }
 
 // NewTimer initializes and returns a new Timer instance with the given parentId and suffix.
@@ -124,19 +115,19 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 		underflowOut:       false,
 		underflowSync:      false,
 		countModes:         make([]func(bool) bool, 1<<8),
-		stateFns:           make([]stateFn, 1<<8),
+		stateFns:           make([]func(), 1<<8),
 	}
 
 	for i := range m.stateFns {
-		m.stateFns[i] = stateFn{run: m.timerStateTimerStop, count: false}
+		m.stateFns[i] = m.timerStateTimerStop
 	}
-	m.stateFns[timerStop] = stateFn{run: m.timerStateTimerStop, count: false}
-	m.stateFns[timerLoadThenStop] = stateFn{run: m.timerStateTimerLoadThenStop, count: false}
-	m.stateFns[timerCountThenStop] = stateFn{run: m.timerStateTimerCountThenStop, count: true}
-	m.stateFns[timerCount] = stateFn{run: m.timerStateTimerCount, count: true}
-	m.stateFns[timerWaitThenCount] = stateFn{run: m.timerStateTimerWaitThenCount, count: true}
-	m.stateFns[timerLoadThenCount] = stateFn{run: m.timerStateTimerLoadThenCount, count: true}
-	m.stateFns[timerLoadThenWaitThenCount] = stateFn{run: m.timerStateTimerLoadThenWaitThenCount, count: true}
+	m.stateFns[timerStop] = m.timerStateTimerStop
+	m.stateFns[timerLoadThenStop] = m.timerStateTimerLoadThenStop
+	m.stateFns[timerCountThenStop] = m.timerStateTimerCountThenStop
+	m.stateFns[timerCount] = m.timerStateTimerCount
+	m.stateFns[timerWaitThenCount] = m.timerStateTimerWaitThenCount
+	m.stateFns[timerLoadThenCount] = m.timerStateTimerLoadThenCount
+	m.stateFns[timerLoadThenWaitThenCount] = m.timerStateTimerLoadThenWaitThenCount
 
 	for i := range m.countModes {
 		m.countModes[i] = m.countTick
@@ -274,32 +265,20 @@ func (m *Timer) setCountMode(countMode uint8) {
 }
 
 // Emulate processes one emulation cycle of the timer: it runs the current state
-// handler, discards stale CNT latches, updates the cascade sync latch, and applies
-// any pending control register change.
-//
-// Ordering matters:
-//   - underflowOut is reset before the state runs, so handlers can raise it for this cycle only.
-//   - a CNT pulse latched while the timer is not counting is discarded, as on real silicon:
-//     countCNT() is only reachable from the counting states, so a stale latch would
-//     otherwise cause one spurious decrement after start.
-//   - underflowSync is updated after the state ran: in cascade modes (Timer B counting
-//     Timer A underflows) this adds one cycle of delay vs. direct Φ2 operation, matching
-//     real silicon behavior.
-//   - a pending control register change is applied last, after the state has settled.
+// handler, expires any unconsumed CNT edge pulse, latches underflowIn for the
+// one-cycle cascade delay, and applies any pending control register change.
 func (m *Timer) Emulate() {
 	m.underflowOut = false
 
-	state := m.stateFns[m.timerState]
-	state.run()
+	m.stateFns[m.timerState]()
 
-	if !state.count {
-		m.cntPulse = false
-	}
+	// A CNT edge pulse is valid only on the cycle it arrives; expire it if not consumed
+	// (whether stopped, in a wait/load pipeline cycle, or running in Phi2/cascade mode).
+	m.cntPulse = false
 
-	// Update the sync latch for next cycle (only relevant in cascade modes).
-	if m.cascadeCountMode() {
-		m.underflowSync = m.underflowIn
-	}
+	// Unconditionally update the 1-cycle cascade synchronization flip-flop so mode
+	// transitions in pendingVerify() never observe stale state.
+	m.underflowSync = m.underflowIn
 
 	if m.crNewPending {
 		m.crNewPending = false

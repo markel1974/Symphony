@@ -13,7 +13,7 @@ type mockCIASocket struct {
 	lastDDRB  uint8
 	spIn      bool
 	spOutBits []bool
-	cntEdges  int
+	cntLevels []bool
 	irqLine   bool
 	irqCount  int
 }
@@ -39,7 +39,7 @@ func (s *mockCIASocket) SignalPRA(prA uint8)   { s.lastPRA = prA }
 func (s *mockCIASocket) SignalPRB(prB uint8)   { s.lastPRB = prB }
 func (s *mockCIASocket) SignalDDRA(ddrA uint8) { s.lastDDRA = ddrA }
 func (s *mockCIASocket) SignalDDRB(ddrB uint8) { s.lastDDRB = ddrB }
-func (s *mockCIASocket) SignalCNT(_ bool)      { s.cntEdges++ }
+func (s *mockCIASocket) SignalCNT(level bool)  { s.cntLevels = append(s.cntLevels, level) }
 func (s *mockCIASocket) IRQTrigger()           { s.irqLine = true; s.irqCount++ }
 func (s *mockCIASocket) IRQClearTrigger()      { s.irqLine = false }
 
@@ -317,25 +317,85 @@ func TestTimerBChainedAndCNTGating(t *testing.T) {
 	}
 }
 
+// TestStaleCNTPulseExpiryInWaitAndPhi2Modes verifies that CNT rising edges arriving during
+// startup wait cycles or while counting Phi2 ticks expire immediately without causing a spurious
+// decrement later when entering timerCount or switching to CNT count mode.
+func TestStaleCNTPulseExpiryInWaitAndPhi2Modes(t *testing.T) {
+	cia, _ := newTestCIA(t)
+
+	// 1) Start in CNT mode (CRA = 0x21): inject a CNT edge during the startup wait cycle before timerCount.
+	cia.WriteRegister(0x04, 10)
+	cia.WriteRegister(0x05, 0)
+	cia.WriteRegister(0x0E, 0x21)
+	cia.Emulate() // pendingVerify -> timerWaitThenCount
+	// Arrive during timerWaitThenCount: must NOT be held over into timerCount!
+	cia.WriteCNTLevel(false)
+	cia.WriteCNTLevel(true)
+	cia.Emulate() // timerWaitThenCount -> timerCount (unconsumed cntPulse expires here)
+	cia.Emulate() // first cycle in timerCount with no new CNT pulse
+	if got := readTimerA(cia); got != 10 {
+		t.Fatalf("stale CNT pulse from wait cycle caused spurious decrement: got %d, want 10", got)
+	}
+
+	// 2) Run in Phi2 mode while toggling CNT, then switch to CNT mode: no stale CNT pulse may remain.
+	cia.Reset()
+	cia.WriteRegister(0x04, 20)
+	cia.WriteRegister(0x05, 0)
+	cia.WriteRegister(0x0E, 0x01) // Phi2 mode
+	cia.Emulate()
+	cia.Emulate()
+	cia.WriteCNTLevel(false)
+	cia.WriteCNTLevel(true) // CNT edge while running in Phi2 mode
+	cia.Emulate()           // decrements once by Phi2 (20 -> 19) and must clear cntPulse
+
+	cia.WriteRegister(0x0E, 0x21) // switch to CNT mode while running
+	cia.Emulate()                 // applies countMode = CNT (plus 1 final Phi2 tick before pendingVerify: 19 -> 18)
+	afterSwitch := readTimerA(cia)
+	cia.Emulate() // first cycle in CNT mode with NO new CNT pulse
+	if got := readTimerA(cia); got != afterSwitch {
+		t.Fatalf("stale CNT pulse from Phi2 mode caused spurious decrement after mode switch: got %d, want %d", got, afterSwitch)
+	}
+}
+
 // TestTODDividerResetFreezeAnd12HourAMPM verifies:
-// - Reset sets TOD to 01:00:00.0 AM and does NOT tick on cycle 1;
-// - 50 Hz mode (CRA bit 7 = 1) ticks every 98,525 Phi2 cycles (0.1 s at 985,248 Hz), not 20,000;
-// - 11:59:59.9 AM rolls over to 12:00:00.0 PM (0x92), and 12:59:59.9 PM rolls over to 01:00:00.0 PM (0x81);
-// - Writing hour 12 (0x12) flips bit 7 (MOS 6526 quirk) and halts TOD until 10ths is written;
-// - Reading Hours latches Min/Sec/10ths until 10ths is read, and Alarm triggers ICR bit 2.
+// - Reset sets TOD to 01:00:00.0 AM (halted) and unhalting with CRA bit 7 = 0 uses the ÷6 prescaler (118,230 cycles);
+// - 50 Hz mode (CRA bit 7 = 1) uses the ÷5 prescaler (98,525 Phi2 cycles);
+// - 11:59:59.9 AM rolls over to 12:00:00.0 PM (0x92), and 12:59:59.9 PM rolls over to 01:00:00.0 PM (0x81) in 1 tick;
+// - Writing TOD or ALARM registers to matching values triggers IRQTODAlarmEqual on the false->true equality edge;
+// - Reading Hours latches Min/Sec/10ths until 10ths is read.
 func TestTODDividerResetFreezeAnd12HourAMPM(t *testing.T) {
 	cia, sock := newTestCIA(t)
 
-	// After Reset: 01:00:00.0 AM, and 1000 cycles must NOT advance 10ths!
-	for i := 0; i < 1000; i++ {
+	// Unhalt TOD after Reset with CRA bit 7 = 0 (60 Hz ÷6 prescaler = 118,230 cycles on 50 Hz PAL mains).
+	cia.WriteRegister(0x08, 0x00)
+	for i := 0; i < dividerPAL; i++ {
 		cia.Emulate()
 	}
-	if hr := cia.ReadRegister(0x0B); hr != 0x01 {
-		t.Fatalf("post-reset TOD_HR=%#02x, want 0x01", hr)
-	}
+	// At 98,525 cycles (< 118,230), 60 Hz prescaler on 50 Hz mains must NOT have ticked yet!
 	if tenths := cia.ReadRegister(0x08); tenths != 0x00 {
-		t.Fatalf("TOD ticked prematurely after 1000 cycles: tenths=%#02x", tenths)
+		t.Fatalf("TOD in 60Hz prescaler mode ticked before 118,230 cycles: tenths=%#02x", tenths)
 	}
+	for i := dividerPAL; i < dividerNTSC; i++ {
+		cia.Emulate()
+	}
+	if tenths := cia.ReadRegister(0x08); tenths != 0x01 {
+		t.Fatalf("TOD in 60Hz prescaler mode did not tick at 118,230 cycles: tenths=%#02x, want 0x01", tenths)
+	}
+
+	// Verify write-triggered TOD == ALARM edge while TOD is halted.
+	cia.Reset()
+	cia.WriteRegister(0x0D, 0x84) // enable TOD Alarm IRQ
+	cia.WriteRegister(0x0F, 0x80) // CRB bit 7 = 1 -> write Alarm to match halted 01:00:00.0 AM
+	cia.WriteRegister(0x0B, 0x01) // makes ALM == TOD (01:00:00.0) -> must fire alarm edge!
+	if !sock.irqLine || (cia.ReadRegister(0x0D)&IRQTODAlarmEqual) == 0 {
+		t.Fatalf("expected TOD Alarm IRQ when writing matching Alarm registers while halted")
+	}
+	// Re-writing matching value while already equal (true -> true) must NOT re-trigger alarm!
+	cia.WriteRegister(0x08, 0x00)
+	if sock.irqLine {
+		t.Fatalf("unexpected duplicate TOD Alarm IRQ without leaving equality state")
+	}
+	cia.WriteRegister(0x0F, 0x00)
 
 	// Select 50 Hz TOD prescaler (CRA bit 7 = 1) and set TOD to 11:59:59.9 AM.
 	cia.WriteRegister(0x0E, 0x80)
@@ -344,18 +404,15 @@ func TestTODDividerResetFreezeAnd12HourAMPM(t *testing.T) {
 	cia.WriteRegister(0x09, 0x59)
 	cia.WriteRegister(0x08, 0x09) // unhalts TOD and reloads full 98,525-cycle divider
 
-	// Set Alarm to 12:00:00.0 PM. On 6526/6526A the hour 12 rollover internal representation
-	// is 0x92; writing 0x92 as TIME would flip bit 7 (hour-test.prg), but ALARM writes are
-	// stored exactly as given (alarm hour 0x12 stays 0x12), so write 0x92 directly.
-	cia.WriteRegister(0x0F, 0x80) // CRB bit 7 = 1 -> write Alarm
-	cia.WriteRegister(0x0B, 0x92) // stored as 0x92 (12 PM), alarm does NOT flip bit 7
+	// Set Alarm to 12:00:00.0 PM (0x92; alarm writes do NOT flip bit 7).
+	cia.WriteRegister(0x0F, 0x80)
+	cia.WriteRegister(0x0B, 0x92)
 	cia.WriteRegister(0x0A, 0x00)
 	cia.WriteRegister(0x09, 0x00)
 	cia.WriteRegister(0x08, 0x00)
 	cia.WriteRegister(0x0F, 0x00)
-	cia.WriteRegister(0x0D, 0x84) // enable TOD Alarm IRQ
 
-	// At 50,000 cycles (< 98,525), TOD must still be 11:59:59.9 AM (proving 5x bug is fixed!).
+	// At 50,000 cycles (< 98,525), TOD must still be 11:59:59.9 AM.
 	for i := 0; i < 50000; i++ {
 		cia.Emulate()
 	}
@@ -364,8 +421,7 @@ func TestTODDividerResetFreezeAnd12HourAMPM(t *testing.T) {
 	}
 
 	// Freeze TOD by reading Hours at 11:59:59.9 AM, then run past 98,525 cycles!
-	latchedHr := cia.ReadRegister(0x0B)
-	if latchedHr != 0x11 {
+	if latchedHr := cia.ReadRegister(0x0B); latchedHr != 0x11 {
 		t.Fatalf("latchedHr=%#02x, want 0x11", latchedHr)
 	}
 	for i := 50000; i < dividerPAL; i++ {
@@ -376,89 +432,63 @@ func TestTODDividerResetFreezeAnd12HourAMPM(t *testing.T) {
 	if !sock.irqLine || (cia.ReadRegister(0x0D)&IRQTODAlarmEqual) == 0 {
 		t.Fatalf("expected TOD Alarm IRQ at 12:00:00.0 PM rollover")
 	}
-	// Shadow registers are still frozen at 59:59.9 until 10ths is read!
+	// Shadow registers remain frozen at 59:59.9 until 10ths is read!
 	if min := cia.ReadRegister(0x0A); min != 0x59 {
 		t.Fatalf("frozen TOD_MIN=%#02x, want 0x59", min)
 	}
 	if tenths := cia.ReadRegister(0x08); tenths != 0x09 {
 		t.Fatalf("frozen TOD_10THS=%#02x, want 0x09", tenths)
 	}
-	// Now unlatched: reading Hours/Min/Sec/10ths must show 12:00:00.0 PM (0x92)!
+	// Now unlatched: reading Hours/10ths shows 12:00:00.0 PM (0x92, 0x00)!
 	if hr := cia.ReadRegister(0x0B); hr != 0x92 {
 		t.Fatalf("rollover 11:59:59.9 AM -> TOD_HR=%#02x, want 0x92 (12 PM)", hr)
 	}
-	_ = cia.ReadRegister(0x08) // unfreeze
+	_ = cia.ReadRegister(0x08)
 
-	// Advance from 12:59:59.9 PM by 1 tenth -> must roll over to 01:00:00.0 PM (0x81).
-	// The equality-comparator cascade carries tenths only when tenths==10 decimal (0x0A).
-	// Set state and call Update() until the full carry chain (10ths->sec->min->hr) runs.
+	// Advance from 12:59:59.9 PM by exactly 1 tenth -> must roll over to 01:00:00.0 PM (0x81, tenths=0x00).
 	cia.tod.todMin = 0x59
 	cia.tod.todSec = 0x59
 	cia.tod.tod10ths = 0x09
-	for i := 0; i < 2; i++ {
-		cia.tod.Update() // 12:59:59.9 -> 01:00:00.0 (tenths 0x09->0x0A->0x00 with carries)
-	}
+	cia.tod.Update()
 	if hr := cia.ReadRegister(0x0B); hr != 0x81 {
 		t.Fatalf("rollover 12:59:59.9 PM -> TOD_HR=%#02x, want 0x81 (01 PM)", hr)
 	}
-	_ = cia.ReadRegister(0x08)
+	if tenths := cia.ReadRegister(0x08); tenths != 0x00 {
+		t.Fatalf("rollover 12:59:59.9 PM -> TOD_10THS=%#02x, want 0x00", tenths)
+	}
 }
 
 // TestTODNonBCDEqualityComparator verifies the equality-comparator (non-BCD) digit logic:
-// digits $A-$F count in hex until their own maximum (VICE testprogs CIA/tod bcdtest).
-// Tenths $0F -> $00 with no carry; sec $7F -> $70; min $7F -> $70; hour $1F wraps.
+// digits $A-$F count in hex within their bit widths until hitting the exact carry value (VICE CIA/tod/bcdtest).
 func TestTODNonBCDEqualityComparator(t *testing.T) {
 	cia, _ := newTestCIA(t)
 
-	// Tenths $0F counts to $00 without carry (equality at ==10 never reached).
+	// Tenths $0F increments to $00 without carry (equality == 10 is not hit).
 	cia.tod.tod10ths = 0x0F
 	cia.tod.todHalt = false
-	cia.tod.Update() // 0x0F + 1 = 0x10 & 0x0F = 0x00, no carry (never ==10)
+	cia.tod.Update()
 	if tenths := cia.ReadRegister(0x08); tenths != 0x00 {
 		t.Fatalf("non-BCD tenths 0x0F -> %#02x, want 0x00", tenths)
 	}
-	_ = cia.ReadRegister(0x08) // unfreeze
 
-	// Sec low digit $0F wraps to $00 via equality at 10 (but tenths carry never happens).
+	// Sec low digit $0F wraps to $00 on carry from tenths without carrying into sec high digit.
 	cia.tod.todSec = 0x0F
-	cia.tod.tod10ths = 0x09 // next Update will carry tenths 0x09->0x0A==10, triggering sec logic
-	cia.tod.Update()        // sec 0x0F low nibble 0x0F+1=0x10 -> compare: 0x0F != 10, so sh++
-	if sec := cia.ReadRegister(0x09); sec&0x0F != 0x00 {
-		t.Fatalf("sec low after non-BCD carry: %#02x, want low nibble 0x00", sec)
+	cia.tod.tod10ths = 0x09
+	cia.tod.Update()
+	if sec := cia.ReadRegister(0x09); sec != 0x00 {
+		t.Fatalf("sec 0x0F after tenths carry: %#02x, want 0x00", sec)
 	}
-	_ = cia.ReadRegister(0x08) // unfreeze
+	_ = cia.ReadRegister(0x08)
 
-	// Min $7F high nibble counts to 7 then wraps (equality at 6 for high nibble, but 7 is max).
+	// Min $7F after one tenth carry from 59.9: low nibble $0F -> $00 (no carry at 10), high nibble stays 7 -> $70.
 	cia.tod.todMin = 0x7F
 	cia.tod.todSec = 0x59
 	cia.tod.tod10ths = 0x09
-	for i := 0; i < 6; i++ {
-		cia.tod.Update() // min high nibble increments to 7 (0x70), then wraps at ==8? no: mh++ at ==6? Wait.
-	}
-	// Actually with equality: mh==6 triggers wrap, so 0x7F high=7, mh++ -> 8, then 8==8? no max is 7.
-	// Let me re-check: min high nibble (mh) counts 0-7 with wrap at ==6 (only 0-5 valid).
-	// If mh=7 and mh++, it becomes 8, then 8&0x07=0? No, the code does mh++ then checks if mh==6.
-	// So 0x7F high=7, next carry mh++ -> 8, 8!=6 so no wrap, mh=8 -> min=0x8F? That's wrong.
-	// The VICE logic: min high nibble wraps at 6 (only 0-5), so 0x7F should wrap to 0x00 after enough ticks.
-	// But our test pokes min=0x7F and runs 6 Updates; each Update increments tenths and may carry.
-	// Tenths 0x09 -> 0x0A == 10 -> carries to sec; sec 0x59 low 0x09 -> 0x0A ==10 -> carries to min.
-	// Min 0x7F low 0x0F -> 0x10 & 0x0F = 0x00, carry: mh 0x07 -> 0x08, 0x08 != 6 so no wrap.
-	// After 6 Updates: min 0x7F -> 0x8F? That's not right per VICE.
-	// Let me verify against sidra test: invalid_digits_count_on_within_their_bits:
-	//   after_a_tenth([0x01, 0x00, 0x7F, 0x09]) -> [0x01, 0x00, 0x70, 0x00]
-	// So min 0x7F after one tenth (tenths 0x09 -> 0x00 with carry) becomes 0x70.
-	// That means the low digit 0x0F -> 0x00 and carry, high digit 0x07 stays 0x07? No, result is 0x70.
-	// 0x70 = 0111 0000 = high 0x07, low 0x00. So low 0x0F -> 0x00, high stays.
-	// OK so our logic is correct: low digit wraps at 10 (equality), high stays.
-	// The test above runs 6 Updates; let's just check the result matches sidra.
-	cia.tod.todMin = 0x7F
-	cia.tod.todSec = 0x59
-	cia.tod.tod10ths = 0x09
-	cia.tod.Update() // one tenth: min 0x7F low 0x0F -> 0x00 with carry, high stays 0x07 -> 0x70
+	cia.tod.Update()
 	if min := cia.ReadRegister(0x0A); min != 0x70 {
 		t.Fatalf("non-BCD min 0x7F after one tenth -> %#02x, want 0x70", min)
 	}
-	_ = cia.ReadRegister(0x08) // unfreeze
+	_ = cia.ReadRegister(0x08)
 }
 
 // TestSDRSerialOutput16UnderflowsDoubleBufferAndInputCNT verifies:
@@ -473,6 +503,14 @@ func TestSDRSerialOutput16UnderflowsDoubleBufferAndInputCNT(t *testing.T) {
 	cia.WriteRegister(0x05, 0)
 	cia.WriteRegister(0x0E, 0x41)
 	cia.Emulate() // apply CRA
+
+	// While SDR is idle in SP output mode, Timer A underflows must NOT toggle CNT low.
+	for i := 0; i < 15; i++ {
+		cia.Emulate()
+	}
+	if len(sock.cntLevels) != 0 || !cia.cntPinLevel {
+		t.Fatalf("idle SDR must keep CNT high without toggling: levels=%v cntPin=%v", sock.cntLevels, cia.cntPinLevel)
+	}
 
 	// Queue first byte 0xA5 (1010_0101), then after a few cycles queue second byte 0x3C (0011_1100) while busy!
 	cia.WriteRegister(0x0C, 0xA5)
@@ -502,6 +540,16 @@ func TestSDRSerialOutput16UnderflowsDoubleBufferAndInputCNT(t *testing.T) {
 	}
 	if sdrIrqs != 2 || len(sock.spOutBits) != 16 {
 		t.Fatalf("expected 2 SDR completions and 16 output bits, got irqs=%d bits=%d", sdrIrqs, len(sock.spOutBits))
+	}
+	// Verify SignalCNT toggled false, true across all 32 active Timer A underflows and ended high (true).
+	if len(sock.cntLevels) != 32 || !cia.cntPinLevel {
+		t.Fatalf("expected 32 alternating CNT transitions ending high, got len=%d cntPin=%v", len(sock.cntLevels), cia.cntPinLevel)
+	}
+	for i, lvl := range sock.cntLevels {
+		wantLvl := (i % 2) == 1 // false on odd underflows (idx 0,2,..), true on even underflows (idx 1,3,..)
+		if lvl != wantLvl {
+			t.Fatalf("CNT transition[%d]=%v, want %v", i, lvl, wantLvl)
+		}
 	}
 	wantBytes := [2]uint8{0xA5, 0x3C}
 	for bIdx, want := range wantBytes {

@@ -106,36 +106,37 @@ func (v *ShiftRegister) Reset() {
 }
 
 // StepOutputOnTimerA advances Serial Output mode on a Timer A underflow.
-// On MOS 6526, Timer A underflows toggle the internal CNT shift clock, so 1 bit is shifted out
-// every 2 Timer A underflows (16 Timer A underflows per 8-bit byte).
-func (v *ShiftRegister) StepOutputOnTimerA() bool {
+// On MOS 6526, while actively shifting, Timer A underflows toggle the CNT output clock
+// (falling edge on odd underflows driving SP, rising edge on even underflows latching the bit),
+// so 1 bit takes 2 Timer A underflows (16 underflows per byte). When idle, active is false and CNT stays high.
+func (v *ShiftRegister) StepOutputOnTimerA() (active bool, cntLevel bool, byteDone bool) {
 	if v.counter == 0 {
 		if !v.hasPending {
-			return false
+			return false, true, false
 		}
 		v.Set(v.pendingData)
 		v.hasPending = false
 	}
 	v.outClockPhase = !v.outClockPhase
 	if v.outClockPhase {
-		// First Timer A underflow (CNT falling): drive MSB onto SP pin and shift register.
+		// Odd Timer A underflow: CNT falling edge (false), drive MSB onto SP and shift left.
 		msbIsSet := (v.register & 0x80) != 0
 		if v.socketSignalSP != nil {
 			v.socketSignalSP(msbIsSet)
 		}
 		v.register <<= 1
-		return false
+		return true, false, false
 	}
-	// Second Timer A underflow (CNT rising): latch bit completion.
+	// Even Timer A underflow: CNT rising edge (true), complete current bit.
 	v.counter--
 	if v.counter == 0 {
 		if v.hasPending {
 			v.Set(v.pendingData)
 			v.hasPending = false
 		}
-		return true
+		return true, true, true
 	}
-	return false
+	return true, true, false
 }
 
 // StepInputOnCNTRising samples one serial input bit from SP on an external CNT rising edge (CRA bit 6 = 0).
