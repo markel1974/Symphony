@@ -97,12 +97,12 @@ func TestFilterCutoff11BitEncoding(t *testing.T) {
 	}
 }
 
-// TestNotchFilterZeroAtCutoff verifies LP+HP (Notch) mode has unity passband gain at DC and Nyquist
-// and deep attenuation at its notch frequency.
+// TestNotchFilterZeroAtCutoff verifies LP+HP (Notch) mode has unity passband gain at DC
+// and deep rejection right at the physical 6581 cutoff frequency f.CutoffHz().
 func TestNotchFilterZeroAtCutoff(t *testing.T) {
 	f := NewFilters()
 	f.UpdateFreqLow(0, 0x00)
-	f.UpdateFreqHigh(0, 0x80)
+	f.UpdateFreqHigh(0, 0x60) // ~2.8 kHz
 	f.UpdateType(uint8(FilterLp|FilterHp) << 4)
 
 	// Steady DC input (1000) must settle to exact unity gain (1000).
@@ -114,21 +114,105 @@ func TestNotchFilterZeroAtCutoff(t *testing.T) {
 		t.Fatalf("Notch filter DC gain out=%v, expected 1000", dcOut)
 	}
 
-	// Sine wave at the notch zero omega0 = acos(-d1 / 2) must be attenuated to ~0.
+	// Sine wave at f.CutoffHz() must be deeply attenuated by the LP+HP notch null.
 	f.Reset()
-	f.UpdateFreqHigh(0, 0x80)
+	f.UpdateFreqHigh(0, 0x60)
 	f.UpdateType(uint8(FilterLp|FilterHp) << 4)
-	omega0 := math.Acos(-f.d1 / 2.0)
+	omega0 := 2.0 * math.Pi * f.CutoffHz() / float64(SampleFreq)
 	var notchPeak float64
-	for i := 0; i < 2000; i++ {
+	for i := 0; i < 3000; i++ {
 		sample := int32(math.Round(1000.0 * math.Cos(omega0*float64(i))))
 		y := f.Compute(sample)
-		if i > 1000 && math.Abs(y) > notchPeak {
+		if i > 1500 && math.Abs(y) > notchPeak {
 			notchPeak = math.Abs(y)
 		}
 	}
-	if notchPeak > 5.0 {
-		t.Fatalf("Notch filter failed to reject notch frequency: peak=%v, expected ~0", notchPeak)
+	if notchPeak > 15.0 {
+		t.Fatalf("Notch filter failed to reject cutoff frequency %.1f Hz: peak=%v, expected < 15", f.CutoffHz(), notchPeak)
+	}
+}
+
+// TestSVFModesAndSimultaneousTapAdditivity verifies LP, BP, HP frequency selectivity and proves
+// that combined modes (e.g. LP|BP|HP) equal the exact sum of the simultaneous physical integrator taps.
+func TestSVFModesAndSimultaneousTapAdditivity(t *testing.T) {
+	measurePeak := func(mode FilterType, freqHz float64, res uint8) float64 {
+		f := NewFilters()
+		f.UpdateFreqHigh(0, 0x58) // ~2.3 kHz cutoff
+		f.UpdateRes(res << 4)
+		f.UpdateType(uint8(mode) << 4)
+		omega := 2.0 * math.Pi * freqHz / float64(SampleFreq)
+		var peak float64
+		for i := 0; i < 3000; i++ {
+			s := int32(math.Round(10000.0 * math.Sin(omega*float64(i))))
+			y := math.Abs(f.Compute(s))
+			if i > 1500 && y > peak {
+				peak = y
+			}
+		}
+		return peak
+	}
+
+	// LP passes 200 Hz (~10000) and attenuates 14 kHz strongly.
+	if lpLow, lpHigh := measurePeak(FilterLp, 200, 0), measurePeak(FilterLp, 14000, 0); lpLow < 9000 || lpHigh > 1000 {
+		t.Fatalf("unexpected LP response: 200Hz=%v, 14kHz=%v", lpLow, lpHigh)
+	}
+	// HP attenuates 200 Hz strongly and passes 14 kHz.
+	if hpLow, hpHigh := measurePeak(FilterHp, 200, 0), measurePeak(FilterHp, 14000, 0); hpLow > 500 || hpHigh < 8000 {
+		t.Fatalf("unexpected HP response: 200Hz=%v, 14kHz=%v", hpLow, hpHigh)
+	}
+
+	// Resonance boost at cutoff: RES=15 must boost BP peak by > 3x compared to RES=0.
+	refF := NewFilters()
+	refF.UpdateFreqHigh(0, 0x58)
+	fc := refF.CutoffHz()
+	bpRes0 := measurePeak(FilterBp, fc, 0)
+	bpRes15 := measurePeak(FilterBp, fc, 15)
+	if bpRes15 < bpRes0*3.0 {
+		t.Fatalf("expected strong 6581 resonance boost at %.1f Hz: res0=%v res15=%v", fc, bpRes0, bpRes15)
+	}
+
+	// Verify LP|BP|HP is the exact sum of LP + BP + HP from the same two-integrator state.
+	fLP, fBP, fHP, fAll := NewFilters(), NewFilters(), NewFilters(), NewFilters()
+	for _, flt := range []*Filters{fLP, fBP, fHP, fAll} {
+		flt.UpdateFreqHigh(0, 0x70)
+		flt.UpdateRes(0x80)
+	}
+	fLP.UpdateType(uint8(FilterLp) << 4)
+	fBP.UpdateType(uint8(FilterBp) << 4)
+	fHP.UpdateType(uint8(FilterHp) << 4)
+	fAll.UpdateType(uint8(FilterLp|FilterBp|FilterHp) << 4)
+
+	for i := 0; i < 500; i++ {
+		in := int32(5000.0 * math.Sin(0.25*float64(i)))
+		sumTaps := fLP.Compute(in) + fBP.Compute(in) + fHP.Compute(in)
+		combined := fAll.Compute(in)
+		if math.Abs(sumTaps-combined) > 1e-4 {
+			t.Fatalf("sample %d: LP+BP+HP (%v) != combined tap (%v)", i, sumTaps, combined)
+		}
+	}
+}
+
+// TestSVFNonLinearSaturationStability verifies unconditional stability (no NaN/Inf/runaway)
+// under maximum 3-voice full-scale drive, RES=15, and rapid full-range cutoff sweeps.
+func TestSVFNonLinearSaturationStability(t *testing.T) {
+	f := NewFilters()
+	f.UpdateRes(0xF0) // max resonance (RES=15)
+	f.UpdateType(uint8(FilterLp|FilterBp) << 4)
+
+	const threeVoicesMax = int32(3 * 32767 * 255) // ~2.5e7
+	for i := 0; i < 10000; i++ {
+		// Sweep cutoff rapidly across full 11-bit range while driving square-wave extremes.
+		fc := i % ResonanceSize
+		f.UpdateFreqLow(0, uint8(fc&0x07))
+		f.UpdateFreqHigh(0, uint8(fc>>3))
+		in := threeVoicesMax
+		if (i/12)%2 == 1 {
+			in = -threeVoicesMax
+		}
+		y := f.Compute(in)
+		if math.IsNaN(y) || math.IsInf(y, 0) || math.Abs(y) > float64(threeVoicesMax)*5.0 {
+			t.Fatalf("SVF instability at step %d (fc=%d): y=%v", i, fc, y)
+		}
 	}
 }
 

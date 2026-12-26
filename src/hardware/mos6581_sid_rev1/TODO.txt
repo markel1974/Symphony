@@ -1,5 +1,7 @@
 
 
-Rendering catch-up (lazy) agganciato al contatore cicli del quarzo: ogni volta che la CPU scrive $D400–$D418, legge $D41B–$D41C o arriva il VBlank, generi i soli campioni audio trascorsi dall'ultimo accesso. Costa quasi uguale in CPU, elimina del tutto sampleBuf/Prepare(), e rende automaticamente sample-accurate multispeed 2x/4x/8x, digi su qualunque registro e letture mid-frame di OSC3/ENV3.
+Anti-aliasing (PolyBLEP) su Sawtooth e Pulse (~0.4 pt): generando direttamente a 44.1 kHz senza oversampling a 1 MHz, sulle note molto acute i fronti netti di dente di sega e onda quadra producono ancora un po' di aliasing digitale (facilmente eliminabile nel percorso audio lasciando intatto il valore digitale letto da $D41B OSC3).
 
-Filtro State-Variable (Chamberlin / 2 integratori con soft-clipping tanh e oversampling 2x–4x) + 4 tabelle statiche da 4 KB per le onde combinate del 6581: poche decine di righe di codice in filters.go e tables.go, ma un salto timbrico enorme verso il suono autentico del 6581.
+Interazione analogica NMOS sulle onde combinate (~0.4 pt): Tri+Saw e Pulse+Saw usano ancora l'AND digitale puro, mentre sul vero 6581 i bit a 0 tirano giù anche i bit adiacenti sul bus dell'oscillatore dando quel timbro "nasale/sottile" tipico di molti lead classici (Hubbard, Galway, Huelsbeck).
+
+Micro-quirk a livello di singolo ciclo Φ2 (~0.2 pt): il 15-bit LFSR rate counter dell'ADSR (per l'ADSR delay bug), i "kink" R-2R dei DAC a 12/8 bit e, lato scheda C64, il multiplexer CD4066 ($DC00 bit 6–7 di CIA1) davanti a POTX/POTY.

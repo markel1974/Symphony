@@ -4,130 +4,157 @@ import (
 	"math"
 )
 
-// FilterType represents the type of audio filter used, defined as a 3-bit unsigned integer.
+// FilterType represents the 3-bit filter mode mask from $D418 bits 6-4 (HP | BP | LP).
 type FilterType uint8
 
-// FilterNone represents no filter applied.
-// FilterLp represents a low-pass filter (Bit 0).
-// FilterBp represents a band-pass filter (Bit 1).
-// FilterHp represents a high-pass filter (Bit 2).
-// ResonanceScaleFactor defines the scaling factor for resonance calculations.
-// ResonanceSize specifies the resolution size for resonance.
-// NotchWidthMax defines the maximum notch width with zero resonance.
-// NotchWidthMin defines the minimum notch width with a resonance level of 15.
 const (
 	FilterNone FilterType = 0b000
-	FilterLp   FilterType = 0b001 // Bit 0 (Low Pass)
-	FilterBp   FilterType = 0b010 // Bit 1 (Band Pass)
-	FilterHp   FilterType = 0b100 // Bit 2 (High Pass)
+	FilterLp   FilterType = 0b001 // Bit 4 of $D418 (Low-Pass)
+	FilterBp   FilterType = 0b010 // Bit 5 of $D418 (Band-Pass)
+	FilterHp   FilterType = 0b100 // Bit 6 of $D418 (High-Pass)
 
-	ResonanceMax         = 0.99
-	ResonanceMin         = 0.01
-	ResonanceScaleFactor = 8.0 // 8 bit [0-255.875]
+	// ResonanceSize is the 11-bit cutoff table resolution (FC = 0..2047).
 	ResonanceSize        = 1 << 11
+	svfSampleFreq        = float64(SampleFreq)
+	filterCalculatorMask = 0x7
 
-	NotchWidthMax = 0.1  // Maximum width with zero resonance
-	NotchWidthMin = 0.04 // Minimum width with resonance at 15
+	// Measured MOS 6581 (R3/R4AR) S-curve cutoff frequency bounds and Boltzmann parameters.
+	mos6581CutoffMinHz = 220.0
+	mos6581CutoffMaxHz = 16500.0
+	mos6581CutoffMidFC = 1280.0
+	mos6581CutoffSlope = 290.0
+
+	// MOS 6581 4-bit resonance conductance bounds: k = 1/Q ranges linearly from
+	// Butterworth flat (Q ≈ 0.707 at RES=0) to classic 6581 peak (Q ≈ 2.86 at RES=15).
+	mos6581DampingMax = 1.4142135623730951 // RES = 0  (Q = 0.707)
+	mos6581DampingMin = 0.35               // RES = 15 (Q = 2.857)
+
+	// Normalization scale mapping internal 24-bit voice*envelope units (~8.35e6 per full voice)
+	// into normalized analog headroom (~0.5 per full voice) for 6581 NMOS soft saturation.
+	svfSignalNorm    = 16777216.0 // 1 << 24
+	svfInvSignalNorm = 1.0 / svfSignalNorm
+
+	// Asymmetric NMOS class-A op-amp / VCR saturation rails in normalized units.
+	svfPosRail = 2.2
+	svfNegRail = 2.6
 )
 
-// filterCalculatorFn defines a function type for implementing specific filter calculations within a filters system.
-type filterCalculatorFn func()
+var (
+	_cutoffHzLUT   [ResonanceSize]float64
+	_cutoffGLUT    [ResonanceSize]float64
+	_resDampingLUT [16]float64
+)
 
-// calcResonanceLp calculates the resonance low-pass value for a given input x based on a polynomial equation.
-func calcResonanceLp(x float64) float64 {
-	x = x / ResonanceScaleFactor
-	// Polynomial coefficients
-	v := 227.755 - (1.7635 * x) - (0.0176385 * x * x) + (0.00333484 * x * x * x) - (9.05683e-6 * x * x * x * x)
-	return v
+func sigmoid(x float64) float64 {
+	return 1.0 / (1.0 + math.Exp(-x))
 }
 
-// calcResonanceHp calculates the resonance high-pass value for a given input x using a polynomial equation.
-func calcResonanceHp(x float64) float64 {
-	x = x / ResonanceScaleFactor
-	// Polynomial coefficients
-	v := 366.374 - (14.0052 * x) + (0.603212 * x * x) - (0.000880196 * x * x * x)
-	return v
+// calc6581CutoffHz evaluates the MOS 6581 NMOS VCR S-curve mapping 11-bit FC (0..2047) to Hz.
+func calc6581CutoffHz(fc int) float64 {
+	sMin := sigmoid(-mos6581CutoffMidFC / mos6581CutoffSlope)
+	sMax := sigmoid((float64(ResonanceSize-1) - mos6581CutoffMidFC) / mos6581CutoffSlope)
+	sVal := sigmoid((float64(fc) - mos6581CutoffMidFC) / mos6581CutoffSlope)
+	u := (sVal - sMin) / (sMax - sMin)
+	return mos6581CutoffMinHz + u*(mos6581CutoffMaxHz-mos6581CutoffMinHz)
 }
 
-const filterCalculatorMask = 0x7
+func init() {
+	for fc := 0; fc < ResonanceSize; fc++ {
+		hz := calc6581CutoffHz(fc)
+		_cutoffHzLUT[fc] = hz
+		_cutoffGLUT[fc] = math.Tan(math.Pi * hz / svfSampleFreq)
+	}
+	for res := 0; res < 16; res++ {
+		_resDampingLUT[res] = mos6581DampingMax - (float64(res)/15.0)*(mos6581DampingMax-mos6581DampingMin)
+	}
+}
 
-// Filters represents a configurable structure for various filter types and associated parameters in signal processing.
+// padeTanh computes a fast, smooth C^2 rational Padé approximant of tanh(u), clamped cleanly at |u| >= 3.
+func padeTanh(u float64) float64 {
+	if u >= 3.0 {
+		return 1.0
+	}
+	if u <= -3.0 {
+		return -1.0
+	}
+	u2 := u * u
+	return u * (27.0 + u2) / (27.0 + 9.0*u2)
+}
+
+// saturate6581 applies strictly passive (|sat(x)| <= |x|) asymmetric NMOS soft saturation
+// to the resonator state, preserving small-signal linearity and unconditional Lyapunov stability.
+func saturate6581(x float64) float64 {
+	if x >= 0 {
+		return svfPosRail * padeTanh(x/svfPosRail)
+	}
+	return svfNegRail * padeTanh(x/svfNegRail)
+}
+
+// Filters implements a pre-warped Zero-Delay Feedback (trapezoidal TPT) two-integrator-loop
+// State-Variable Filter modeling the analog MOS 6581 multi-mode resonant filter.
 type Filters struct {
-	filterType         FilterType // ReadFilter type
-	filterFreqHigh     uint8      // SID filter frequency (upper 8 bits)
-	filterFreqLow      uint8
-	filterRes          uint8   // ReadFilter resonance (0..15)
-	filterAmpl         float64 // IIR filter input attenuation;
-	d1, d2, g1, g2     float64 // IIR filter coefficients
-	xn1, xn2, yn1, yn2 float64 // IIR filter previous input/output signal
-	resonanceLP        [ResonanceSize]float64
-	resonanceHP        [ResonanceSize]float64
-	filtersCalculator  []filterCalculatorFn
+	filterType     FilterType
+	filterFreqHigh uint8 // Upper 8 bits of 11-bit FC ($D416)
+	filterFreqLow  uint8 // Lower 3 bits of 11-bit FC ($D415 bits 2..0)
+	filterRes      uint8 // 4-bit resonance 0..15 ($D417 bits 7..4)
+
+	// Precomputed trapezoidal SVF coefficients and simultaneous output tap weights.
+	k          float64
+	a1, a2, a3 float64
+	c0, c1, c2 float64
+
+	// Analog integrator states.
+	ic1eq float64
+	ic2eq float64
 }
 
-// NewFilters creates and initializes a new Filters instance with default values and pre-calculated resonance settings.
+// NewFilters creates and initializes a new MOS 6581 State-Variable Filter instance.
 func NewFilters() *Filters {
-	f := &Filters{
-		filterType:     FilterNone,
-		filterFreqHigh: 0,
-		filterFreqLow:  0,
-		filterRes:      0,
-		filterAmpl:     1.0,
-		d1:             0.0,
-		d2:             0.0,
-		g1:             0.0,
-		g2:             0.0,
-		xn1:            0.0,
-		xn2:            0.0,
-		yn1:            0.0,
-		yn2:            0.0,
-	}
-
-	for idx := range f.resonanceLP {
-		lp := calcResonanceLp(float64(idx)) / float64(SampleFreq>>1)
-		if lp > ResonanceMax {
-			lp = ResonanceMax
-		} else if lp < ResonanceMin {
-			lp = ResonanceMin
-		}
-		f.resonanceLP[idx] = lp
-	}
-	for idx := range f.resonanceHP {
-		hp := calcResonanceHp(float64(idx)) / float64(SampleFreq>>1)
-		if hp > ResonanceMax {
-			hp = ResonanceMax
-		} else if hp < ResonanceMin {
-			hp = ResonanceMin
-		}
-		f.resonanceHP[idx] = hp
-	}
-	f.filtersCalculator = f.buildFilters()
-	f.compute()
+	f := &Filters{}
+	f.Reset()
 	return f
 }
 
-// Reset reinitializes all filter parameters to their default values, effectively clearing any applied filter settings.
+// Reset clears all filter registers and analog integrator states to defaults.
 func (f *Filters) Reset() {
 	f.filterType = FilterNone
 	f.filterFreqHigh = 0
 	f.filterFreqLow = 0
 	f.filterRes = 0
-	f.xn1 = 0.0
-	f.xn2 = 0.0
-	f.yn1 = 0.0
-	f.yn2 = 0.0
+	f.ic1eq = 0.0
+	f.ic2eq = 0.0
 	f.compute()
 }
 
-// Compute applies a filtering algorithm to the given input and updates internal state variables for subsequent calculations.
+// CutoffHz returns the current analog cutoff frequency in Hz corresponding to the 11-bit FC register.
+func (f *Filters) CutoffHz() float64 {
+	return _cutoffHzLUT[f.FilterIndex()]
+}
+
+// stepSVF advances the trapezoidal two-integrator loop by one oversampled sub-step and returns the mixed tap output.
+func (f *Filters) stepSVF(v0 float64) float64 {
+	v3 := v0 - f.ic2eq
+	v1 := f.a1*f.ic1eq + f.a2*v3
+	v2 := f.ic2eq + f.a2*f.ic1eq + f.a3*v3
+	f.ic1eq = saturate6581(2.0*v1 - f.ic1eq)
+	f.ic2eq = 2.0*v2 - f.ic2eq
+	return f.c0*v0 + f.c1*v1 + f.c2*v2
+}
+
+// Compute runs the analog-modeled State-Variable Filter continuously on the filtered voice sum
+// and returns the summed output of the currently enabled $D418 filter taps (LP, BP, HP).
 func (f *Filters) Compute(outputFilter int32) float64 {
-	xn := float64(outputFilter) * f.filterAmpl
-	yn := xn + (f.d1 * f.xn1) + (f.d2 * f.xn2) - (f.g1 * f.yn1) - (f.g2 * f.yn2)
-	f.yn2 = f.yn1
-	f.yn1 = yn
-	f.xn2 = f.xn1
-	f.xn1 = xn
-	return yn
+	if outputFilter == 0 && math.Abs(f.ic1eq) < 1e-15 && math.Abs(f.ic2eq) < 1e-15 {
+		f.ic1eq = 0
+		f.ic2eq = 0
+		return 0
+	}
+	currIn := float64(outputFilter) * svfInvSignalNorm
+	y := f.stepSVF(currIn)
+	if f.filterType == FilterNone {
+		return 0
+	}
+	return y * svfSignalNorm
 }
 
 // UpdateFreqLow updates the low 3 bits (FC2..FC0) of the 11-bit filter cutoff ($D415).
@@ -156,9 +183,9 @@ func (f *Filters) UpdateRes(data uint8) {
 	}
 }
 
-// UpdateType updates the filter type based on $D418 bits 6-4 without zeroing the IIR state to avoid switching clicks.
+// UpdateType updates the active output tap switches ($D418 bits 6-4: HP, BP, LP) without disturbing the integrators.
 func (f *Filters) UpdateType(data uint8) {
-	v := FilterType((data >> 4) & 7)
+	v := FilterType((data >> 4) & filterCalculatorMask)
 	if v != f.filterType {
 		f.filterType = v
 		f.compute()
@@ -170,146 +197,28 @@ func (f *Filters) FilterIndex() uint16 {
 	return (uint16(f.filterFreqHigh) << 3) | uint16(f.filterFreqLow&0x07)
 }
 
-// buildFilters initializes and returns an array of filterCalculatorFn for handling various filter combinations.
-func (f *Filters) buildFilters() []filterCalculatorFn {
-	filterCalculators := make([]filterCalculatorFn, filterCalculatorMask+1)
-	for idx := range filterCalculators {
-		filterCalculators[idx] = f.filterCalculatorNone
-	}
-	filterCalculators[FilterNone] = f.filterCalculatorNone                   // 000
-	filterCalculators[FilterLp] = f.filterCalculatorLP                       // 001
-	filterCalculators[FilterBp] = f.filterCalculatorBP                       // 010
-	filterCalculators[FilterLp|FilterBp] = f.filterCalculatorLPBP            // 011
-	filterCalculators[FilterHp] = f.filterCalculatorHP                       // 100
-	filterCalculators[FilterLp|FilterHp] = f.filterCalculatorLPHP            // 101
-	filterCalculators[FilterBp|FilterHp] = f.filterCalculatorHPBP            // 110
-	filterCalculators[FilterLp|FilterBp|FilterHp] = f.filterCalculatorLPBPHP // 111
-	return filterCalculators
-}
-
-// compute executes the filter calculation logic based on the provided filter type and computes the filter amplitude.
+// compute updates the trapezoidal integrator gains and simultaneous output tap mix weights.
 func (f *Filters) compute() {
-	f.filtersCalculator[uint8(f.filterType)&filterCalculatorMask]()
-}
+	g := _cutoffGLUT[f.FilterIndex()]
+	k := _resDampingLUT[f.filterRes&0x0f]
+	f.k = k
+	f.a1 = 1.0 / (1.0 + g*(g+k))
+	f.a2 = g * f.a1
+	f.a3 = g * f.a2
 
-// computePoles calculates and returns the first and second pole values (g1, g2) based on the provided argument and filter parameters.
-func (f *Filters) computePoles(arg float64) (float64, float64) {
-	g2 := 0.55 + (1.2 * arg * arg) - (1.2 * arg) + (float64(f.filterRes) * 0.0133333333)
-	g1 := -2.0 * math.Sqrt(g2) * math.Cos(math.Pi*arg)
-	return g1, g2
-}
-
-// filterCalculatorNone resets all filter-related variables to 0. It clears any stored data or adjustments in the filter state.
-func (f *Filters) filterCalculatorNone() {
-	f.d1, f.d2, f.g1, f.g2 = 0.0, 0.0, 0.0, 0.0
-	f.filterAmpl = 0.0
-}
-
-// filterCalculatorLP computes and sets filter properties specifically for a low-pass (LP) filter using resonance parameters.
-func (f *Filters) filterCalculatorLP() {
-	arg := f.resonanceLP[f.FilterIndex()]
-	f.g1, f.g2 = f.computePoles(arg)
-	//NOT BP filter: not increment
-	if math.Abs(f.g1) >= (f.g2 + 1.0) {
-		f.g1 = math.Copysign(f.g2+0.99, f.g1)
+	var tapLP, tapBP, tapHP float64
+	if (f.filterType & FilterLp) != 0 {
+		tapLP = 1.0
 	}
-	f.d1 = 2.0
-	f.d2 = 1.0
-	f.filterAmpl = 0.25 * (1.0 + f.g1 + f.g2)
-}
-
-// filterCalculatorHP computes high-pass filter parameters using resonanceHP and updates filter coefficients.
-func (f *Filters) filterCalculatorHP() {
-	arg := f.resonanceHP[f.FilterIndex()]
-	f.g1, f.g2 = f.computePoles(arg)
-	//NOT BP filter: not increment
-	if math.Abs(f.g1) >= (f.g2 + 1.0) {
-		f.g1 = math.Copysign(f.g2+0.99, f.g1)
+	if (f.filterType & FilterBp) != 0 {
+		tapBP = 1.0
 	}
-	f.d1 = -2.0
-	f.d2 = 1.0
-	f.filterAmpl = 0.25 * (1.0 - f.g1 + f.g2)
-}
-
-// filterCalculatorBP calculates band-pass filter parameters based on resonance and updates internal states accordingly.
-func (f *Filters) filterCalculatorBP() {
-	arg := f.resonanceLP[f.FilterIndex()]
-	f.g1, f.g2 = f.computePoles(arg)
-	//BP filter must increment
-	f.g2 += 0.1
-	if math.Abs(f.g1) >= (f.g2 + 1.0) {
-		f.g1 = math.Copysign(f.g2+0.99, f.g1)
+	if (f.filterType & FilterHp) != 0 {
+		tapHP = 1.0
 	}
-	f.d1 = 0.0
-	f.d2 = -1.0
-	sinArg := math.Sin(math.Pi * arg)
-	if sinArg == 0 {
-		f.filterAmpl = 0
-		return
-	}
-	f.filterAmpl = 0.25 * (1.0 + f.g1 + f.g2) * (1.0 + math.Cos(math.Pi*arg)) / sinArg
-}
-
-// filterCalculatorLPHP computes the exact algebraic sum H_LP(z) + H_HP(z) (biquad Notch filter),
-// yielding exact unity gain at both DC and Nyquist and unit-circle zeros at the notch frequency.
-func (f *Filters) filterCalculatorLPHP() {
-	arg := f.resonanceHP[f.FilterIndex()]
-	f.g1, f.g2 = f.computePoles(arg)
-	//NOT BP filter: not increment
-	if math.Abs(f.g1) >= (f.g2 + 1.0) {
-		f.g1 = math.Copysign(f.g2+0.99, f.g1)
-	}
-	f.d1 = (2.0 * f.g1) / (1.0 + f.g2)
-	f.d2 = 1.0
-	f.filterAmpl = 0.5 * (1.0 + f.g2)
-}
-
-// filterCalculatorLPBP calculates low-pass and band-pass filter parameters.
-// It updates the filter's internal state variables for resonance and amplitude.
-// Ensures stability of the filter poles by checking and adjusting computed values.
-func (f *Filters) filterCalculatorLPBP() {
-	arg := f.resonanceLP[f.FilterIndex()]
-	f.g1, f.g2 = f.computePoles(arg)
-	//BP filter must increment
-	f.g2 += 0.1
-	if math.Abs(f.g1) >= (f.g2 + 1.0) {
-		f.g1 = math.Copysign(f.g2+0.99, f.g1)
-	}
-	f.d1 = 2.0
-	f.d2 = 1.0
-	f.filterAmpl = 0.25 * (1.0 + f.g1 + f.g2)
-}
-
-// filterCalculatorHPBP calculates and updates high-pass and band-pass filter parameters for the filter object.
-// It utilizes resonanceHP and computes poles based on the filter index, updating internal filter attributes accordingly.
-func (f *Filters) filterCalculatorHPBP() {
-	arg := f.resonanceHP[f.FilterIndex()]
-	f.g1, f.g2 = f.computePoles(arg)
-	//BP filter must increment
-	f.g2 += 0.1
-	if math.Abs(f.g1) >= (f.g2 + 1.0) {
-		f.g1 = math.Copysign(f.g2+0.99, f.g1)
-	}
-	f.d1 = -2.0
-	f.d2 = 1.0
-	f.filterAmpl = 0.25 * (1.0 - f.g1 + f.g2) * (1.0 + math.Cos(math.Pi*arg))
-}
-
-// filterCalculatorLPBPHP calculates filter coefficients and amplitude based on resonance and current filter configuration.
-func (f *Filters) filterCalculatorLPBPHP() {
-	arg := f.resonanceHP[f.FilterIndex()]
-	f.g1, f.g2 = f.computePoles(arg)
-	//BP filter must increment
-	f.g2 += 0.1
-	if math.Abs(f.g1) >= (f.g2 + 1.0) {
-		f.g1 = math.Copysign(f.g2+0.99, f.g1)
-	}
-	f.d1 = -2.0 * math.Cos(math.Pi*arg)
-	f.d2 = 1.0
-	sinArg := math.Sin(math.Pi * arg)
-	if sinArg == 0 {
-		f.filterAmpl = 0
-		return
-	}
-	f.filterAmpl = 0.25 * (1.0 + f.g1 + f.g2) * (1.0 - math.Cos(math.Pi*arg)) / sinArg
+	// Exact algebraic combination of LP = v2, BP = -v1, HP = v0 - k*v1 - v2:
+	// tapLP*v2 + tapBP*(-v1) + tapHP*(v0 - k*v1 - v2) = c0*v0 + c1*v1 + c2*v2
+	f.c0 = tapHP
+	f.c1 = -tapBP - k*tapHP
+	f.c2 = tapLP - tapHP
 }

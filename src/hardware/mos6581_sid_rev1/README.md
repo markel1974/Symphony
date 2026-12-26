@@ -21,10 +21,11 @@ This emulator implements all key features of the SID 6581 with a state-of-the-ar
   * **Oscillator Synchronization**: Accurately modeled to create complex, metallic, and harmonic-rich sounds.
   * **Ring Modulation**: Correctly applies ring modulation to the triangle waveform.
 
-* **Multi-Mode Resonant Filter**:
-  * A highly detailed IIR filter model implements Low-Pass, Band-Pass, and High-Pass modes.
-  * Handles all 8 filter combinations, including a dynamic-width Notch filter (LP+HP).
-  * Includes filter stabilization logic to prevent self-oscillation at high resonance settings.
+* **Multi-Mode Analog-Modeled Resonant Filter**:
+  * A pre-warped Zero-Delay Feedback (trapezoidal TPT) two-integrator-loop **State-Variable Filter (SVF)** models the MOS 6581 analog filter circuit.
+  * Maps the 11-bit `FC` register (`0..2047`) through the measured 6581 NMOS VCR S-curve (`220 Hz` – `16.5 kHz`) and models the 4-bit linear conductance resonance DAC (`RES = 0..15`).
+  * Produces `LP`, `BP`, and `HP` simultaneously from the same continuous integrator states — all 8 `$D418` filter combinations (including `LP+HP` Notch) are exact physical tap sums without switching discontinuities.
+  * Includes strictly passive asymmetric NMOS op-amp soft saturation for authentic warm 6581 resonant harmonics and unconditional stability.
 
 * **Accurate `TEST` Bit & `$D418` Digi Handling**: The `TEST` bit resets and holds the oscillator phase accumulator while forcing the pulse latch high without freezing the ADSR envelope (preserving C64 Hard Restart techniques), while the mixer models the 6581 analog DC bias and C64 output AC-coupling capacitor for `$D418` 4-bit volume samples.
 
@@ -47,7 +48,7 @@ The emulator was designed with modern software engineering principles that separ
 * `mos6581.go`: Contains the core `SID` component, register bus latch handling, voice mixing, 6581 DC bias / AC coupling, and the audio buffer generation loop.
 * `voice.go`: Implements a single SID `Voice`, with waveform generation, bit-19 noise LFSR clocking, hard sync, ring modulation, and ADSR envelope management.
 * `voices.go`: Manages the three interconnected SID voices and modulation/filter/`3OFF` routing.
-* `filters.go`: Implements the multi-mode resonant biquad filter (`LP`, `BP`, `HP`, and combinations including `Notch`).
+* `filters.go`: Implements the Zero-Delay Feedback State-Variable Filter (SVF) with 6581 S-curve cutoff and asymmetric NMOS saturation.
 * `tables.go`: Contains constants and `init()` logic generating lookup tables for 12-bit waveforms and MOS 6581 ADSR rates/exponential prescalers.
 * `reflect_sid.go`, `reflect_voice.go`, `reflect_voices.go`: Provide the reflection API for debugging and introspection via the Symphony console.
 * `factory.go`: Implements the factory pattern for integration into the Symphony framework.
