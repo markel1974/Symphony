@@ -89,8 +89,16 @@ type Timer struct {
 	underflowOut       bool   // symphony:export underflowOut indicates the current state of the underflow output signal for the Timer instance.
 	underflowSync      bool   // symphony:export underflowSync latches Timer A underflow for one-cycle cascade sync delay.
 	countModes         []func(bool) bool
-	timerStates        []func()
-	countStates        []bool
+	stateFns           []stateFn
+}
+
+// stateFn describes the behavior of a timer state: the handler invoked each cycle
+// and whether that state advances the counter (and therefore consumes cntPulse).
+// Only counting states may keep a CNT pulse latched; a pulse left over from a
+// stopped state is discarded by Emulate().
+type stateFn struct {
+	run   func()
+	count bool
 }
 
 // NewTimer initializes and returns a new Timer instance with the given parentId and suffix.
@@ -115,21 +123,20 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 		underflowIn:        false,
 		underflowOut:       false,
 		underflowSync:      false,
-		timerStates:        make([]func(), 1<<8),
 		countModes:         make([]func(bool) bool, 1<<8),
-		countStates:        make([]bool, 1<<8),
+		stateFns:           make([]stateFn, 1<<8),
 	}
 
-	for i := range m.timerStates {
-		m.timerStates[i] = m.timerStateTimerStop
+	for i := range m.stateFns {
+		m.stateFns[i] = stateFn{run: m.timerStateTimerStop, count: false}
 	}
-	m.timerStates[timerStop] = m.timerStateTimerStop
-	m.timerStates[timerLoadThenStop] = m.timerStateTimerLoadThenStop
-	m.timerStates[timerCountThenStop] = m.timerStateTimerCountThenStop
-	m.timerStates[timerCount] = m.timerStateTimerCount
-	m.timerStates[timerWaitThenCount] = m.timerStateTimerWaitThenCount
-	m.timerStates[timerLoadThenCount] = m.timerStateTimerLoadThenCount
-	m.timerStates[timerLoadThenWaitThenCount] = m.timerStateTimerLoadThenWaitThenCount
+	m.stateFns[timerStop] = stateFn{run: m.timerStateTimerStop, count: false}
+	m.stateFns[timerLoadThenStop] = stateFn{run: m.timerStateTimerLoadThenStop, count: false}
+	m.stateFns[timerCountThenStop] = stateFn{run: m.timerStateTimerCountThenStop, count: true}
+	m.stateFns[timerCount] = stateFn{run: m.timerStateTimerCount, count: true}
+	m.stateFns[timerWaitThenCount] = stateFn{run: m.timerStateTimerWaitThenCount, count: true}
+	m.stateFns[timerLoadThenCount] = stateFn{run: m.timerStateTimerLoadThenCount, count: true}
+	m.stateFns[timerLoadThenWaitThenCount] = stateFn{run: m.timerStateTimerLoadThenWaitThenCount, count: true}
 
 	for i := range m.countModes {
 		m.countModes[i] = m.countTick
@@ -138,14 +145,6 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 	m.countModes[countModeCNT] = m.countCNT
 	m.countModes[countModeTimerUnderflow] = m.countTimerUnderflow
 	m.countModes[countModeTimerUnderflowCNT] = m.countTimerUnderflowCNT
-
-	for i := range m.countStates {
-		m.countStates[i] = false
-	}
-	m.countStates[timerLoadThenCount] = true
-	m.countStates[timerWaitThenCount] = true
-	m.countStates[timerCount] = true
-	m.countStates[timerCountThenStop] = true
 
 	//m.BaseComponent.Register(factory, parent, "timer", instance, m, references.IdInternalComponent(label, instance, "Timer"))
 	m.reflect = NewTimerReflect(m, factory, parent, "timer", instance, references.IdInternalComponent(label, instance, "Timer"))
@@ -274,24 +273,31 @@ func (m *Timer) setCountMode(countMode uint8) {
 	m.countFn = m.countModes[m.countMode]
 }
 
-// Emulate processes the current timer state and performs actions such as counting or toggling based on the timer configuration.
-// For Timer B counting Timer A underflows (countMode 2/3), the underflowIn pulse is
-// synchronized through an extra latch stage (underflowSync), adding one cycle of
-// delay vs. direct Φ2 operation, matching real silicon behavior.
-// A CNT pulse latched while the timer is stopped (or in a non-CNT count mode) is
-// discarded, as on real silicon: countCNT() is only ever called from the counting
-// states, so a stale latch would otherwise cause one spurious decrement after start.
+// Emulate processes one emulation cycle of the timer: it runs the current state
+// handler, discards stale CNT latches, updates the cascade sync latch, and applies
+// any pending control register change.
+//
+// Ordering matters:
+//   - underflowOut is reset before the state runs, so handlers can raise it for this cycle only.
+//   - a CNT pulse latched while the timer is not counting is discarded, as on real silicon:
+//     countCNT() is only reachable from the counting states, so a stale latch would
+//     otherwise cause one spurious decrement after start.
+//   - underflowSync is updated after the state ran: in cascade modes (Timer B counting
+//     Timer A underflows) this adds one cycle of delay vs. direct Φ2 operation, matching
+//     real silicon behavior.
+//   - a pending control register change is applied last, after the state has settled.
 func (m *Timer) Emulate() {
 	m.underflowOut = false
 
-	m.timerStates[m.timerState]()
+	state := m.stateFns[m.timerState]
+	state.run()
 
-	if !m.countStates[m.timerState] {
+	if !state.count {
 		m.cntPulse = false
 	}
 
 	// Update the sync latch for next cycle (only relevant in cascade modes).
-	if m.countMode == countModeTimerUnderflow || m.countMode == countModeTimerUnderflowCNT {
+	if m.cascadeCountMode() {
 		m.underflowSync = m.underflowIn
 	}
 
@@ -322,6 +328,8 @@ func (m *Timer) pendingVerify() {
 	m.cr = m.crNew & crBitForceLoadUnset //no force load set (strobe) (0xef)
 	m.setCountMode(m.countModeNew)
 
+	// A START request transitions any active or waiting state into a counting state;
+	// a FORCE LOAD request always reloads the latch first.
 	if (m.crNew & crBitStart) != 0 {
 		if !wasStarted {
 			m.toggleMode = true
@@ -331,39 +339,38 @@ func (m *Timer) pendingVerify() {
 			return
 		}
 		switch m.timerState {
-		case timerStop:
+		case timerStop, timerCountThenStop:
 			m.timerState = timerWaitThenCount
 		case timerLoadThenStop:
 			m.timerState = timerLoadThenWaitThenCount
-		case timerCountThenStop:
-			m.timerState = timerWaitThenCount
-		case timerCount:
-		case timerLoadThenWaitThenCount:
-		case timerLoadThenCount:
-		case timerWaitThenCount:
+		case timerCount, timerLoadThenWaitThenCount, timerLoadThenCount, timerWaitThenCount:
+			// already counting or waiting: stay in the current state
 		}
-	} else {
-		if (m.crNew & crBitForceLoad) != 0 {
-			m.timerState = timerLoadThenStop
-			return
-		}
-		switch m.timerState {
-		case timerStop:
-		case timerLoadThenStop:
-		case timerCountThenStop:
-		case timerLoadThenCount:
-			m.timerState = timerLoadThenStop
-		case timerLoadThenWaitThenCount:
-			m.timerState = timerLoadThenStop
-		case timerCount:
-			m.timerState = timerCountThenStop
-		case timerWaitThenCount:
-			m.timerState = timerCountThenStop
-		}
+		return
+	}
+
+	// No START: only counting or waiting states need a transition; FORCE LOAD takes priority.
+	if (m.crNew & crBitForceLoad) != 0 {
+		m.timerState = timerLoadThenStop
+		return
+	}
+	switch m.timerState {
+	case timerLoadThenCount, timerLoadThenWaitThenCount:
+		m.timerState = timerLoadThenStop
+	case timerCount, timerWaitThenCount:
+		m.timerState = timerCountThenStop
+	case timerStop, timerLoadThenStop, timerCountThenStop:
+		// already stopped: stay in the current state
 	}
 }
 
-// countTick decrements the timer if greater than 1 and resets it to 0 when it reaches 1, returning true in that case.
+// cascadeCountMode reports whether the timer counts Timer A underflows (countMode 2/3),
+// in which case the underflow input is sampled through the one-cycle sync latch.
+func (m *Timer) cascadeCountMode() bool {
+	return m.countMode == countModeTimerUnderflow || m.countMode == countModeTimerUnderflowCNT
+}
+
+// countTick decrements the timer on each tick, reaching 0 on underflow.
 func (m *Timer) countTick(_ bool) bool {
 	if m.timer <= 1 {
 		m.timer = 0
@@ -373,7 +380,7 @@ func (m *Timer) countTick(_ bool) bool {
 	return false
 }
 
-// countCNT checks if the `cnt` flag is true, then decrements the timer and returns true if it underflows, otherwise false.
+// countCNT decrements the timer on each latched CNT pulse (the latch is cleared when consumed).
 func (m *Timer) countCNT(_ bool) bool {
 	if m.cntPulse {
 		m.cntPulse = false
@@ -386,7 +393,7 @@ func (m *Timer) countCNT(_ bool) bool {
 	return false
 }
 
-// countTimerUnderflow verifies if the timer should underflow when underflowX is true and decrements the timer if applicable.
+// countTimerUnderflow decrements the timer when the (possibly synchronized) underflow input is active.
 func (m *Timer) countTimerUnderflow(underflowX bool) bool {
 	if underflowX {
 		if m.timer <= 1 {
@@ -398,7 +405,8 @@ func (m *Timer) countTimerUnderflow(underflowX bool) bool {
 	return false
 }
 
-// countTimerUnderflowCNT checks for a combined condition of underflow and CNT signal to decrement the timer or reset it to 0.
+// countTimerUnderflowCNT decrements the timer when the (possibly synchronized) underflow input is
+// active while the CNT (Serial Port) level is high.
 func (m *Timer) countTimerUnderflowCNT(underflowX bool) bool {
 	if underflowX && m.cntLevel {
 		if m.timer <= 1 {
@@ -422,10 +430,11 @@ func (m *Timer) timerStateTimerLoadThenStop() {
 	m.cr &= crBitStartUnset
 }
 
-// timerStateTimerCountThenStop counts the timer, handles underflow, reloads or stops, and emits the underflow signal.
+// timerStateTimerCountThenStop counts the timer, and on underflow toggles PB6/PB7,
+// reloads from the latch and stops (one-shot) or reloads and re-counts (continuous).
 func (m *Timer) timerStateTimerCountThenStop() {
 	underflowEffective := m.underflowIn
-	if m.countMode == countModeTimerUnderflow || m.countMode == countModeTimerUnderflowCNT {
+	if m.cascadeCountMode() {
 		underflowEffective = m.underflowSync
 	}
 	if m.countFn(underflowEffective) {
@@ -446,10 +455,11 @@ func (m *Timer) timerStateTimerCountThenStop() {
 	}
 }
 
-// timerStateTimerCount advances the timer, handles underflow, toggles output, reloads or stops, and emits the underflow signal.
+// timerStateTimerCount advances the timer, and on underflow toggles PB6/PB7,
+// reloads from the latch and stops (one-shot) or reloads and re-counts (continuous).
 func (m *Timer) timerStateTimerCount() {
 	underflowEffective := m.underflowIn
-	if m.countMode == countModeTimerUnderflow || m.countMode == countModeTimerUnderflowCNT {
+	if m.cascadeCountMode() {
 		underflowEffective = m.underflowSync
 	}
 
