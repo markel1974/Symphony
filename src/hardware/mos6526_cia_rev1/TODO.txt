@@ -3,4 +3,4 @@ Propagazione in cascata Timer A → Timer B (cia1tb123) e collisioni su ICR nell
 
 Valori non-BCD ($A–$F) scritti nei registri TOD: il vero 6526 usa comparatori di uguaglianza (non > 9), quindi se un test scrive $0A nei secondi continua a contare in esadecimale fino a $0F prima del wrap (rilevante praticamente solo per tod/bcdtest di VICE).
 
-Multiplexer CD4066 (U28) su $DC00 bit 6–7 in CIA1Socket: utile solo se vorrai supportare mouse Commodore
+Multiplexer CD4066 (U28) su $DC00 bit 6–7 in CIA1Socket: supporto mouse Commodore

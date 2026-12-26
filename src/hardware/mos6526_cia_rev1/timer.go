@@ -89,6 +89,7 @@ type Timer struct {
 	cntLevel           bool   // symphony:export cntLevel indicates whether the current level is active or enabled as a boolean value.
 	underflowIn        bool   // symphony:export underflowIn indicates whether the timer underflow input signal is active or not.
 	underflowOut       bool   // symphony:export underflowOut indicates the current state of the underflow output signal for the Timer instance.
+	underflowSync      bool   // symphony:export underflowSync latches Timer A underflow for one-cycle cascade sync delay.
 }
 
 // NewTimer initializes and returns a new Timer instance with the given parentId and suffix.
@@ -112,6 +113,7 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 		underflowOutSignal: signals.NewSignal(),
 		underflowIn:        false,
 		underflowOut:       false,
+		underflowSync:      false,
 	}
 	//m.BaseComponent.Register(factory, parent, "timer", instance, m, references.IdInternalComponent(label, instance, "Timer"))
 	m.reflect = NewTimerReflect(m, factory, parent, "timer", instance, references.IdInternalComponent(label, instance, "Timer"))
@@ -149,6 +151,7 @@ func (m *Timer) Reset() {
 	m.cntPulse = false
 	m.underflowIn = false
 	m.underflowOut = false
+	m.underflowSync = false
 }
 
 // UnderflowSignal returns the signal triggered on timer underflow for further handling or binding.
@@ -249,8 +252,20 @@ func (m *Timer) setCountMode(countMode uint8) {
 }
 
 // Emulate processes the current timer state and performs actions such as counting or toggling based on the timer configuration.
+// For Timer B counting Timer A underflows (countMode 2/3), the underflowIn pulse is
+// synchronized through an extra latch stage (underflowSync), adding one cycle of
+// delay vs. direct Φ2 operation, matching real silicon behavior.
 func (m *Timer) Emulate() {
 	m.underflowOut = false
+
+	// Cascade sync stage: when counting Timer A underflows, latch the current
+	// underflowIn into underflowSync; the actual count uses the latched value
+	// from the previous cycle. This models the extra synchronization stage on
+	// real 6526 silicon for the Timer A→B cascade.
+	underflowEffective := m.underflowIn
+	if m.countMode == countModeTimerUnderflow || m.countMode == countModeTimerUnderflowCNT {
+		underflowEffective = m.underflowSync
+	}
 
 	switch m.timerState {
 	case timerStop:
@@ -260,7 +275,7 @@ func (m *Timer) Emulate() {
 		m.timerState = timerStop
 		m.cr &= crBitStartUnset
 	case timerCountThenStop:
-		if m.countFn(m.underflowIn) {
+		if m.countFn(underflowEffective) {
 			m.toggleMode = !m.toggleMode // Toggle PB6/PB7 output
 			if (m.cr & crBitRunMode) != 0 {
 				m.timer = m.timerLatch
@@ -277,7 +292,7 @@ func (m *Timer) Emulate() {
 			m.timerState = timerStop
 		}
 	case timerCount:
-		if m.countFn(m.underflowIn) {
+		if m.countFn(underflowEffective) {
 			m.toggleMode = !m.toggleMode // Toggle PB6/PB7 output
 			if (m.cr & crBitRunMode) != 0 {
 				m.timer = m.timerLatch
@@ -298,6 +313,11 @@ func (m *Timer) Emulate() {
 	case timerLoadThenWaitThenCount:
 		m.timer = m.timerLatch
 		m.timerState = timerWaitThenCount
+	}
+
+	// Update the sync latch for next cycle (only relevant in cascade modes).
+	if m.countMode == countModeTimerUnderflow || m.countMode == countModeTimerUnderflowCNT {
+		m.underflowSync = m.underflowIn
 	}
 
 	if m.crNewPending {

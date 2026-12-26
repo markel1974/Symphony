@@ -172,23 +172,12 @@ func (m *TOD) unfreeze() {
 
 // Update processes the TOD counter, increments time fields, and checks if the alarm matches the current TOD time.
 // Returns true if an alarm match occurs, otherwise false.
-// The rtc parameter determines the TOD frequency divider (50Hz or 60Hz).
 // Automatically handles AM/PM and 24-hour format transitions.
 // Resets the divider when time fields are updated.
 func (m *TOD) Update() bool {
 	if m.todHalt {
 		return false
 	}
-	//if m.todDivider > 0 {
-	//	m.todDivider--
-	//	return false
-	//}
-	// Divider (50/60 Hz)
-	//if rtc {
-	//	m.todDivider = 4
-	//} else {
-	//	m.todDivider = 5
-	//}
 	// 1/10 seconds
 	m.tod10ths++
 	if m.tod10ths > 9 {
