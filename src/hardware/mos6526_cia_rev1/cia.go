@@ -11,8 +11,12 @@ const (
 )
 
 const (
-	dividerPAL  = 20000 // 50 Hz (PAL) 1,000,000 / 50 = 20,000
-	dividerNTSC = 16667 // 60 Hz (NTSC) 1,000,000 / 60 = 16,667
+	// PAL C64 mains TOD pin runs at 50 Hz (~19,705 Phi2 cycles per mains pulse at 985,248 Hz).
+	// CRA bit 7 selects the internal prescaler: ÷5 for 50 Hz (exact 0.1 s = 98,525 cycles)
+	// or ÷6 for 60 Hz (6 * 19,705 = 118,230 cycles on 50 Hz mains).
+	todMainsCyclesPAL = 19705
+	dividerPAL        = todMainsCyclesPAL * 5 // 98,525 Phi2 cycles per 1/10 s (CRA bit 7 = 1, 50 Hz prescaler ÷5)
+	dividerNTSC       = todMainsCyclesPAL * 6 // 118,230 Phi2 cycles per 1/10 s (CRA bit 7 = 0, 60 Hz prescaler ÷6)
 )
 
 // IRQUnderflowTimerA represents the IRQ flag for underflow on Timer A.
@@ -53,6 +57,8 @@ type CIA struct {
 	timerAIrqCycle        bool  // symphony:export timerAIrqCycle indicates whether an interrupt request should be triggered in the next cycle for Timer A.
 	timerBIrqCycle        bool  // symphony:export timerBIrqCycle indicates if Timer B's interrupt request will be triggered in the next emulation cycle.
 	todClockDivider       int   // symphony:export todClockDivider determines the number of cycles before updating the internal Time of Day (TOD) clock.
+	cntPinLevel           bool
+	flagPinLevel          bool
 	label                 string
 	socketReadPortA       func(uint8, uint8, uint8, uint8) uint8
 	socketReadPortB       func(uint8, uint8, uint8, uint8) uint8
@@ -137,13 +143,7 @@ func (m *CIA) Emulate() {
 
 	m.todClockDivider--
 	if m.todClockDivider <= 0 {
-		var freq int
-		if m.timerA.GetRTC() {
-			freq = dividerPAL
-		} else {
-			freq = dividerNTSC
-		}
-		m.todClockDivider = freq
+		m.todClockDivider = m.currentTODDivider()
 		if m.tod.Update() {
 			m.icr |= IRQTODAlarmEqual
 			m.irqTrigger()
@@ -151,18 +151,24 @@ func (m *CIA) Emulate() {
 	}
 }
 
+// currentTODDivider returns the Phi2 cycle period per 1/10s TOD tick according to CRA bit 7 (50/60 Hz prescaler).
+func (m *CIA) currentTODDivider() int {
+	if m.timerA != nil && m.timerA.GetRTC() {
+		return dividerPAL
+	}
+	return dividerNTSC
+}
+
 // EmulationRequired returns true indicating that emulation is necessary for this CIA instance.
 func (m *CIA) EmulationRequired() bool {
 	return true
 }
 
-// timerAUnderflowSlot handles the underflow event of Timer A by setting the respective interrupt cycle flag and triggering IRQ.
+// timerAUnderflowSlot handles the underflow event of Timer A by clocking SDR output (when in SP output mode)
+// and scheduling the 1-cycle delayed Timer A underflow IRQ.
 func (m *CIA) timerAUnderflowSlot() {
-	if m.shiftRegister.Counter() > 0 {
-		if m.shiftRegister.Handle((m.timerA.ReadCR() & crBitSPMode) != 0) {
-			if (m.timerA.ReadCR() & crBitSPMode) == 0 {
-				m.sdr = m.shiftRegister.Get()
-			}
+	if (m.timerA.ReadCR() & crBitSPMode) != 0 {
+		if m.shiftRegister.StepOutputOnTimerA() {
 			m.icr |= IRQSDRFullOrEmpty
 			m.irqTrigger()
 		}
@@ -188,10 +194,17 @@ func (m *CIA) Reset() {
 	m.irqMask = 0
 	m.timerAIrqCycle = false
 	m.timerBIrqCycle = false
-	m.todClockDivider = 0
+	m.cntPinLevel = true
+	m.flagPinLevel = true
 	m.timerA.Reset()
 	m.timerB.Reset()
+	m.timerA.SetCNTLevel(true)
+	m.timerB.SetCNTLevel(true)
 	m.tod.Reset()
+	if m.shiftRegister != nil {
+		m.shiftRegister.Reset()
+	}
+	m.todClockDivider = m.currentTODDivider()
 }
 
 // ReadPRA returns the current value of the port A register (PRA) of the CIA.
@@ -231,15 +244,43 @@ func (m *CIA) WriteRegister(addr uint16, data uint8) {
 	m.writes[reg](data)
 }
 
-// WriteCNTLevel sets the CNT pin state for both Timer A and Timer B to the specified level.
+// WriteCNTLevel sets the CNT pin state for both timers and triggers a CNT rising-edge pulse on false -> true transitions.
 func (m *CIA) WriteCNTLevel(level bool) {
+	rising := !m.cntPinLevel && level
+	m.cntPinLevel = level
 	m.timerA.SetCNTLevel(level)
 	m.timerB.SetCNTLevel(level)
+	if rising {
+		m.WriteCNTPulse()
+	}
 }
 
-// WriteCNTPulse sends a pulse signal to Timer A's CNT line, triggering it to perform a defined operation.
+// WriteCNTPulse delivers a positive edge on the CNT line to Timer A, Timer B, and (in serial input mode) the SDR shift register.
 func (m *CIA) WriteCNTPulse() {
 	m.timerA.SetCNTPulse()
+	m.timerB.SetCNTPulse()
+	if (m.timerA.ReadCR() & crBitSPMode) == 0 {
+		if data, done := m.shiftRegister.StepInputOnCNTRising(); done {
+			m.sdr = data
+			m.icr |= IRQSDRFullOrEmpty
+			m.irqTrigger()
+		}
+	}
+}
+
+// SetFlagPin sets the external active-low /FLAG input pin level; a falling edge (true -> false) latches ICR bit 4.
+func (m *CIA) SetFlagPin(level bool) {
+	falling := m.flagPinLevel && !level
+	m.flagPinLevel = level
+	if falling {
+		m.TriggerFlag()
+	}
+}
+
+// TriggerFlag latches a /FLAG pin interrupt event (ICR bit 4) and evaluates IRQ assertion.
+func (m *CIA) TriggerFlag() {
+	m.icr |= IRQFlagPin
+	m.irqTrigger()
 }
 
 // irqTrigger checks active interrupts against the current IRQ mask and triggers an IRQ if conditions are met.
@@ -288,14 +329,14 @@ func (m *CIA) ReadPortB() uint8 {
 	ret := m.socketReadPortB(m.prA, m.prB, m.ddrA, m.ddrB)
 	// TA/TB output to PB enabled
 	if m.timerA.HasPBOn() {
-		if m.timerA.ToggleModeApply(m.timerAIrqCycle) {
+		if m.timerA.ToggleModeApply(m.timerA.GetUnderflowOut()) {
 			ret |= 0x40
 		} else {
 			ret &= 0xbf
 		}
 	}
 	if m.timerB.HasPBOn() {
-		if m.timerB.ToggleModeApply(m.timerBIrqCycle) {
+		if m.timerB.ToggleModeApply(m.timerB.GetUnderflowOut()) {
 			ret |= 0x80
 		} else {
 			ret &= 0x7f
@@ -304,10 +345,12 @@ func (m *CIA) ReadPortB() uint8 {
 	return ret
 }
 
-// ReadICR reads the current ICR value, resets it, and clears the IRQ trigger if ICR is non-zero. Returns the ICR value.
+// ReadICR reads the current ICR value, resets pending flags (including in-flight 1-cycle timer IRQ triggers), and clears /IRQ.
 func (m *CIA) ReadICR() uint8 {
 	icr := m.icr
 	m.icr = 0
+	m.timerAIrqCycle = false
+	m.timerBIrqCycle = false
 	if icr != 0 {
 		m.socketIRQClearTrigger()
 	}
@@ -338,13 +381,11 @@ func (m *CIA) WriteDDRB(data uint8) {
 	m.socketSignalDDRB(m.ddrB)
 }
 
-// WriteSDR writes an 8-bit value to the SDR (Serial Code Register) and updates the shift register if serial mode is active.
+// WriteSDR writes an 8-bit value to the SDR (Serial Data Register) and queues or starts shifting in output mode.
 func (m *CIA) WriteSDR(data uint8) {
 	m.sdr = data
-	if (m.timerA.ReadCR() & crBitSPMode) != 0 {
-		//sdr interrupt at the end of the transmission
-		m.shiftRegister.Set(data)
-	}
+	spOut := (m.timerA.ReadCR()&crBitSPMode) != 0 || (m.timerA.crNewPending && (m.timerA.crNew&crBitSPMode) != 0)
+	m.shiftRegister.QueueOutput(data, spOut)
 }
 
 // WriteICR writes the given data to the Interrupt Control Register (ICR) and updates the IRQ state accordingly.
@@ -361,7 +402,17 @@ func (m *CIA) WriteControlRegisterTimerA(data uint8) {
 	if (data & crBitInMode) != 0 {
 		countMode = 1
 	}
+	wasRTC := m.timerA.GetRTC()
 	m.timerA.SetControlRegister(data, countMode)
+	if (data & crBitSPMode) != 0 {
+		m.shiftRegister.EnsureOutputStarted()
+	}
+	nowRTC := (data & crBitTODIn) != 0
+	if nowRTC != wasRTC {
+		if nowRTC && m.todClockDivider > dividerPAL {
+			m.todClockDivider = dividerPAL
+		}
+	}
 }
 
 // WriteControlRegisterTimerB sets the control register for timer B based on the provided data and count mode settings.
@@ -377,7 +428,12 @@ func (m *CIA) WriteControlRegisterTimerB(data uint8) {
 
 // WriteTOD10ths writes the 10ths component of the Time-of-Day (TOD) clock using the provided data.
 func (m *CIA) WriteTOD10ths(data uint8) {
-	m.tod.Set10ths(m.timerB.GetRTC(), data)
+	wasHalted := m.tod.todHalt
+	alarm := m.timerB.GetRTC()
+	m.tod.Set10ths(alarm, data)
+	if !alarm && wasHalted && !m.tod.todHalt {
+		m.todClockDivider = m.currentTODDivider()
+	}
 }
 
 // WriteTODSec sets the seconds value of the Time of Day (TOD) clock using the provided data parameter.

@@ -11,6 +11,10 @@ type ShiftRegister struct {
 	reflect        *ShiftRegisterReflect
 	register       uint8 // symphony:export register represents the 8-bit storage of the shift register, used for data shifting and processing.
 	counter        uint8 // symphony:export counter represents the remaining bits to be shifted in the 8-bit shift register during operation.
+	pendingData    uint8
+	hasPending     bool
+	inBits         uint8
+	outClockPhase  bool
 	socketReadSP   func() bool
 	socketSignalSP func(bool)
 }
@@ -69,12 +73,88 @@ func (v *ShiftRegister) Counter() uint8 {
 func (v *ShiftRegister) Set(data uint8) {
 	v.register = data
 	v.counter = 8
+	v.outClockPhase = false
+}
+
+// QueueOutput loads or double-buffers an outgoing byte for Serial Output mode.
+func (v *ShiftRegister) QueueOutput(data uint8, spOutputMode bool) {
+	if spOutputMode && v.counter == 0 {
+		v.Set(data)
+		v.hasPending = false
+		return
+	}
+	v.pendingData = data
+	v.hasPending = true
+}
+
+// EnsureOutputStarted promotes any pending SDR byte into the active shift register when CRA enters output mode.
+func (v *ShiftRegister) EnsureOutputStarted() {
+	if v.counter == 0 && v.hasPending {
+		v.Set(v.pendingData)
+		v.hasPending = false
+	}
 }
 
 // Reset resets the shift register and its counter to their initial state (zero).
 func (v *ShiftRegister) Reset() {
 	v.register = 0
 	v.counter = 0
+	v.pendingData = 0
+	v.hasPending = false
+	v.inBits = 0
+	v.outClockPhase = false
+}
+
+// StepOutputOnTimerA advances Serial Output mode on a Timer A underflow.
+// On MOS 6526, Timer A underflows toggle the internal CNT shift clock, so 1 bit is shifted out
+// every 2 Timer A underflows (16 Timer A underflows per 8-bit byte).
+func (v *ShiftRegister) StepOutputOnTimerA() bool {
+	if v.counter == 0 {
+		if !v.hasPending {
+			return false
+		}
+		v.Set(v.pendingData)
+		v.hasPending = false
+	}
+	v.outClockPhase = !v.outClockPhase
+	if v.outClockPhase {
+		// First Timer A underflow (CNT falling): drive MSB onto SP pin and shift register.
+		msbIsSet := (v.register & 0x80) != 0
+		if v.socketSignalSP != nil {
+			v.socketSignalSP(msbIsSet)
+		}
+		v.register <<= 1
+		return false
+	}
+	// Second Timer A underflow (CNT rising): latch bit completion.
+	v.counter--
+	if v.counter == 0 {
+		if v.hasPending {
+			v.Set(v.pendingData)
+			v.hasPending = false
+		}
+		return true
+	}
+	return false
+}
+
+// StepInputOnCNTRising samples one serial input bit from SP on an external CNT rising edge (CRA bit 6 = 0).
+// Returns the completed byte and true once 8 bits have been shifted in.
+func (v *ShiftRegister) StepInputOnCNTRising() (uint8, bool) {
+	var bit bool
+	if v.socketReadSP != nil {
+		bit = v.socketReadSP()
+	}
+	v.register <<= 1
+	if bit {
+		v.register |= 1
+	}
+	v.inBits++
+	if v.inBits == 8 {
+		v.inBits = 0
+		return v.register, true
+	}
+	return 0, false
 }
 
 // Handle processes a single bit in the shift register based on the SP mode and decrements the shift counter.

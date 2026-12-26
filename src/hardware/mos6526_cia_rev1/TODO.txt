@@ -1,0 +1,6 @@
+
+Propagazione in cascata Timer A → Timer B (cia1tb123) e collisioni su ICR nello stesso ciclo: sul silicio reale, quando Timer B conta gli underflow di Timer A (countMode = 2, 3), l'impulso di underflow attraversa un ulteriore stadio di sincronizzazione interna (1 ciclo extra rispetto al Φ2 diretto), e scrivere la maschera ICR nello stesso identico ciclo in cui avviene un underflow ha micro-interazioni tra vecchia e nuova CIA (6526 vs 6526A).
+
+Valori non-BCD ($A–$F) scritti nei registri TOD: il vero 6526 usa comparatori di uguaglianza (non > 9), quindi se un test scrive $0A nei secondi continua a contare in esadecimale fino a $0F prima del wrap (rilevante praticamente solo per tod/bcdtest di VICE).
+
+Multiplexer CD4066 (U28) su $DC00 bit 6–7 in CIA1Socket: utile solo se vorrai supportare mouse Commodore

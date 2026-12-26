@@ -37,14 +37,13 @@ func (m *TOD) Setup() error {
 	return nil
 }
 
-// Reset reinitializes the TOD registers, alarm registers, and control flags to their default states.
+// Reset reinitializes the TOD registers (01:00:00.0 AM on MOS 6526), alarm registers, and control flags.
 func (m *TOD) Reset() {
 	m.todHalt = false
-	//m.todDivider = 0
 	m.tod10ths = 0
 	m.todSec = 0
 	m.todMin = 0
-	m.todHr = 0
+	m.todHr = 0x01
 	m.todShadow10ths = -1
 	m.todShadowSec = -1
 	m.todShadowMin = -1
@@ -108,8 +107,12 @@ func (m *TOD) SetMin(alarm bool, data uint8) {
 }
 
 // SetHour sets the hour for either the alarm or the time of day based on the `alarm` flag and provided `data` input.
+// Replicates the MOS 6526 silicon quirk where writing BCD hour 12 (0x12) inverts the AM/PM bit (bit 7).
 func (m *TOD) SetHour(alarm bool, data uint8) {
 	d := data & 0x9f
+	if (d & 0x1f) == 0x12 {
+		d ^= 0x80
+	}
 	if alarm {
 		m.almHr = d
 	} else {
@@ -206,18 +209,24 @@ func (m *TOD) Update() bool {
 			}
 			if hi > 5 {
 				m.todMin = 0
-				lo = (m.todHr & 0x0f) + 1
-				hi = (m.todHr >> 4) & 1
-				// AM/PM
-				m.todHr &= 0x80
+				pm := m.todHr & 0x80
+				hr := m.todHr & 0x1f
+				lo = (hr & 0x0f) + 1
+				hi = (hr >> 4) & 1
 				if lo > 9 {
 					lo = 0
 					hi++
 				}
-				m.todHr |= (hi << 4) | lo
-				if (m.todHr & 0x1f) > 0x11 {
-					m.todHr = (m.todHr & 0x80) ^ 0x80
+				hr = (hi << 4) | lo
+				// On MOS 6526 12-hour BCD clock:
+				// 11:59:59.9 -> 12:00:00.0 toggles AM/PM;
+				// 12:59:59.9 -> 01:00:00.0 wraps to 01 without toggling AM/PM.
+				if hr == 0x12 {
+					pm ^= 0x80
+				} else if hr > 0x12 {
+					hr = 0x01
 				}
+				m.todHr = pm | hr
 			} else {
 				m.todMin = (hi << 4) | lo
 			}

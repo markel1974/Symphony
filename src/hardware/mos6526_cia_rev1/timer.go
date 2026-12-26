@@ -74,13 +74,15 @@ type Timer struct {
 	reflect            *TimerReflect
 	underflowOutSignal *signals.Signal
 	countFn            func(bool) bool
-	cr                 uint8  // symphony:export cr represents a configuration register or a control register as an unsigned 8-bit integer.
-	crNew              uint8  // symphony:export crNew represents a new configuration register with an 8-bit unsigned integer value.
-	crNewPending       bool   // symphony:export crNewPending indicates whether a new change request is in a pending state.
+	cr                 uint8 // symphony:export cr represents a configuration register or a control register as an unsigned 8-bit integer.
+	crNew              uint8 // symphony:export crNew represents a new configuration register with an 8-bit unsigned integer value.
+	crNewPending       bool  // symphony:export crNewPending indicates whether a new change request is in a pending state.
+	wasStarted         bool
 	timer              uint16 // symphony:export timer represents a 16-bit unsigned integer used for timing or count-related operations.
 	timerLatch         uint16 // symphony:export timerLatch is a 16-bit value used to store the latch for a timer mechanism.
 	timerState         uint8  // symphony:export timerState represents the current state of a timer, encoded as an unsigned 8-bit integer.
 	countMode          uint8  // symphony:export countMode represents the mode or operation type for counting, defined as an unsigned 8-bit integer.
+	countModeNew       uint8
 	toggleMode         bool   // symphony:export toggleMode indicates whether the current mode is toggled on or off.
 	timerLatchLow      uint16 // symphony:export timerLatchLow stores the lower 16 bits of the timer latch value used for timing or counting operations.
 	cntPulse           bool   // symphony:export cntPulse indicates whether the pulse counter is enabled or active.
@@ -134,14 +136,19 @@ func (m *Timer) Reset() {
 	m.cr = 0
 	m.crNew = 0
 	m.crNewPending = false
+	m.wasStarted = false
 	m.timer = defaultTimerInit
 	m.timerLatch = defaultTimerInit
+	m.timerLatchLow = defaultTimerInit & 0xff
 	m.timerState = timerStop
 	m.countMode = countModeTick
+	m.countModeNew = countModeTick
 	m.toggleMode = false
 	m.countFn = m.countTick
 	m.cntLevel = false
 	m.cntPulse = false
+	m.underflowIn = false
+	m.underflowOut = false
 }
 
 // UnderflowSignal returns the signal triggered on timer underflow for further handling or binding.
@@ -192,28 +199,34 @@ func (m *Timer) ReadTimerHigh() uint8 {
 	return uint8(m.timer >> 8)
 }
 
-// WriteTimerLow sets the lower 8 bits of the timer latch value by converting the given prescaler to a uint16.
+// WriteTimerLow updates the lower 8 bits of the 16-bit timer latch immediately without reloading the counter.
 func (m *Timer) WriteTimerLow(prescaler uint8) {
 	m.timerLatchLow = uint16(prescaler)
+	m.timerLatch = (m.timerLatch & 0xff00) | uint16(prescaler)
 }
 
-// WriteTimerHigh configures the high byte of the timer latch using the given prescaler and updates the timer if not started.
+// WriteTimerHigh updates the upper 8 bits of the 16-bit timer latch and reloads the counter if the timer is stopped.
 func (m *Timer) WriteTimerHigh(prescaler uint8) {
 	timerLatchHigh := uint16(prescaler) << 8
-	m.timerLatch = m.timerLatchLow | timerLatchHigh
+	m.timerLatch = (m.timerLatch & 0x00ff) | timerLatchHigh
 	if (m.cr & crBitStart) == 0 {
 		m.timer = m.timerLatch
+		if m.timerState == timerCountThenStop {
+			m.timerState = timerLoadThenStop
+		}
 	}
 }
 
-// SetControlRegister updates the control register with new data and sets the count mode for the timer.
+// SetControlRegister latches the non-strobe CR bits immediately (so TODIN/ALARM/SPMODE/PBON/ReadCR
+// are visible right away as on real silicon) while scheduling the 1-cycle timer pipeline transition.
 func (m *Timer) SetControlRegister(data uint8, countMode uint8) {
-	//if m.crNewPending {
-	//	fmt.Printf("TIMER %s has cr pending\n", m.GetId())
-	//}
+	if !m.crNewPending {
+		m.wasStarted = (m.cr & crBitStart) != 0
+	}
+	m.cr = data & crBitForceLoadUnset
 	m.crNewPending = true
 	m.crNew = data
-	m.setCountMode(countMode)
+	m.countModeNew = countMode
 }
 
 // updateCountMode updates the counting mode for the timer based on the provided countMode parameter.
@@ -310,10 +323,12 @@ func (m *Timer) SetCNTPulse() {
 
 // pendingVerify handles the state transitions of the timer based on the control register and force load conditions.
 func (m *Timer) pendingVerify() {
+	wasStarted := m.wasStarted
 	m.cr = m.crNew & crBitForceLoadUnset //no force load set (strobe) (0xef)
+	m.setCountMode(m.countModeNew)
 
 	if (m.crNew & crBitStart) != 0 {
-		if m.timerState == timerStop || m.timerState == timerLoadThenStop {
+		if !wasStarted {
 			m.toggleMode = true
 		}
 		if (m.crNew & crBitForceLoad) != 0 {
