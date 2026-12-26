@@ -39,14 +39,16 @@ const (
 )
 
 const (
-	sidVolumeMax       = 15.0    // 0-15
-	normalizedIntValue = 32767.0 // interval -1.0, 1.0
-	scalingFactor      = 1024.0  // scaling factor (eq: 1 >> 10)
-	divisor            = normalizedIntValue * scalingFactor
-	inverseDivisor     = 1.0 / divisor
-	mos6581MixerDCBias = 8000000.0 // MOS 6581 analog mixer DC offset enabling $D418 4-bit volume digis
-	dcBlockerPole      = 0.9977    // ~16 Hz AC-coupling high-pass pole (C64 AUDIO OUT output capacitor)
-	sidBusLatchRasters = 130       // ~8190 Phi2 cycles NMOS 6581 internal data bus capacitive hold time
+	sidVolumeMax        = 15.0    // 0-15
+	normalizedIntValue  = 32767.0 // interval -1.0, 1.0
+	scalingFactor       = 1024.0  // scaling factor (eq: 1 >> 10)
+	divisor             = normalizedIntValue * scalingFactor
+	inverseDivisor      = 1.0 / divisor
+	mos6581MixerDCBias  = 8000000.0 // MOS 6581 analog mixer DC offset enabling $D418 4-bit volume digis
+	dcBlockerPole       = 0.9977    // ~16 Hz AC-coupling high-pass pole (C64 AUDIO OUT output capacitor)
+	sidBusLatchCycles   = 0x2000    // 8192 Phi2 cycles NMOS 6581 internal data bus capacitive hold time
+	palCyclesPerRaster  = 63        // PAL C64 Phi2 cycles per raster line
+	ntscCyclesPerRaster = 65        // NTSC C64 Phi2 cycles per raster line
 )
 
 // WriteFn defines a function type that processes an 8-bit unsigned integer as input.
@@ -67,12 +69,21 @@ type SID struct {
 	filters                   *Filters
 	writes                    [RegisterCount]WriteFn
 	reads                     [RegisterCount]ReadFn
-	volume                    uint8   // Master volume
-	busValue                  uint8   // Last value written to SID data bus (returned on write-only register reads)
-	busTTL                    int     // Remaining raster lines before busValue decays to 0x00
-	rastersPerFrame           int     // Raster lines per video frame (312 PAL, 263 NTSC)
-	sampleBuf                 []uint8 // Buffer for sampled voices
-	sampleBufIdx              int     // index in sample_buf for writing
+	volume                    uint8  // Master volume
+	busValue                  uint8  // Last value written to SID data bus (returned on write-only register reads)
+	busWriteCycle             uint64 // Clock cycle at which busValue was last latched
+	busValid                  bool   // Whether busValue currently holds an undecayed charge
+	rastersPerFrame           int    // Raster lines per video frame (312 PAL, 263 NTSC)
+	cyclesPerRaster           uint64 // Clock cycles per raster line (63 PAL, 65 NTSC)
+	cyclesPerFrame            uint64 // Clock cycles per video frame (19656 PAL, 17095 NTSC)
+	socketCycle               func() uint64
+	fallbackCycle             uint64 // Internal cycle counter used only when no external socket clock is bound
+	lastCycle                 uint64 // Last clock cycle up to which audio samples have been synthesized
+	cycleAcc                  uint64 // Rational Bresenham accumulator (cycles * fragSize) for drift-free catch-up
+	soundWritePos             int    // Next sample index to write in soundBuffer
+	frameRendered             bool   // Tracks whether samples were rendered since the previous Update()
+	sampleBuf                 []uint8
+	sampleBufIdx              int
 	soundBuffer               []float32
 	audioSamplesPerVolumeStep float64
 	dcBlockerX1               float32
@@ -87,6 +98,8 @@ func NewSID(parent references.IComponent, factory references.IComponentFactory, 
 		registers:       make([]uint8, RegisterCount),
 		sampleBuf:       make([]uint8, SampleBufSize),
 		rastersPerFrame: SampleBufHalfSize,
+		cyclesPerRaster: palCyclesPerRaster,
+		cyclesPerFrame:  palCyclesPerRaster * SampleBufHalfSize,
 		player:          nil,
 		cfg:             nil,
 		label:           label,
@@ -103,16 +116,29 @@ func (sid *SID) Setup() error {
 }
 
 // Bind initializes the SID instance with the given socket, fragment frequency, and raster count, returning an error if any.
-func (sid *SID) Bind(_ references.IMos6581Socket, fragFreq int, rasters int) error {
+func (sid *SID) Bind(socket references.IMos6581Socket, fragFreq int, rasters int) error {
 	if fragFreq <= 0 {
 		fragFreq = 50
 	}
 	if rasters <= 0 {
 		rasters = SampleBufHalfSize
 	}
+	if socket != nil {
+		sid.socketCycle = socket.Cycle
+	} else {
+		sid.socketCycle = nil
+	}
+	cyclesPerRaster := uint64(palCyclesPerRaster)
+	if rasters == 263 || fragFreq == 60 {
+		cyclesPerRaster = ntscCyclesPerRaster
+	}
 	fragSize := SampleFreq / fragFreq
 	sid.rastersPerFrame = rasters
-	sid.player = sid.GetFactory().GetIAudioRender()
+	sid.cyclesPerRaster = cyclesPerRaster
+	sid.cyclesPerFrame = cyclesPerRaster * uint64(rasters)
+	if f := sid.GetFactory(); f != nil {
+		sid.player = f.GetIAudioRender()
+	}
 	sid.sampleBuf = make([]uint8, rasters*2)
 	sid.filters = NewFilters()
 	sid.audioSamplesPerVolumeStep = float64(fragSize) / float64(rasters)
@@ -159,7 +185,14 @@ func (sid *SID) Reset() {
 
 	sid.volume = 0
 	sid.busValue = 0
-	sid.busTTL = 0
+	sid.busValid = false
+	sid.fallbackCycle = 0
+	now := sid.currentCycle()
+	sid.lastCycle = now
+	sid.busWriteCycle = now
+	sid.cycleAcc = 0
+	sid.soundWritePos = 0
+	sid.frameRendered = false
 	sid.dcBlockerX1 = 0
 	sid.dcBlockerY1 = 0
 	sid.voices.Reset()
@@ -173,40 +206,50 @@ func (sid *SID) Reset() {
 	}
 }
 
-// Prepare decays the internal SID data bus latch and records the current master volume per raster line.
+// currentCycle returns the current clock cycle from the board's Quartz oscillator,
+// falling back to an internal raster-stepped counter when running standalone in tests.
+func (sid *SID) currentCycle() uint64 {
+	if sid.socketCycle != nil {
+		return sid.socketCycle()
+	}
+	return sid.fallbackCycle
+}
+
+// Prepare is a no-op when bound to a real Quartz clock (lazy catch-up renders directly from cycle timestamps);
+// when unbound in standalone tests, it advances the fallback clock by one raster line.
 func (sid *SID) Prepare() {
-	if sid.busTTL > 0 {
-		sid.busTTL--
-		if sid.busTTL == 0 {
-			sid.busValue = 0
+	if sid.socketCycle == nil {
+		sid.fallbackCycle += sid.cyclesPerRaster
+	}
+}
+
+// Update catches up audio synthesis up to the VBlank boundary (or renders a full frame when called standalone without a clock).
+func (sid *SID) Update() {
+	sid.catchUp()
+	if !sid.frameRendered && sid.socketCycle == nil && sid.soundWritePos == 0 {
+		if fragLen := len(sid.soundBuffer); fragLen > 0 {
+			sid.renderSamples(fragLen)
 		}
 	}
-	if len(sid.sampleBuf) > 0 {
-		// sid.volume is updated by WriteRegister when $D418 is written.
-		sid.sampleBuf[sid.sampleBufIdx] = sid.volume
-		sid.sampleBufIdx = (sid.sampleBufIdx + 1) % len(sid.sampleBuf)
-	}
+	sid.frameRendered = false
 }
 
-// Update processes the sound buffer and writes updated sound data to the audio player.
-func (sid *SID) Update() {
-	sid.calcSoundBuffer()
-	if sid.player != nil {
-		sid.player.Write(&sid.soundBuffer, len(sid.soundBuffer))
-	}
-}
-
-// ReadRegister reads the value of a specified SID register identified by the provided address.
+// ReadRegister reads the value of a specified SID register, catching up audio/oscillator/envelope state first on OSC3/ENV3 reads.
 func (sid *SID) ReadRegister(addr uint16) uint8 {
 	reg := uint8(addr & RegisterSize)
+	if reg == osc3 || reg == env3 {
+		sid.catchUp()
+	}
 	return sid.reads[reg](reg)
 }
 
-// WriteRegister writes a value to a specific register within the range of the SID's addressable space.
+// WriteRegister catches up audio synthesis to the current cycle with the prior state before applying the register write.
 func (sid *SID) WriteRegister(addr uint16, data uint8) {
+	sid.catchUp()
 	reg := uint8(addr & RegisterSize)
 	sid.busValue = data
-	sid.busTTL = sidBusLatchRasters
+	sid.busWriteCycle = sid.lastCycle
+	sid.busValid = true
 	if reg <= modeVol {
 		sid.registers[reg] = data
 	}
@@ -225,43 +268,73 @@ func (sid *SID) SetPotY(pot uint8) {
 	sid.registers[potY] = pot
 }
 
-// calcSoundBuffer generates audio samples for the current block, applying volume changes and filtering for each voice.
-func (sid *SID) calcSoundBuffer() {
-	bufSize := len(sid.sampleBuf)
-	halfSize := sid.rastersPerFrame
-	var currentVolumeValue uint8
-	var currentVolumeBufferReadIdx int
-	if bufSize > 0 && halfSize > 0 {
-		currentVolumeBufferReadIdx = (sid.sampleBufIdx - halfSize + bufSize) % bufSize
-		currentVolumeValue = sid.sampleBuf[currentVolumeBufferReadIdx]
-	} else {
-		currentVolumeValue = sid.volume
+// catchUp synthesizes the exact number of audio samples elapsed between lastCycle and currentCycle().
+func (sid *SID) catchUp() {
+	now := sid.currentCycle()
+	if now <= sid.lastCycle {
+		sid.lastCycle = now
+		return
 	}
-	nextChangeAtAudioSampleIdx := sid.audioSamplesPerVolumeStep
-	volumeSteps := 0
-	for idx := range sid.soundBuffer {
-		if bufSize > 0 && sid.audioSamplesPerVolumeStep > 0 && float64(idx) >= nextChangeAtAudioSampleIdx && volumeSteps < halfSize-1 {
-			volumeSteps++
-			currentVolumeBufferReadIdx = (currentVolumeBufferReadIdx + 1) % bufSize
-			currentVolumeValue = sid.sampleBuf[currentVolumeBufferReadIdx]
-			nextChangeAtAudioSampleIdx += sid.audioSamplesPerVolumeStep
-		}
-		// Voice Mixing
+	fragLen := len(sid.soundBuffer)
+	if fragLen == 0 || sid.cyclesPerFrame == 0 {
+		sid.lastCycle = now
+		return
+	}
+	deltaCycles := now - sid.lastCycle
+	sid.lastCycle = now
+	if maxDelta := sid.cyclesPerFrame * 4; deltaCycles > maxDelta {
+		deltaCycles = sid.cyclesPerFrame
+	}
+	sid.cycleAcc += deltaCycles * uint64(fragLen)
+	samplesToRender := int(sid.cycleAcc / sid.cyclesPerFrame)
+	sid.cycleAcc %= sid.cyclesPerFrame
+	if samplesToRender > 0 {
+		sid.renderSamples(samplesToRender)
+	}
+}
+
+// renderSamples synthesizes count audio samples using the current SID state and flushes full frame chunks to player.
+func (sid *SID) renderSamples(count int) {
+	fragLen := len(sid.soundBuffer)
+	if fragLen == 0 {
+		return
+	}
+	sid.frameRendered = true
+	volumeFactor := float32(sid.volume) / sidVolumeMax
+	for i := 0; i < count; i++ {
 		sumOutputFiltered, sumOutputNonFiltered := sid.voices.Compute()
-		// Filters
 		computedFilter := float32(sid.filters.Compute(sumOutputFiltered))
 		mixedSignal := float32(sumOutputNonFiltered) + computedFilter
-		volumeFactor := float32(currentVolumeValue) / sidVolumeMax
 		rawSample := ((mixedSignal + mos6581MixerDCBias) * volumeFactor) * inverseDivisor
 		acSample := rawSample - sid.dcBlockerX1 + dcBlockerPole*sid.dcBlockerY1
 		sid.dcBlockerX1 = rawSample
 		sid.dcBlockerY1 = acSample
-		sid.soundBuffer[idx] = acSample
+		sid.soundBuffer[sid.soundWritePos] = acSample
+		sid.soundWritePos++
+		if sid.soundWritePos == fragLen {
+			sid.flushSoundBuffer()
+		}
+	}
+}
+
+// flushSoundBuffer resets the write cursor and emits a full audio chunk to the player backend.
+func (sid *SID) flushSoundBuffer() {
+	sid.soundWritePos = 0
+	if sid.player != nil {
+		sid.player.Write(&sid.soundBuffer, len(sid.soundBuffer))
 	}
 }
 
 // ReadDefault returns the internal SID data bus capacitive latch value for write-only ($00-$18) and unmapped ($1D-$1F) registers.
 func (sid *SID) ReadDefault(_ uint8) uint8 {
+	if !sid.busValid {
+		return 0
+	}
+	if sid.currentCycle()-sid.busWriteCycle >= sidBusLatchCycles {
+		sid.busValue = 0
+		sid.busValid = false
+		return 0
+	}
 	return sid.busValue
 }
 

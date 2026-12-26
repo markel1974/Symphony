@@ -6,6 +6,7 @@ import (
 
 // IMos6581Socket is an interface representing a socket for communication with an IMos6581 implementation.
 type IMos6581Socket interface {
+	Cycle() uint64
 }
 
 // IMos6581 defines an interface for interacting with a SID (Sound Interface Device) component.

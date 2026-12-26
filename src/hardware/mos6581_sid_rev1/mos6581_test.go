@@ -3,7 +3,26 @@ package mos6581
 import (
 	"math"
 	"testing"
+
+	"github.com/markel1974/symphony/src/config"
 )
+
+type testClockSocket struct {
+	cycle uint64
+}
+
+func (s *testClockSocket) Cycle() uint64 { return s.cycle }
+
+type mockAudioPlayer struct {
+	chunks [][]float32
+}
+
+func (m *mockAudioPlayer) Setup(_ *config.Config) error { return nil }
+func (m *mockAudioPlayer) Write(buf *[]float32, samples int) {
+	cp := make([]float32, samples)
+	copy(cp, (*buf)[:samples])
+	m.chunks = append(m.chunks, cp)
+}
 
 // newTestVoices builds a Voices instance without a real component factory.
 func newTestVoices(t *testing.T) *Voices {
@@ -193,8 +212,9 @@ func TestWriteRegisterBusLatchAndReadOnlyRegisters(t *testing.T) {
 		t.Fatalf("unmapped $D41D should return bus latch 0xAA, got %#x", got)
 	}
 
-	// After sidBusLatchRasters Prepare() calls, the capacitive bus latch decays to 0x00.
-	for i := 0; i < sidBusLatchRasters; i++ {
+	// After sidBusLatchCycles (0x2000 = 8192 Phi2 cycles), the capacitive bus latch decays to 0x00.
+	rastersToDecay := int(sidBusLatchCycles/palCyclesPerRaster) + 1
+	for i := 0; i < rastersToDecay; i++ {
 		sid.Prepare()
 	}
 	if got := sid.ReadRegister(0xD400 + cr3); got != 0x00 {
@@ -445,5 +465,120 @@ func TestD418VolumeDigiProducesAudioWhenVoicesSilent(t *testing.T) {
 	}
 	if peak < 0.05 || peak > 0.5 {
 		t.Fatalf("expected audible 6581 $D418 digi peak in [0.05, 0.5], got %v", peak)
+	}
+}
+
+// TestLazyCatchUpMidFrameRegisterWrites verifies that mid-frame register changes are synthesized
+// at their exact cycle position within the video frame rather than deferred to VBlank.
+func TestLazyCatchUpMidFrameRegisterWrites(t *testing.T) {
+	clock := &testClockSocket{}
+	player := &mockAudioPlayer{}
+	sid := NewSID(nil, nil, "test", 0)
+	if err := sid.Bind(clock, 50, 312); err != nil {
+		t.Fatalf("Bind failed: %v", err)
+	}
+	sid.player = player
+
+	// First half of PAL frame (9828 cycles -> 441 samples): completely silent (volume = 0).
+	clock.cycle = sid.cyclesPerFrame / 2
+
+	// At exact mid-frame, start Voice 1 Pulse (50% duty, max sustain, fastest attack) at max volume.
+	sid.WriteRegister(freqHI1, 0x10)
+	sid.WriteRegister(pwHI1, 0x08)
+	sid.WriteRegister(ad1, 0x00)
+	sid.WriteRegister(sr1, 0xF0)
+	sid.WriteRegister(modeVol, 0x0F)
+	sid.WriteRegister(cr1, 0x41)
+
+	// Advance to VBlank (19656 cycles -> 882 samples total).
+	clock.cycle = sid.cyclesPerFrame
+	sid.Update()
+
+	if len(player.chunks) != 1 || len(player.chunks[0]) != 882 {
+		t.Fatalf("expected 1 chunk of 882 samples, got %d chunks", len(player.chunks))
+	}
+	chunk := player.chunks[0]
+	for i := 0; i < 441; i++ {
+		if chunk[i] != 0 {
+			t.Fatalf("first half sample[%d]=%v, expected silence (0) before mid-frame write", i, chunk[i])
+		}
+	}
+	var secondHalfPeak float32
+	for i := 441; i < 882; i++ {
+		a := float32(math.Abs(float64(chunk[i])))
+		if a > secondHalfPeak {
+			secondHalfPeak = a
+		}
+	}
+	if secondHalfPeak < 0.05 {
+		t.Fatalf("second half peak=%v, expected audible tone after mid-frame write", secondHalfPeak)
+	}
+}
+
+// TestLazyCatchUpMidFrameOSC3AndENV3Reads verifies that CPU reads of $D41B (OSC3) and $D41C (ENV3)
+// advance Voice 3's oscillator and envelope on-demand mid-frame without waiting for VBlank.
+func TestLazyCatchUpMidFrameOSC3AndENV3Reads(t *testing.T) {
+	clock := &testClockSocket{}
+	sid := NewSID(nil, nil, "test", 0)
+	if err := sid.Bind(clock, 50, 312); err != nil {
+		t.Fatalf("Bind failed: %v", err)
+	}
+
+	// Voice 3: Sawtooth, freq=$2000, fastest attack (AD=$00), max sustain (SR=$F0), Gate=1.
+	sid.WriteRegister(freqHI3, 0x20)
+	sid.WriteRegister(ad3, 0x00)
+	sid.WriteRegister(sr3, 0xF0)
+	sid.WriteRegister(cr3, 0x21)
+
+	osc0 := sid.ReadRegister(0xD41B)
+	env0 := sid.ReadRegister(0xD41C)
+
+	// Advance 1000 clock cycles mid-frame (no Update / no Prepare).
+	clock.cycle += 1000
+	osc1 := sid.ReadRegister(0xD41B)
+	env1 := sid.ReadRegister(0xD41C)
+
+	if osc1 == osc0 {
+		t.Fatalf("OSC3 ($D41B) stayed frozen mid-frame: osc0=%#x osc1=%#x", osc0, osc1)
+	}
+	if env1 <= env0 {
+		t.Fatalf("ENV3 ($D41C) did not attack mid-frame: env0=%#x env1=%#x", env0, env1)
+	}
+}
+
+// TestLazyCatchUpDriftFreeAndSubRasterDigi verifies:
+// 1) High-rate sub-raster (< 63 cycles) digi writes on $D418 are captured by lazy catch-up;
+// 2) Arbitrary irregular mid-frame accesses across 10 PAL frames emit exact 10x882 sample chunks with zero drift.
+func TestLazyCatchUpDriftFreeAndSubRasterDigi(t *testing.T) {
+	clock := &testClockSocket{}
+	player := &mockAudioPlayer{}
+	sid := NewSID(nil, nil, "test", 0)
+	if err := sid.Bind(clock, 50, 312); err != nil {
+		t.Fatalf("Bind failed: %v", err)
+	}
+	sid.player = player
+
+	const frames = 10
+	for f := uint64(0); f < frames; f++ {
+		frameStart := f * sid.cyclesPerFrame
+		// Perform sub-raster $D418 writes every 25 cycles (2.5x faster than a 63-cycle raster line!).
+		for offset := uint64(0); offset < sid.cyclesPerFrame; offset += 25 {
+			clock.cycle = frameStart + offset
+			if (offset/25)%2 == 0 {
+				sid.WriteRegister(modeVol, 0x0F)
+			} else {
+				sid.WriteRegister(modeVol, 0x00)
+			}
+		}
+		clock.cycle = (f + 1) * sid.cyclesPerFrame
+		sid.Update()
+	}
+
+	if len(player.chunks) != frames {
+		t.Fatalf("expected %d drift-free chunks, got %d", frames, len(player.chunks))
+	}
+	if sid.soundWritePos != 0 || sid.cycleAcc != 0 {
+		t.Fatalf("residual drift after %d exact frames: soundWritePos=%d cycleAcc=%d",
+			frames, sid.soundWritePos, sid.cycleAcc)
 	}
 }

@@ -32,9 +32,11 @@ This emulator implements all key features of the SID 6581 with a state-of-the-ar
 
 The emulator was designed with modern software engineering principles that separate complex, one-time calculations from the performance-critical real-time audio path.
 
-* **"JIT-like" Architecture**: The design mirrors that of a Just-In-Time (JIT) compiler.
-  1.  **"Compilation" Phase:** During initialization (`init()`), complex mathematical models of the hardware are executed once to programmatically generate high-resolution, high-fidelity lookup tables (LUTs) for waveforms and envelope rates.
-  2.  **"Optimized Execution" Phase:** The real-time audio generation path is extremely fast, as it only needs to perform simple lookups into these pre-compiled tables.
+* **Lazy Cycle-Timestamped Catch-Up Rendering**: Bound directly to the system's `IQuartz` cycle clock via `IMos6581Socket`, the SID synthesizes elapsed audio samples on-demand whenever any SID register is written, `$D41B`/`$D41C` (`OSC3`/`ENV3`) is read, or `VBlank` occurs. Using an exact rational Bresenham accumulator (`882` samples / `19,656` PAL cycles, `735` / `17,095` NTSC), multispeed tunes (2x/4x/8x+), sub-raster timer digis, mid-frame gate retriggers, and `OSC3`/`ENV3` polling are sample-accurate with zero frame drift and minimal CPU overhead.
+
+* **"JIT-like" Lookup Tables**:
+  1.  **"Compilation" Phase:** During initialization (`init()`), hardware models generate high-resolution lookup tables (LUTs) for 12-bit waveforms and MOS 6581 ADSR rates/exponential prescalers.
+  2.  **"Optimized Execution" Phase:** Real-time audio synthesis performs fast table lookups and dispatch-table calls without branching in the hot loop.
 
 * **Dispatch Table Pattern**: Throughout the package, state-based decisions (waveform selection, envelope state, filter type, register handling) are implemented using **dispatch tables (arrays of functions)**. This architectural pattern eliminates branching from the hot path, dramatically improving performance and code clarity.
 
