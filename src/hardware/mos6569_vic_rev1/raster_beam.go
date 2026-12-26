@@ -165,25 +165,31 @@ func NewBeam(parent references.IComponent, factory references.IComponentFactory,
 	return s
 }
 
+// Setup performs initialization for the raster beam component.
 func (s *RasterBeam) Setup() error {
 	return nil
 }
 
+// Connect establishes runtime connections for the raster beam.
 func (s *RasterBeam) Connect() error {
 	return nil
 }
 
+// EmulationRequired reports whether RasterBeam requires scheduled emulation; it currently does not.
 func (s *RasterBeam) EmulationRequired() bool {
 	return false
 }
 
+// Emulate performs no per-cycle work for the raster beam.
 func (s *RasterBeam) Emulate() {
 }
 
+// Internal reports whether the raster beam is an internal component.
 func (s *RasterBeam) Internal() bool {
 	return true
 }
 
+// Reset restores the raster beam to its initial rendering state.
 func (s *RasterBeam) Reset() {
 }
 
@@ -192,42 +198,46 @@ func (s *RasterBeam) ResetLineOffset() {
 	s.lineOffsetRGBA = 0
 }
 
-// put stores the pixel at offset (color source in the high nibble). A pixel
-// generated where the stage has already resolved is resolved at once.
+// NewCycle starts a cycle: no column drawn yet.
 //
 //go:nosplit
-func (s *RasterBeam) put(offset int, color uint8) {
-	s.pixels[offset] = color
-	if offset < s.resolved {
-		s.resolve(offset)
-	}
+func (s *RasterBeam) NewCycle() {
+	s.columnStart = -1
 }
 
-// resolve outputs the pixel at offset: a color register is replaced by the
-// value the stage holds now.
+// BeginColumn records the first pixel of the column drawn in this cycle.
 //
 //go:nosplit
-func (s *RasterBeam) resolve(offset int) {
-	c := s.pixels[offset]
-	if src := c >> 4; src != srcLiteral {
-		c = s.cregs[src]
-	}
-	copy((*s.scanline)[offset*RGBABytesPerPixel:], s.colorsRGBA[c&colorMax][:])
+func (s *RasterBeam) BeginColumn(x int) {
+	s.columnStart = x
 }
 
-// resolveTo resolves the pixels up to end (excluded).
+// ColumnStart returns the first pixel of the column drawn in this cycle (-1: none).
 //
 //go:nosplit
-func (s *RasterBeam) resolveTo(end int) {
-	if end > s.lineWidth {
-		end = s.lineWidth
+func (s *RasterBeam) ColumnStart() int {
+	return s.columnStart
+}
+
+// EndLine ends the line: a displayed line goes to the video output (Commit),
+// the others are dropped.
+func (s *RasterBeam) EndLine(displayed bool) {
+	if displayed {
+		s.Commit()
+		return
 	}
-	for x := s.resolved; x < end; x++ {
-		s.resolve(x)
-	}
-	if end > s.resolved {
-		s.resolved = end
-	}
+	s.resolved = 0
+	s.drawnEnd = 0
+}
+
+// Commit transfers the completed scan-line from the internal buffer to the final display buffer.
+// This should be called once at the very end of a scan-line's rendering cycle.
+func (s *RasterBeam) Commit() {
+	s.resolveTo(s.lineWidth)
+	s.resolved = 0
+	s.drawnEnd = 0
+	s.displayBufferArray(s.lineOffsetRGBA, s.scanline, s.lineWidthRGBA)
+	s.lineOffsetRGBA += s.lineWidthRGBA
 }
 
 // SetColorRegister is the CPU write of color register src (VICE
@@ -300,44 +310,40 @@ func (s *RasterBeam) DrawMultiColor(offset int, a uint8, b uint8, c uint8, d uin
 	}
 }
 
-// NewCycle starts a cycle: no column drawn yet.
+// put stores the pixel at offset (color source in the high nibble). A pixel
+// generated where the stage has already resolved is resolved at once.
 //
 //go:nosplit
-func (s *RasterBeam) NewCycle() {
-	s.columnStart = -1
-}
-
-// BeginColumn records the first pixel of the column drawn in this cycle.
-//
-//go:nosplit
-func (s *RasterBeam) BeginColumn(x int) {
-	s.columnStart = x
-}
-
-// ColumnStart returns the first pixel of the column drawn in this cycle (-1: none).
-//
-//go:nosplit
-func (s *RasterBeam) ColumnStart() int {
-	return s.columnStart
-}
-
-// EndLine ends the line: a displayed line goes to the video output (Commit),
-// the others are dropped.
-func (s *RasterBeam) EndLine(displayed bool) {
-	if displayed {
-		s.Commit()
-		return
+func (s *RasterBeam) put(offset int, color uint8) {
+	s.pixels[offset] = color
+	if offset < s.resolved {
+		s.resolve(offset)
 	}
-	s.resolved = 0
-	s.drawnEnd = 0
 }
 
-// Commit transfers the completed scanline from the internal buffer to the final display buffer.
-// This should be called once at the very end of a scanline's rendering cycle.
-func (s *RasterBeam) Commit() {
-	s.resolveTo(s.lineWidth)
-	s.resolved = 0
-	s.drawnEnd = 0
-	s.displayBufferArray(s.lineOffsetRGBA, s.scanline, s.lineWidthRGBA)
-	s.lineOffsetRGBA += s.lineWidthRGBA
+// resolve outputs the pixel at offset: a color register is replaced by the
+// value the stage holds now.
+//
+//go:nosplit
+func (s *RasterBeam) resolve(offset int) {
+	c := s.pixels[offset]
+	if src := c >> 4; src != srcLiteral {
+		c = s.cregs[src]
+	}
+	copy((*s.scanline)[offset*RGBABytesPerPixel:], s.colorsRGBA[c&colorMax][:])
+}
+
+// resolveTo resolves the pixels up to end (excluded).
+//
+//go:nosplit
+func (s *RasterBeam) resolveTo(end int) {
+	if end > s.lineWidth {
+		end = s.lineWidth
+	}
+	for x := s.resolved; x < end; x++ {
+		s.resolve(x)
+	}
+	if end > s.resolved {
+		s.resolved = end
+	}
 }
