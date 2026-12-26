@@ -82,19 +82,32 @@ func (v *Voices) Compute() (int32, int32) {
 	sumOutputNonFiltered := int32(0)
 	sumOutputFiltered := int32(0)
 
-	for _, voice := range v.voices {
+	var overflows [voiceNumber]bool
+	for idx, voice := range v.voices {
+		overflows[idx] = voice.advancePhase()
+	}
+	for idx, voice := range v.voices {
+		if overflows[idx] {
+			voice.applySync()
+		}
+	}
+
+	for idx, voice := range v.voices {
 		voice.ComputeEnvelopeGenerators()
 		effectiveEnvelope := voice.ReadEgLevel() >> 16 // 8-bit envelope
-		if voice.ReadIsMuted() {
-			continue
+		var voiceContribution int32
+		if !voice.isSilentWave() {
+			waveOutput := voice.ComputeWaveForm()
+			signedWaveOutput := int32(int16(waveOutput ^ 0x8000))
+			voiceContribution = signedWaveOutput * int32(effectiveEnvelope)
 		}
-		voice.ComputeCount()
-		waveOutput := voice.ComputeWaveForm()
-		signedWaveOutput := int32(int16(waveOutput ^ 0x8000))
-		voiceContribution := signedWaveOutput * int32(effectiveEnvelope)
 		if voice.ReadFilter() != 0 {
-			sumOutputFiltered += voiceContribution
-		} else {
+			// On MOS 6581, $D418 bit 7 (3OFF) only disconnects Voice 3's direct
+			// non-filtered output; when FILT3=1, Voice 3 still passes through the filter.
+			if idx == 2 || !voice.ReadIsMuted() {
+				sumOutputFiltered += voiceContribution
+			}
+		} else if !voice.ReadIsMuted() {
 			sumOutputNonFiltered += voiceContribution
 		}
 	}
@@ -263,29 +276,8 @@ func (v *Voices) WriteFilterVoice2(f2 uint8) {
 	v.voices[2].WriteFilter(f2)
 }
 
-// WriteMuteVoice1 sets the mute state of voice 1 based on the data parameter.
-func (v *Voices) WriteMuteVoice1(data uint8) {
-	mute := false
-	if (data & 0x20) != 0 {
-		mute = true
-	}
-	v.voices[0].WriteMute(mute)
-}
-
-// WriteMuteVoice2 sets the mute state of voice 2 based on the data parameter.
-func (v *Voices) WriteMuteVoice2(data uint8) {
-	mute := false
-	if (data & 0x40) != 0 {
-		mute = true
-	}
-	v.voices[1].WriteMute(mute)
-}
-
-// WriteMuteVoice3 sets the mute state of voice 3 based on the data parameter.
+// WriteMuteVoice3 sets the 3OFF disconnect state of Voice 3 ($D418 bit 7).
 func (v *Voices) WriteMuteVoice3(data uint8) {
-	mute := false
-	if (data & 0x80) != 0 {
-		mute = true
-	}
+	mute := (data & 0x80) != 0
 	v.voices[2].WriteMute(mute)
 }

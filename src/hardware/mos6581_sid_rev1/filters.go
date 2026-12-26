@@ -102,6 +102,7 @@ func NewFilters() *Filters {
 		f.resonanceHP[idx] = hp
 	}
 	f.filtersCalculator = f.buildFilters()
+	f.compute()
 	return f
 }
 
@@ -109,16 +110,13 @@ func NewFilters() *Filters {
 func (f *Filters) Reset() {
 	f.filterType = FilterNone
 	f.filterFreqHigh = 0
+	f.filterFreqLow = 0
 	f.filterRes = 0
-	f.filterAmpl = 1.0
-	f.d1 = 0.0
-	f.d2 = 0.0
-	f.g1 = 0.0
-	f.g2 = 0.0
 	f.xn1 = 0.0
 	f.xn2 = 0.0
 	f.yn1 = 0.0
 	f.yn2 = 0.0
+	f.compute()
 }
 
 // Compute applies a filtering algorithm to the given input and updates internal state variables for subsequent calculations.
@@ -132,49 +130,44 @@ func (f *Filters) Compute(outputFilter int32) float64 {
 	return yn
 }
 
-// UpdateFreqLow updates the low-frequency filter value if the new value differs from the current one and triggers recalculation.
+// UpdateFreqLow updates the low 3 bits (FC2..FC0) of the 11-bit filter cutoff ($D415).
 func (f *Filters) UpdateFreqLow(_ uint8, data uint8) {
-	if data != f.filterFreqLow {
-		f.filterFreqLow = data
+	low := data & 0x07
+	if low != f.filterFreqLow {
+		f.filterFreqLow = low
 		f.compute()
 	}
 }
 
-// UpdateFreqHigh updates the high-frequency filter value if it differs from the current value and recalculates the filter.
+// UpdateFreqHigh updates the upper 8 bits (FC10..FC3) of the 11-bit filter cutoff ($D416).
 func (f *Filters) UpdateFreqHigh(_ uint8, data uint8) {
-	data = data & 0x07
 	if data != f.filterFreqHigh {
 		f.filterFreqHigh = data
 		f.compute()
 	}
 }
 
-// UpdateRes updates the filter's resonance based on the provided data and recalculates the filter if a change is detected.
+// UpdateRes updates the filter's resonance from bits 7-4 (RES3..RES0) of $D417.
 func (f *Filters) UpdateRes(data uint8) {
-	// SID $D418: bits 3-0 are the resonance value.
-	resonance := data & 0x0f
+	resonance := data >> 4
 	if resonance != f.filterRes {
 		f.filterRes = resonance
 		f.compute()
 	}
 }
 
-// UpdateType updates the filter type based on the input data and resets internal state if the type has changed.
+// UpdateType updates the filter type based on $D418 bits 6-4 without zeroing the IIR state to avoid switching clicks.
 func (f *Filters) UpdateType(data uint8) {
 	v := FilterType((data >> 4) & 7)
 	if v != f.filterType {
 		f.filterType = v
-		f.xn1 = 0.0
-		f.xn2 = 0.0
-		f.yn1 = 0.0
-		f.yn2 = 0.0
 		f.compute()
 	}
 }
 
-// FilterIndex returns the calculated filter index based on the high and low frequency filter values.
+// FilterIndex returns the 11-bit (0..2047) filter cutoff index: (FC_HI << 3) | FC_LO.
 func (f *Filters) FilterIndex() uint16 {
-	return (uint16(f.filterFreqHigh) << 8) | uint16(f.filterFreqLow)
+	return (uint16(f.filterFreqHigh) << 3) | uint16(f.filterFreqLow&0x07)
 }
 
 // buildFilters initializes and returns an array of filterCalculatorFn for handling various filter combinations.
@@ -257,7 +250,8 @@ func (f *Filters) filterCalculatorBP() {
 	f.filterAmpl = 0.25 * (1.0 + f.g1 + f.g2) * (1.0 + math.Cos(math.Pi*arg)) / sinArg
 }
 
-// filterCalculatorLPHP adjusts the filter parameters for a high-pass filter using resonance values and pole computations.
+// filterCalculatorLPHP computes the exact algebraic sum H_LP(z) + H_HP(z) (biquad Notch filter),
+// yielding exact unity gain at both DC and Nyquist and unit-circle zeros at the notch frequency.
 func (f *Filters) filterCalculatorLPHP() {
 	arg := f.resonanceHP[f.FilterIndex()]
 	f.g1, f.g2 = f.computePoles(arg)
@@ -265,14 +259,9 @@ func (f *Filters) filterCalculatorLPHP() {
 	if math.Abs(f.g1) >= (f.g2 + 1.0) {
 		f.g1 = math.Copysign(f.g2+0.99, f.g1)
 	}
-	//TODO Definire Correttamente i parametri di NotchWidthMax NotchWidthMin
-	resonanceRatio := float64(f.filterRes) / 15.0
-	notchWidth := NotchWidthMax - (resonanceRatio * (NotchWidthMax - NotchWidthMin))
-	//notchWidth := 0.1
-	f.d1 = -2.0 * math.Cos(math.Pi*(arg+notchWidth/2))
+	f.d1 = (2.0 * f.g1) / (1.0 + f.g2)
 	f.d2 = 1.0
-	// Here too, 1.0 + notchWidth could be close to 0 if notchWidth = -1, but this shouldn't happen.
-	f.filterAmpl = 0.5 * (1.0 + f.g1 + f.g2) / (1.0 + notchWidth)
+	f.filterAmpl = 0.5 * (1.0 + f.g2)
 }
 
 // filterCalculatorLPBP calculates low-pass and band-pass filter parameters.

@@ -48,8 +48,6 @@ func NewVoicesReflect(r *Voices, factory references.IComponentFactory, parent re
 	_ = r.CommandAdd("WriteFilters", "WriteFilters(data) - WriteFilters sets the filter routing for the three voices using the provided data.", r.WriteFilters)
 	_ = r.CommandAdd("WriteVoice2UpdateEnvelopeGenerators", "WriteVoice2UpdateEnvelopeGenerators(_, data) - WriteVoice2UpdateEnvelopeGenerators updates the envelope generator state for the third voice with the provided data.", r.WriteVoice2UpdateEnvelopeGenerators)
 	_ = r.CommandAdd("WriteVoice2UpdateSustainLevel", "WriteVoice2UpdateSustainLevel(_, data) - WriteVoice2UpdateSustainLevel updates the sustain level parameter for voice 2 using the provided data.", r.WriteVoice2UpdateSustainLevel)
-	_ = r.CommandAdd("WriteMuteVoice1", "WriteMuteVoice1(data) - WriteMuteVoice1 sets the mute state of voice 1 based on the data parameter.", r.WriteMuteVoice1)
-	_ = r.CommandAdd("WriteMuteVoice2", "WriteMuteVoice2(data) - WriteMuteVoice2 sets the mute state of voice 2 based on the data parameter.", r.WriteMuteVoice2)
 	_ = r.CommandAdd("WriteMuteVoice3", "WriteMuteVoice3(data) - WriteMuteVoice3 sets the mute state of voice 3 based on the data parameter.", r.WriteMuteVoice3)
 	_ = r.CommandAdd("WriteVoice0UpdateEnvelopeGenerators", "WriteVoice0UpdateEnvelopeGenerators(_, data) - WriteVoice0UpdateEnvelopeGenerators updates the envelope generators for voice 0 using the provided data.", r.WriteVoice0UpdateEnvelopeGenerators)
 	_ = r.CommandAdd("Reset", "Reset() - Reset resets the state of all voices in the collection by calling their individual Reset methods.", r.Reset)

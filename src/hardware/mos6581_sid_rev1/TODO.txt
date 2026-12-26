@@ -1,0 +1,5 @@
+
+
+Rendering catch-up (lazy) agganciato al contatore cicli del quarzo: ogni volta che la CPU scrive $D400–$D418, legge $D41B–$D41C o arriva il VBlank, generi i soli campioni audio trascorsi dall'ultimo accesso. Costa quasi uguale in CPU, elimina del tutto sampleBuf/Prepare(), e rende automaticamente sample-accurate multispeed 2x/4x/8x, digi su qualunque registro e letture mid-frame di OSC3/ENV3.
+
+Filtro State-Variable (Chamberlin / 2 integratori con soft-clipping tanh e oversampling 2x–4x) + 4 tabelle statiche da 4 KB per le onde combinate del 6581: poche decine di righe di codice in filters.go e tables.go, ma un salto timbrico enorme verso il suono autentico del 6581.

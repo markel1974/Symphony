@@ -66,11 +66,12 @@ type Voice struct {
 	sLevel       uint32 // sLevel represents the sustain level of the envelope generator.
 	rSub         uint32 // rSub is the decrement value for the release phase of the envelope generator.
 	egLevel      uint32 // Current EG level, 8.16 fixed
+	egRem        uint32 // Remainder accumulator for exponential decay/release division
 	gate         uint8  // EG gate bit
 	ring         uint8  // Ring modulation bit
 	test         uint8  // Test bit
 	filter       uint8  // Flag: Voice filtered
-	sync         uint8  // The following bit is set for the modulating voices, not for the modulated one (as the SID bits)
+	sync         uint8  // Hard sync bit (CR bit 1): when set on this voice, modBy's overflow resets this voice's counter
 	noiseLFSR    uint32
 	mute         bool
 	waveForm     []func() uint16
@@ -146,6 +147,7 @@ func (v *Voice) Reset() {
 	v.freq = 0
 	v.sLevel = 0
 	v.egLevel = 0
+	v.egRem = 0
 	v.rSub = egLut(0)
 	v.dSub = egLut(0)
 	v.aAdd = egLut(0)
@@ -233,6 +235,7 @@ func (v *Voice) WriteWaveForm(data uint8) {
 	if gate != v.gate {
 		if gate != 0 {
 			v.egState = EgAttack
+			v.egRem = 0
 		} else {
 			if v.egState != EgIdle {
 				v.egState = EgRelease
@@ -264,28 +267,59 @@ func (v *Voice) WriteSustainLevel(data uint8) {
 	v.rSub = egLut(data)
 }
 
-// ComputeCount updates the count value for a Voice instance based on specific conditions related to test, sync, and max value.
-func (v *Voice) ComputeCount() {
-	if v.test == 0 {
-		v.count += v.add
-		// Sync: when this voice acts as a modulator (sync bit set) and its
-		// counter overflows the 24-bit range, the modulated voice's counter
-		// is reset to 0.
-		if v.sync != 0 && v.modTo != nil && v.count > Max24BitValue {
-			v.modTo.count = 0
-		}
+// stepNoiseLFSR clocks the 23-bit SID noise LFSR once using feedback taps at bits 22 and 17.
+func (v *Voice) stepNoiseLFSR() {
+	var feedback uint32
+	if v.test != 0 {
+		feedback = 1
+	} else {
+		msb := (v.noiseLFSR >> 22) & 1
+		tapBit := (v.noiseLFSR >> 17) & 1
+		feedback = msb ^ tapBit
 	}
-	v.count &= Max24BitValue
+	v.noiseLFSR = ((v.noiseLFSR << 1) | feedback) & DefaultNoiseLFSR
 }
 
-// ComputeEnvelopeGenerators evaluates and progresses the envelope generators based on the current state or freezes them if TEST is active.
-func (v *Voice) ComputeEnvelopeGenerators() {
-	if v.test != 0 {
-		// If the TEST bit is active, the envelopes are frozen/disabled.
-		// No attack, decay or release progression is executed.
-		// The current v.egLevel is maintained.
-		return
+// advancePhase advances the 24-bit phase accumulator and clocks the noise LFSR on every
+// 0 -> 1 transition of accumulator bit 19 (0x080000). It reports whether the 24-bit accumulator overflowed.
+func (v *Voice) advancePhase() bool {
+	if v.test == 0 {
+		prev := v.count
+		next := prev + v.add
+		steps := ((prev + 0x080000 + v.add) >> 20) - ((prev + 0x080000) >> 20)
+		for i := uint32(0); i < steps; i++ {
+			v.stepNoiseLFSR()
+		}
+		overflow := next > Max24BitValue
+		v.count = next & Max24BitValue
+		return overflow
 	}
+	v.count &= Max24BitValue
+	return false
+}
+
+// applySync resets the modulated target voice's phase accumulator if that target voice has SYNC enabled.
+func (v *Voice) applySync() {
+	if v.modTo != nil && v.modTo.sync != 0 {
+		v.modTo.count = 0
+	}
+}
+
+// isSilentWave reports whether the selected waveform index produces no AC audio output.
+func (v *Voice) isSilentWave() bool {
+	return v.wave == WaveNone || v.wave > WaveNoise
+}
+
+// ComputeCount updates the count value for a Voice instance based on test, noise bit-19 edges, and hard sync.
+func (v *Voice) ComputeCount() {
+	if v.advancePhase() {
+		v.applySync()
+	}
+}
+
+// ComputeEnvelopeGenerators evaluates and progresses the envelope generators based on the current state.
+// On real MOS 6581 hardware, the TEST bit only controls the oscillator/LFSR and never freezes the ADSR envelope.
+func (v *Voice) ComputeEnvelopeGenerators() {
 	v.eg[v.egState]()
 }
 
@@ -309,32 +343,42 @@ func (v *Voice) buildEnvelopeGenerator() []func() {
 		v.egLevel += v.aAdd
 		if v.egLevel > Max24BitValue {
 			v.egLevel = Max24BitValue
+			v.egRem = 0
 			v.egState = EgDecay
 		}
 	}
 	eg[EgDecay] = func() {
-		if v.egLevel <= v.sLevel || v.egLevel > Max24BitValue {
-			// The condition > egLevelMax handles underflow
+		if v.egLevel <= v.sLevel {
+			// Hold current level if already at or below sustain (never jump upward when SR is raised).
+			return
+		}
+		div := uint32(eGDRDivLut(v.egLevel))
+		num := v.dSub + v.egRem
+		step := num / div
+		v.egRem = num % div
+		if step >= v.egLevel || v.egLevel-step <= v.sLevel {
 			v.egLevel = v.sLevel
+			v.egRem = 0
 		} else {
-			level := v.dSub >> eGDRShiftLut(v.egLevel)
-			v.egLevel -= level
-			if v.egLevel <= v.sLevel || v.egLevel > Max24BitValue {
-				v.egLevel = v.sLevel
-			}
+			v.egLevel -= step
 		}
 	}
 	eg[EgRelease] = func() {
-		level := v.rSub >> eGDRShiftLut(v.egLevel)
-		v.egLevel -= level
-		if v.egLevel > Max24BitValue {
-			// Underflow (become > 0egLevelMax after subtraction)
+		div := uint32(eGDRDivLut(v.egLevel))
+		num := v.rSub + v.egRem
+		step := num / div
+		v.egRem = num % div
+		if step >= v.egLevel {
 			v.egLevel = 0
+			v.egRem = 0
 			v.egState = EgIdle
+		} else {
+			v.egLevel -= step
 		}
 	}
 	eg[EgIdle] = func() {
 		v.egLevel = 0
+		v.egRem = 0
 	}
 	return eg
 }
@@ -342,15 +386,19 @@ func (v *Voice) buildEnvelopeGenerator() []func() {
 // buildWaveFormTest initializes and returns a slice of functions used to generate different waveform test patterns for a voice.
 func (v *Voice) buildWaveFormTest() []func() uint16 {
 	waveFormTest := make([]func() uint16, 0xf+1)
-	defaultFn := func() uint16 {
-		return v.waveTriTest() & v.waveSawTest() & v.waveRectTest()
+	zeroFn := func() uint16 {
+		return 0x0000
 	}
 	for x := range waveFormTest {
-		waveFormTest[x] = defaultFn
+		waveFormTest[x] = zeroFn
 	}
 	waveFormTest[WaveTri] = v.waveTriTest
 	waveFormTest[WaveSaw] = v.waveSawTest
 	waveFormTest[WaveRect] = v.waveRectTest
+	waveFormTest[WaveTriSaw] = func() uint16 { return v.waveTriTest() & v.waveSawTest() }
+	waveFormTest[WaveTriRect] = func() uint16 { return v.waveTriTest() & v.waveRectTest() }
+	waveFormTest[WaveSawRect] = func() uint16 { return v.waveSawTest() & v.waveRectTest() }
+	waveFormTest[WaveTriSawRect] = func() uint16 { return v.waveTriTest() & v.waveSawTest() & v.waveRectTest() }
 	waveFormTest[WaveNoise] = v.waveNoiseTest
 	return waveFormTest
 }
@@ -359,7 +407,7 @@ func (v *Voice) buildWaveFormTest() []func() uint16 {
 func (v *Voice) buildWaveForm() []func() uint16 {
 	waveForm := make([]func() uint16, 0xf+1)
 	defaultFn := func() uint16 {
-		return 0x8000
+		return 0x0000
 	}
 	for x := range waveForm {
 		waveForm[x] = defaultFn
@@ -377,7 +425,7 @@ func (v *Voice) buildWaveForm() []func() uint16 {
 
 // waveTri generates a triangular waveform based on the current count and modulation ring settings.
 func (v *Voice) waveTri() uint16 {
-	if v.ring != 0 {
+	if v.ring != 0 && v.modBy != nil {
 		count := v.count ^ (v.modBy.count & 0x800000)
 		return triLut(count)
 	}
@@ -389,13 +437,12 @@ func (v *Voice) waveSaw() uint16 {
 	return sawLut(v.count)
 }
 
-// waveRect generates a rectangular waveform by comparing a 24-bit counter with a 12-bit pulse width threshold.
+// waveRect generates a rectangular waveform by comparing the upper 12 bits of the 24-bit counter with the 12-bit pulse width threshold.
 func (v *Voice) waveRect() uint16 {
-	// The pw threshold is 12 bit, the count accumulator is 24 bit.
-	if v.count > (uint32(v.pw) << 12) {
+	if (v.count >> 12) >= uint32(v.pw) {
 		return 0xffff
 	}
-	return 0
+	return 0x0000
 }
 
 // waveTriSaw generates a combination waveform by bitwise ANDing triangle and sawtooth waveforms.
@@ -418,43 +465,37 @@ func (v *Voice) waveTriSawRect() uint16 {
 	return v.waveTri() & v.waveSaw() & v.waveRect()
 }
 
-// waveNoise generates a 16-bit noise value using a 23-bit Linear Feedback Shift Register (LFSR) algorithm.
-// It updates the internal LFSR state of the Voice and calculates noise based on XOR feedback of specific bits.
-// Returns a 16-bit unsigned integer representing the generated noise level.
+// waveNoise extracts the 8 hardware output tap bits (20, 18, 14, 11, 9, 5, 2, 0) from the 23-bit noise LFSR
+// without mutating LFSR state (LFSR stepping is driven by accumulator bit 19 in advancePhase).
 func (v *Voice) waveNoise() uint16 {
-	// defines the LFSR polynomial
-	msb := (v.noiseLFSR >> 22) & 1
-	tapBit := (v.noiseLFSR >> 17) & 1
-	feedback := msb ^ tapBit
-	// performs shift and inserts a new bit
-	v.noiseLFSR = ((v.noiseLFSR << 1) | feedback) & DefaultNoiseLFSR
-	// maps the output
-	return uint16(((v.noiseLFSR >> 15) & 0xFF) << 8)
+	lfsr := v.noiseLFSR
+	out8 := (((lfsr >> 20) & 1) << 7) |
+		(((lfsr >> 18) & 1) << 6) |
+		(((lfsr >> 14) & 1) << 5) |
+		(((lfsr >> 11) & 1) << 4) |
+		(((lfsr >> 9) & 1) << 3) |
+		(((lfsr >> 5) & 1) << 2) |
+		(((lfsr >> 2) & 1) << 1) |
+		(lfsr & 1)
+	return scale12To16(uint16(out8) << 4)
 }
 
-// waveTriTest generates a triangular waveform test value for the voice and returns it as a 16-bit unsigned integer.
+// waveTriTest evaluates the triangle waveform while TEST holds the voice accumulator at 0 (still allowing ring modulation).
 func (v *Voice) waveTriTest() uint16 {
-	return 0xFFF
+	return v.waveTri()
 }
 
-// waveSawTest generates a waveform by shifting and scaling the `count` property and returns the computed value as uint16.
+// waveSawTest evaluates the sawtooth waveform while TEST holds the voice accumulator at 0.
 func (v *Voice) waveSawTest() uint16 {
-	frozen := (v.count >> 12) << 4
-	return uint16(frozen)
+	return v.waveSaw()
 }
 
-// waveRectTest calculates the waveform rectangle test value based on the modulation mode and returns a 16-bit result.
+// waveRectTest returns 0xFFFF: on real MOS 6581 hardware, TEST=1 forces the pulse waveform output latch high.
 func (v *Voice) waveRectTest() uint16 {
-	// Forced ring modulation mode
-	if (v.modBy.count & 0x800000) != 0 {
-		return 0xFFFF
-	}
-	return 0x0000
+	return 0xffff
 }
 
-// waveNoiseTest generates a 16-bit output based on the linear feedback shift register (LFSR) state of the Voice instance.
+// waveNoiseTest returns the current noise DAC output from the LFSR state when TEST=1.
 func (v *Voice) waveNoiseTest() uint16 {
-	// Deterministic output mode
-	lfsr := v.noiseLFSR | 0x400000
-	return uint16(((lfsr>>12)&0xff)<<8 | (lfsr & 0xff))
+	return v.waveNoise()
 }

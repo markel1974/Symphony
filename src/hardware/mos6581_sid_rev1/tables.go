@@ -19,75 +19,81 @@ const (
 	sawTableSize      = 8192
 )
 
-// _eGTable16 is a lookup table with precomputed values derived from Cycles for specific scaling factors.
+// egRateStep computes the 8.16 fixed-point envelope increment per audio sample
+// for a given MOS 6581 rate counter period (in Phi2 clock cycles), avoiding
+// integer truncation of Frequency/SampleFreq.
+const egFixedOne = uint64(Frequency) << 16
+
+// _eGTable16 holds precomputed 8.16 envelope increments per sample for the 16 SID ADSR rates.
 var _eGTable16 = [16]uint32{
-	(Cycles << 16) / 9, (Cycles << 16) / 32,
-	(Cycles << 16) / 63, (Cycles << 16) / 95,
-	(Cycles << 16) / 149, (Cycles << 16) / 220,
-	(Cycles << 16) / 267, (Cycles << 16) / 313,
-	(Cycles << 16) / 392, (Cycles << 16) / 977,
-	(Cycles << 16) / 1954, (Cycles << 16) / 3126,
-	(Cycles << 16) / 3906, (Cycles << 16) / 11720,
-	(Cycles << 16) / 19531, (Cycles << 16) / 31251,
+	uint32(egFixedOne / (uint64(SampleFreq) * 9)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 32)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 63)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 95)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 149)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 220)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 267)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 313)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 392)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 977)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 1954)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 3126)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 3906)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 11720)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 19531)),
+	uint32(egFixedOne / (uint64(SampleFreq) * 31251)),
 }
 
-// _eGDRShiftTable256 is a precomputed lookup table containing shift values for specific input ranges, optimized for efficiency.
-var _eGDRShiftTable256 [256]uint8
+// _eGDRDivTable256 holds the exact MOS 6581 exponential counter prescaler (1, 2, 4, 8, 16, 30)
+// indexed by the 8-bit envelope level (0..255).
+var _eGDRDivTable256 [256]uint8
 
-// _triTable8192 is an array that holds precomputed 12-bit triangle wave values for efficient lookup.
+// _triTable8192 holds precomputed 16-bit scaled values of the 12-bit SID triangle waveform.
 var _triTable8192 [triTableSize]uint16
 
-// _sawTable8192 is a precomputed lookup table holding non-linear sawtooth wave values for efficient waveform synthesis.
+// _sawTable8192 holds precomputed 16-bit scaled values of the 12-bit SID sawtooth waveform.
 var _sawTable8192 [sawTableSize]uint16
 
-// computeShift determines the shift value based on the input level, used for range-specific optimizations.
-func computeShift(level uint8) uint8 {
+// scale12To16 maps a 12-bit SID waveform DAC value (0x000..0xFFF) across the full
+// 16-bit unsigned range (0x0000..0xFFFF) while preserving the upper 8 bits for OSC3 ($D41B).
+func scale12To16(w12 uint16) uint16 {
+	w12 &= 0x0fff
+	return (w12 << 4) | (w12 >> 8)
+}
+
+// computeEGDivider returns the MOS 6581 exponential prescaler period for a given 8-bit envelope counter level.
+func computeEGDivider(level uint8) uint8 {
 	switch {
-	case level < 8:
-		return 5
-	case level < 16:
+	case level < 0x07:
+		return 30
+	case level < 0x0f:
+		return 16
+	case level < 0x1b:
+		return 8
+	case level < 0x37:
 		return 4
-	case level < 28:
-		return 3
-	case level < 56:
+	case level < 0x5e:
 		return 2
-	case level < 96:
-		return 1
 	default:
-		return 0
+		return 1
 	}
 }
 
-// computeTriangle calculates a 12-bit triangle waveform value based on the input integer and returns it as a uint16.
-// The function shifts the input, generates an ascending or descending ramp based on the most significant bit, and scales the result.
+// computeTriangle computes the 12-bit MOS 6581 triangle waveform for a 13-bit phase index (acc[23:11]):
+// bits acc[22:11] are XORed with acc[23] (MSB) to produce a full-scale 0x000..0xFFF ramp on both halves.
 func computeTriangle(i int) uint16 {
-	accumulator := uint16(i >> 1) // 12 bit
-	msb := accumulator >> 11
-	var triOutput uint16
-	if msb&1 == 1 {
-		triOutput = ^accumulator //descending ramp
-	} else {
-		triOutput = accumulator //ascending ramp
+	tri12 := uint16(i & 0x0fff)
+	if (i>>12)&1 == 1 {
+		tri12 = (^tri12) & 0x0fff
 	}
-	return (triOutput << 4) & 0xfff0
+	return scale12To16(tri12)
 }
 
-// computeSawtooth generates a sawtooth waveform by combining a triangle wave and a duty cycle-based square wave.
-// The function uses a lookup table accessed via triLutFn to compute the triangle wave component.
-func computeSawtooth(i int, triLutFn func(uint32) uint16) uint16 {
-	const bits = 12
-	const bitsUsed = bits - 1
-	const bitsValue = 1 << bits
-	const bitsValueHalf = uint32(bitsValue / 2)
-	phaseAccumulator := uint32(i << bitsUsed)
-	triOutput := triLutFn(phaseAccumulator)
-	// calculate the output of a 50% duty cycle square wave.
-	rectOutput := uint16(0x0000)
-	if (phaseAccumulator >> bits) < bitsValueHalf {
-		rectOutput = 0xffff
-	}
-	// combine the two signals with a logical AND to get the final sawtooth.
-	return triOutput & rectOutput
+// computeSawtooth computes the 12-bit MOS 6581 sawtooth waveform for a 13-bit phase index (acc[23:11]):
+// on real hardware the sawtooth DAC input is directly the upper 12 bits acc[23:12] of the phase accumulator.
+func computeSawtooth(i int) uint16 {
+	saw12 := uint16((i >> 1) & 0x0fff)
+	return scale12To16(saw12)
 }
 
 // egLut calculates a value from a lookup table using the lower 4 bits of the input parameter.
@@ -96,10 +102,10 @@ func egLut(d uint8) uint32 {
 	return _eGTable16[idx]
 }
 
-// eGDRShiftLut retrieves a value from a pre-defined table based on the higher 8 bits of the input level.
-func eGDRShiftLut(level uint32) uint8 {
+// eGDRDivLut retrieves the exponential decay/release divider for the upper 8 bits of the 8.16 envelope level.
+func eGDRDivLut(level uint32) uint8 {
 	idx := (level >> 16) & 0xff
-	return _eGDRShiftTable256[idx]
+	return _eGDRDivTable256[idx]
 }
 
 // triLut computes a value by indexing into a precomputed lookup table (_triTable8192) based on the input count.
@@ -117,54 +123,13 @@ func sawLut(count uint32) uint16 {
 
 // init initializes precomputed lookup tables used for waveform synthesis and efficient operations in the system.
 func init() {
-	for idx := range _eGDRShiftTable256 {
-		_eGDRShiftTable256[idx] = computeShift(uint8(idx))
+	for idx := range _eGDRDivTable256 {
+		_eGDRDivTable256[idx] = computeEGDivider(uint8(idx))
 	}
 	for idx := range _triTable8192 {
 		_triTable8192[idx] = computeTriangle(idx)
 	}
 	for idx := range _sawTable8192 {
-		_sawTable8192[idx] = computeSawtooth(idx, triLut) //computeNonLinearSaw(idx)
+		_sawTable8192[idx] = computeSawtooth(idx)
 	}
 }
-
-//triTableLen := uint16(len(_triTable8192))
-//triTableHalLen := triTableLen / 2
-//for i := uint16(0); i < triTableHalLen; i++ {
-//val := computeTriangle(i)
-//	_triTable8192[i] = val                 // Ascending ramp, indices 0..4095
-//	_triTable8192[(triTableLen-1)-i] = val // Symmetric descending ramp
-//}
-
-/*
-// Function that calculates the non-linear value for a given 12-bit input
-func computeNonLinearSaw(i int) uint16 {
-	const valueMax = 8192
-	const valueHalf = valueMax / 2
-	const rangeMax = valueMax - 1
-	const divisor = 1048576
-	const outputMask = 0xffff
-	// Linear base scales a 13-bit value to a 16-bit range
-	output := i << 3
-	// Non-linear correction is adapted to the new range
-	if i < valueHalf {
-		// Divisor is increased to maintain the same "curvature"
-		output -= (i * i) / divisor
-	} else {
-		output += ((i-rangeMax)*(i-rangeMax))/divisor - 32
-	}
-	if output < 0 {
-		return 0
-	}
-	output &= outputMask
-	return uint16(output)
-}
-*/
-
-/*
-// computeTri applies bitwise operations to the input to compute and return a modified 16-bit value.
-func computeTriangle(i uint16) uint16 {
-	val := (i << 4) | (i >> 8)
-	return val
-}
-*/

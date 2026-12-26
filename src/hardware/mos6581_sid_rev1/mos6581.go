@@ -44,6 +44,9 @@ const (
 	scalingFactor      = 1024.0  // scaling factor (eq: 1 >> 10)
 	divisor            = normalizedIntValue * scalingFactor
 	inverseDivisor     = 1.0 / divisor
+	mos6581MixerDCBias = 8000000.0 // MOS 6581 analog mixer DC offset enabling $D418 4-bit volume digis
+	dcBlockerPole      = 0.9977    // ~16 Hz AC-coupling high-pass pole (C64 AUDIO OUT output capacitor)
+	sidBusLatchRasters = 130       // ~8190 Phi2 cycles NMOS 6581 internal data bus capacitive hold time
 )
 
 // WriteFn defines a function type that processes an 8-bit unsigned integer as input.
@@ -65,21 +68,28 @@ type SID struct {
 	writes                    [RegisterCount]WriteFn
 	reads                     [RegisterCount]ReadFn
 	volume                    uint8   // Master volume
+	busValue                  uint8   // Last value written to SID data bus (returned on write-only register reads)
+	busTTL                    int     // Remaining raster lines before busValue decays to 0x00
+	rastersPerFrame           int     // Raster lines per video frame (312 PAL, 263 NTSC)
 	sampleBuf                 []uint8 // Buffer for sampled voices
 	sampleBufIdx              int     // index in sample_buf for writing
 	soundBuffer               []float32
 	audioSamplesPerVolumeStep float64
+	dcBlockerX1               float32
+	dcBlockerY1               float32
 }
 
 // NewSID initializes and returns a new SID component instance with the given parent, factory, label, and instance number.
 // It sets up the base component, registers, and reflection interface for the sound interface device.
 func NewSID(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *SID {
 	s := &SID{
-		BaseComponent: component.NewBaseComponent(),
-		registers:     make([]uint8, RegisterCount),
-		player:        nil,
-		cfg:           nil,
-		label:         label,
+		BaseComponent:   component.NewBaseComponent(),
+		registers:       make([]uint8, RegisterCount),
+		sampleBuf:       make([]uint8, SampleBufSize),
+		rastersPerFrame: SampleBufHalfSize,
+		player:          nil,
+		cfg:             nil,
+		label:           label,
 	}
 	s.reflect = NewSIDReflect(s, factory, parent, Identifier(), instance, references.IdIMos6581(s, label, instance))
 	return s
@@ -93,12 +103,19 @@ func (sid *SID) Setup() error {
 }
 
 // Bind initializes the SID instance with the given socket, fragment frequency, and raster count, returning an error if any.
-func (sid *SID) Bind(_ references.IMos6581Socket, fragFreq int /* rasters */, _ int) error {
+func (sid *SID) Bind(_ references.IMos6581Socket, fragFreq int, rasters int) error {
+	if fragFreq <= 0 {
+		fragFreq = 50
+	}
+	if rasters <= 0 {
+		rasters = SampleBufHalfSize
+	}
 	fragSize := SampleFreq / fragFreq
+	sid.rastersPerFrame = rasters
 	sid.player = sid.GetFactory().GetIAudioRender()
-	sid.sampleBuf = make([]uint8, SampleBufSize)
+	sid.sampleBuf = make([]uint8, rasters*2)
 	sid.filters = NewFilters()
-	sid.audioSamplesPerVolumeStep = float64(fragSize) / float64(SampleBufHalfSize)
+	sid.audioSamplesPerVolumeStep = float64(fragSize) / float64(rasters)
 	sid.soundBuffer = make([]float32, fragSize)
 	sid.voices = NewVoices(sid, sid.GetFactory(), sid.label, 0)
 	sid.writes = sid.createWriteRegister()
@@ -141,6 +158,10 @@ func (sid *SID) Reset() {
 	sid.SetPotY(0xff)
 
 	sid.volume = 0
+	sid.busValue = 0
+	sid.busTTL = 0
+	sid.dcBlockerX1 = 0
+	sid.dcBlockerY1 = 0
 	sid.voices.Reset()
 	sid.filters.Reset()
 	sid.sampleBufIdx = 0
@@ -150,23 +171,29 @@ func (sid *SID) Reset() {
 	for x := range sid.soundBuffer {
 		sid.soundBuffer[x] = 0
 	}
-	//PADDLE TEST
-	//sid.WriteRegister(0xDC00, 0x40) //Control-Port 1 selected
-	//sid.WriteRegister(0xD419, 0x7F) //Paddle X value
-	//sid.WriteRegister(0xD419, 0x7F) //Paddle Y value
 }
 
-// Prepare updates the sample buffer with the current volume and increments the buffer index circularly.
+// Prepare decays the internal SID data bus latch and records the current master volume per raster line.
 func (sid *SID) Prepare() {
-	// sid.volume is updated by WriteRegister when $D418 is written.
-	sid.sampleBuf[sid.sampleBufIdx] = sid.volume
-	sid.sampleBufIdx = (sid.sampleBufIdx + 1) % SampleBufSize
+	if sid.busTTL > 0 {
+		sid.busTTL--
+		if sid.busTTL == 0 {
+			sid.busValue = 0
+		}
+	}
+	if len(sid.sampleBuf) > 0 {
+		// sid.volume is updated by WriteRegister when $D418 is written.
+		sid.sampleBuf[sid.sampleBufIdx] = sid.volume
+		sid.sampleBufIdx = (sid.sampleBufIdx + 1) % len(sid.sampleBuf)
+	}
 }
 
 // Update processes the sound buffer and writes updated sound data to the audio player.
 func (sid *SID) Update() {
 	sid.calcSoundBuffer()
-	sid.player.Write(&sid.soundBuffer, len(sid.soundBuffer))
+	if sid.player != nil {
+		sid.player.Write(&sid.soundBuffer, len(sid.soundBuffer))
+	}
 }
 
 // ReadRegister reads the value of a specified SID register identified by the provided address.
@@ -178,7 +205,11 @@ func (sid *SID) ReadRegister(addr uint16) uint8 {
 // WriteRegister writes a value to a specific register within the range of the SID's addressable space.
 func (sid *SID) WriteRegister(addr uint16, data uint8) {
 	reg := uint8(addr & RegisterSize)
-	sid.registers[reg] = data
+	sid.busValue = data
+	sid.busTTL = sidBusLatchRasters
+	if reg <= modeVol {
+		sid.registers[reg] = data
+	}
 	sid.writes[reg](reg, data)
 }
 
@@ -196,27 +227,23 @@ func (sid *SID) SetPotY(pot uint8) {
 
 // calcSoundBuffer generates audio samples for the current block, applying volume changes and filtering for each voice.
 func (sid *SID) calcSoundBuffer() {
-	// Calculate the starting index to read from sampleBuf for this block
-	currentVolumeBufferReadIdx := (sid.sampleBufIdx - SampleBufHalfSize + SampleBufSize) % SampleBufSize
-	// Operand the first volume value to be used for initial audio samples
-	currentVolumeValue := sid.sampleBuf[currentVolumeBufferReadIdx]
-	// Ratio to determine when to move to the next volume value from sampleBuf
-	// nextChangeAtAudioSampleIdx is the audio sample index at which we should
-	// move to the next volume value from sampleBuf
+	bufSize := len(sid.sampleBuf)
+	halfSize := sid.rastersPerFrame
+	var currentVolumeValue uint8
+	var currentVolumeBufferReadIdx int
+	if bufSize > 0 && halfSize > 0 {
+		currentVolumeBufferReadIdx = (sid.sampleBufIdx - halfSize + bufSize) % bufSize
+		currentVolumeValue = sid.sampleBuf[currentVolumeBufferReadIdx]
+	} else {
+		currentVolumeValue = sid.volume
+	}
 	nextChangeAtAudioSampleIdx := sid.audioSamplesPerVolumeStep
-	// Count how many of the 312 volume values we've already used
 	volumeSteps := 0
 	for idx := range sid.soundBuffer {
-		// Check if it's time to update currentVolumeValue by reading next value from sampleBuf.
-		// This happens when the current audio sample index (idx)
-		// exceeds or equals a calculated threshold (nextChangeAtAudioSampleIdx).
-		// Also ensure we don't exceed available volume updates.
-		if float64(idx) >= nextChangeAtAudioSampleIdx && volumeSteps < SampleBufHalfSize-1 {
+		if bufSize > 0 && sid.audioSamplesPerVolumeStep > 0 && float64(idx) >= nextChangeAtAudioSampleIdx && volumeSteps < halfSize-1 {
 			volumeSteps++
-			// Advance to the next index in ring buffer sampleBuf
-			currentVolumeBufferReadIdx = (currentVolumeBufferReadIdx + 1) % SampleBufSize
+			currentVolumeBufferReadIdx = (currentVolumeBufferReadIdx + 1) % bufSize
 			currentVolumeValue = sid.sampleBuf[currentVolumeBufferReadIdx]
-			// Calculate a threshold for the next volume change
 			nextChangeAtAudioSampleIdx += sid.audioSamplesPerVolumeStep
 		}
 		// Voice Mixing
@@ -225,12 +252,21 @@ func (sid *SID) calcSoundBuffer() {
 		computedFilter := float32(sid.filters.Compute(sumOutputFiltered))
 		mixedSignal := float32(sumOutputNonFiltered) + computedFilter
 		volumeFactor := float32(currentVolumeValue) / sidVolumeMax
-		sid.soundBuffer[idx] = (mixedSignal * volumeFactor) * inverseDivisor
+		rawSample := ((mixedSignal + mos6581MixerDCBias) * volumeFactor) * inverseDivisor
+		acSample := rawSample - sid.dcBlockerX1 + dcBlockerPole*sid.dcBlockerY1
+		sid.dcBlockerX1 = rawSample
+		sid.dcBlockerY1 = acSample
+		sid.soundBuffer[idx] = acSample
 	}
 }
 
-// ReadDefault reads the value from the specified SID register address, normalized within the valid register range.
-func (sid *SID) ReadDefault(reg uint8) uint8 {
+// ReadDefault returns the internal SID data bus capacitive latch value for write-only ($00-$18) and unmapped ($1D-$1F) registers.
+func (sid *SID) ReadDefault(_ uint8) uint8 {
+	return sid.busValue
+}
+
+// readPot returns the current value of the read-only POTX/POTY registers ($19-$1A).
+func (sid *SID) readPot(reg uint8) uint8 {
 	return sid.registers[reg]
 }
 
@@ -244,22 +280,21 @@ func (sid *SID) WriteFiltersRegister(_ uint8, data uint8) {
 	sid.filters.UpdateRes(data)
 }
 
-// WriteMasterVolumeAndFilterType updates "master" volume, filter type, and mute state based on the given input data.
+// WriteMasterVolumeAndFilterType updates master volume, filter type, and Voice 3 3OFF state ($D418).
 func (sid *SID) WriteMasterVolumeAndFilterType(_ uint8, data uint8) {
 	sid.volume = data & 0xf
-	sid.voices.WriteMuteVoice1(data)
-	sid.voices.WriteMuteVoice2(data)
 	sid.voices.WriteMuteVoice3(data)
 	sid.filters.UpdateType(data)
 }
 
 // createReadRegister initializes and returns an array of ReadFn functions mapped to SID register addresses.
-// It sets a default read function for most registers and customized functions for specific addresses like 27 and 28.
 func (sid *SID) createReadRegister() [RegisterCount]ReadFn {
 	var reads [RegisterCount]ReadFn
 	for idx := range reads {
 		reads[idx] = sid.ReadDefault
 	}
+	reads[potX] = sid.readPot
+	reads[potY] = sid.readPot
 	reads[osc3] = sid.voices.ReadVoice2Waveform
 	reads[env3] = sid.voices.ReadVoice2EgLevel
 	return reads
