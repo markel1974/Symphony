@@ -12,7 +12,10 @@ import (
 // go build -gcflags="-m" .
 
 const (
-	RegisterCount = 1 << 8 // uint8 max + 1
+	// RegisterCount is the size of the register space: the chip decodes only the
+	// address lines A0-A5, so the 47 registers repeat every 64 bytes.
+	RegisterCount = 1 << 6
+	registerMask  = RegisterCount - 1
 )
 
 // VIC represents a versatile interface controller for managing video output and graphical resources in a system.
@@ -349,7 +352,7 @@ func (vic *VIC) ReadCR2() uint8 {
 //
 //go:nosplit
 func (vic *VIC) ReadRegister(addr uint16) uint8 {
-	data := vic.reads[uint8(addr)]()
+	data := vic.reads[addr&registerMask]()
 	vic.busPhi2 = data
 	return data
 }
@@ -359,7 +362,7 @@ func (vic *VIC) ReadRegister(addr uint16) uint8 {
 //go:nosplit
 func (vic *VIC) WriteRegister(addr uint16, data uint8) {
 	vic.busPhi2 = data
-	vic.writes[uint8(addr)](data)
+	vic.writes[addr&registerMask](data)
 }
 
 // createReadRegister initializes an array of functions for reading VIC-II registers based on their respective indices.

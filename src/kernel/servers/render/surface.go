@@ -65,6 +65,16 @@ func (s *Surface) GetWindowSize() (int, int) {
 	return rows, columns
 }
 
+// GetClientSize returns the drawable area available to the process: the window size without the border.
+func (s *Surface) GetClientSize() (int, int) {
+	rows, columns := s.GetWindowSize()
+	if !s.user {
+		rows -= s.border * 2
+		columns -= s.border * 2
+	}
+	return rows, columns
+}
+
 // GetScreenSize returns the number of rows and columns representing the screen size of the surface.
 func (s *Surface) GetScreenSize() (int, int) {
 	return s.rows, s.columns
@@ -178,8 +188,9 @@ func (s *Surface) SetSelectionMode(selection bool) {
 // MoveCursor moves the cursor to the specified row and column.
 func (s *Surface) MoveCursor(rs int, cs int) {
 	rows, columns := s.compute(rs, cs, true)
-	maxRows := s.iRows + s.offsetY - s.border
-	maxColumns := s.iColumns + s.offsetX - s.border
+	// Last row and column inside the border.
+	maxRows := s.iRows - 1 + s.offsetY + s.border
+	maxColumns := s.iColumns - 1 + s.offsetX + s.border
 	if rows >= maxRows {
 		rows = maxRows
 	}

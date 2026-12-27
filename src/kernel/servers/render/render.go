@@ -203,7 +203,7 @@ func (c *Render) handlePaintRequest(msg interfaces.IMessage) {
 
 	windowRow, windowCol := 0, 0
 	if surface := component.Surface(); surface != nil {
-		windowRow, windowCol = surface.GetWindowSize()
+		windowRow, windowCol = surface.GetClientSize()
 	}
 	mp := messages.NewMessagePaintPrepare(c.PID(), msg.Source(), NewInterpretedSurface(c.height, c.width, windowRow, windowCol))
 	c.router.PostKernelResponse(msg.Source(), mp)
@@ -294,7 +294,7 @@ func (c *Render) handleWindowsSelectionBegin(msg interfaces.IMessage) {
 	}
 	windowRow, windowCol := 0, 0
 	if surface := component.Surface(); surface != nil {
-		windowRow, windowCol = surface.GetWindowSize()
+		windowRow, windowCol = surface.GetClientSize()
 	}
 	mp := messages.NewMessagePaintPrepare(c.PID(), msg.Source(), NewInterpretedSurface(c.height, c.width, windowRow, windowCol))
 	c.router.PostKernelResponse(msg.Source(), mp)
@@ -321,7 +321,7 @@ func (c *Render) handleWindowsSelectionOptions(msg interfaces.IMessage) {
 
 	windowRow, windowCol := 0, 0
 	if surface := process.Surface(); surface != nil {
-		windowRow, windowCol = surface.GetWindowSize()
+		windowRow, windowCol = surface.GetClientSize()
 	}
 	mp := messages.NewMessagePaintPrepare(c.PID(), msg.Source(), NewInterpretedSurface(c.height, c.width, windowRow, windowCol))
 	c.router.PostKernelResponse(pid, mp)
@@ -336,7 +336,7 @@ func (c *Render) handleWindowsSelectionPrevious(msg interfaces.IMessage) {
 	if c.windowSelector.Prev() {
 		windowRow, windowCol := 0, 0
 		if surface := component.Surface(); surface != nil {
-			windowRow, windowCol = surface.GetWindowSize()
+			windowRow, windowCol = surface.GetClientSize()
 		}
 		mp := messages.NewMessagePaintPrepare(c.PID(), msg.Source(), NewInterpretedSurface(c.height, c.width, windowRow, windowCol))
 		c.router.PostKernelResponse(msg.Source(), mp)
@@ -352,7 +352,7 @@ func (c *Render) handleWindowsSelectionNext(msg interfaces.IMessage) {
 	if c.windowSelector.Next() {
 		windowRow, windowCol := 0, 0
 		if surface := component.Surface(); surface != nil {
-			windowRow, windowCol = surface.GetWindowSize()
+			windowRow, windowCol = surface.GetClientSize()
 		}
 		mp := messages.NewMessagePaintPrepare(c.PID(), msg.Source(), NewInterpretedSurface(c.height, c.width, windowRow, windowCol))
 		c.router.PostKernelResponse(msg.Source(), mp)
