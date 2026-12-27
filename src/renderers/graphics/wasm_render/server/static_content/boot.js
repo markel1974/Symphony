@@ -9,8 +9,6 @@ function boot(config) {
 
         setupInputs(inst);
 
-        setupGraphics(inst, 4000);
-
-        setInterval(() => { emulate(); }, 1)
+        setupGraphics(inst);
     });
 }

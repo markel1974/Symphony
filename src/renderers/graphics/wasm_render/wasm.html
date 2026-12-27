@@ -100,25 +100,15 @@
         imageWidth = getDisplayWidth();
         imageHeight = getDisplayHeight();
 
-        initRender(1000, onVBlank)
-
-        setInterval(emulate, 1)
-
-        function onVBlank() {
+        function renderFrame() {
+            emulate();
             const currentWasmMemoryBuffer = wasmInstance.exports.mem.buffer;
             if (surfaceViewFromWasm.buffer !== currentWasmMemoryBuffer || surfaceViewFromWasm.byteLength === 0) {
                 surfaceViewFromWasm = new Uint8Array(currentWasmMemoryBuffer, initialSurfacePtr, initialSurfaceLen);
             }
-            //const jsFrameBuffer = getDisplayBuffer();
             updateTextureWithData(gl, webGLTexture, imageWidth, imageHeight, surfaceViewFromWasm);
-            requestAnimationFrame(renderFrame);
-        }
-        //canvas.width = imageWidth * 3;
-        //canvas.height = imageHeight * 3;
-        //gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-
-        function renderFrame() {
             drawWebGLScene(gl, shaderProgramInfo, buffers, webGLTexture);
+            requestAnimationFrame(renderFrame);
         }
 
         document.addEventListener("keydown", (event) => {

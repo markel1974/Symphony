@@ -12,13 +12,12 @@ import (
 // Render manages the display rendering process and user interaction through inputs and a linked board implementation.
 // It integrates with a DisplayBuffer for screen updates and relies on IC64Board for controlling board operations.
 type Render struct {
-	board         references.IC64Board
-	displayBuffer *DisplayBuffer
-	w             int
-	h             int
-	input         *Inputs
-	onVBlank      js.Value
-	emulateRate   int
+	board          references.IC64Board
+	displayBuffer  *DisplayBuffer
+	w              int
+	h              int
+	input          *Inputs
+	vBlankReceived bool
 }
 
 // NewRender initializes and returns a pointer to a new instance of the Render struct with default values.
@@ -27,7 +26,6 @@ func NewRender() *Render {
 		displayBuffer: nil, //NewDisplayBuffer(320, 200),
 		board:         nil,
 		input:         NewInputs(),
-		emulateRate:   5000,
 	}
 }
 
@@ -65,7 +63,7 @@ func (g *Render) Start() error {
 
 // VBlank sets the vBlank flag to true, signaling the start of the vertical blanking interval in the rendering process.
 func (g *Render) VBlank() {
-	g.onVBlank.Invoke()
+	g.vBlankReceived = true
 }
 
 // LedActivity toggles the LED state for the specified device number based on the given boolean value.
@@ -75,17 +73,9 @@ func (g *Render) LedActivity(deviceNumber uint8, led bool) {
 }
 
 func (g *Render) initWasm() error {
-	initRender := func(this js.Value, args []js.Value) interface{} {
-		if len(args) < 2 {
-			println("Error: initRender emulateRate, vBlankCallback")
-			return nil
-		}
-		g.emulateRate = args[0].Int()
-		g.onVBlank = args[1]
-		return nil
-	}
 	emulate := func(this js.Value, args []js.Value) interface{} {
-		for x := 0; x < g.emulateRate; x++ {
+		g.vBlankReceived = false
+		for !g.vBlankReceived {
 			g.board.Emulate()
 		}
 		return nil
@@ -121,7 +111,6 @@ func (g *Render) initWasm() error {
 		}
 		return nil
 	}
-	js.Global().Set("initRender", js.FuncOf(initRender))
 	js.Global().Set("getDisplayWidth", js.FuncOf(getDisplayWidth))
 	js.Global().Set("getDisplayHeight", js.FuncOf(getDisplayHeight))
 	js.Global().Set("getSurfacePointer", js.FuncOf(getSurfacePointer))

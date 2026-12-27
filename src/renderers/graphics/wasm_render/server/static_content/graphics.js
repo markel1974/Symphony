@@ -112,7 +112,7 @@ function setupScene(gl, programInfo, buffers, graphicsTexture) {
     gl.bindTexture(gl.TEXTURE_2D, graphicsTexture);
 }
 
-function setupGraphics(wasmInstance, frameInterval) {
+function setupGraphics(wasmInstance) {
     const canvas = document.getElementById("canvas");
     const graphicsGL = canvas.getContext("webgl");
 
@@ -146,17 +146,17 @@ function setupGraphics(wasmInstance, frameInterval) {
     setupScene(graphicsGL, graphicsShaderProgramInfo, graphicsBuffers, graphicsTexture)
 
     function onVBlank() {
+        emulate();
         const currentWasmMemoryBuffer = wasmInstance.exports.mem.buffer;
         if (surfaceViewFromWasm.buffer !== currentWasmMemoryBuffer || surfaceViewFromWasm.byteLength === 0) {
             surfaceViewFromWasm = new Uint8Array(currentWasmMemoryBuffer, initialSurfacePtr, initialSurfaceLen);
         }
         graphicsGL.texImage2D(graphicsGL.TEXTURE_2D, 0, graphicsGL.RGBA, graphicsImageWidth, graphicsImageHeight, 0, graphicsGL.RGBA, graphicsGL.UNSIGNED_BYTE, surfaceViewFromWasm);
-        requestAnimationFrame(() => {
-              graphicsGL.drawArrays(graphicsGL.TRIANGLES, 0, 6); // Assumendo un quad fatto da 6 vertici (2 triangoli)
-        });
+        graphicsGL.drawArrays(graphicsGL.TRIANGLES, 0, 6);
+        requestAnimationFrame(onVBlank);
     }
 
-    initRender(frameInterval, onVBlank)
+    onVBlank();
     //canvas.width = imageWidth * 3;
     //canvas.height = imageHeight * 3;
     //gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
