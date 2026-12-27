@@ -12,6 +12,14 @@ const (
 	pcrC2OutManualHigh    = 7 // 111: Manual output HIGH
 )
 
+func isC2OutputMode(mode uint8) bool {
+	return (mode & 0x04) != 0
+}
+
+func isC2IndependentMode(mode uint8) bool {
+	return mode == pcrC2InNegIndependent || mode == pcrC2InPosIndependent
+}
+
 func (v *VIA) ca2Mode() uint8 {
 	return (v.pcr >> 1) & 0x07
 }
@@ -22,14 +30,6 @@ func (v *VIA) cb2Mode() uint8 {
 
 func (v *VIA) srMode() uint8 {
 	return (v.acr >> 2) & 0x07
-}
-
-func isC2OutputMode(mode uint8) bool {
-	return (mode & 0x04) != 0
-}
-
-func isC2IndependentMode(mode uint8) bool {
-	return mode == pcrC2InNegIndependent || mode == pcrC2InPosIndependent
 }
 
 func (v *VIA) driveCA2(level bool) {
@@ -152,10 +152,10 @@ func (v *VIA) readPortAPins() uint8 {
 	return (v.pra & v.ddra) | (extA & ^v.ddra)
 }
 
-// readPortAValue returns the value seen by a CPU read of IRA ($01) or IRA_NH ($0F).
+// ReadPortAValue returns the value seen by a CPU read of IRA ($01) or IRA_NH ($0F).
 // On MOS 6522 silicon, Port A uses a transparent 8-bit pad latch that stays transparent while
 // !(ACR[0] && IFR[CA1]) and freezes across all 8 bits while ACR[0]=1 and IFR[CA1]=1.
-func (v *VIA) readPortAValue() uint8 {
+func (v *VIA) ReadPortAValue() uint8 {
 	if (v.acr&acrPALatch) == 0 || (v.ifr&ifrCA1) == 0 {
 		v.iraLatch = v.readPortAPins()
 	}
@@ -207,7 +207,7 @@ func (v *VIA) stepControlLines() bool {
 		}
 	}
 
-	// --- CA1 ---
+	// CA1
 	currentCA1 := false
 	if v.socketReadCA1 != nil {
 		currentCA1 = v.socketReadCA1()
@@ -230,7 +230,7 @@ func (v *VIA) stepControlLines() bool {
 		v.iraLatch = v.readPortAPins()
 	}
 
-	// --- CA2 (when configured as input, PCR[3] = 0) ---
+	// CA2 (when configured as input, PCR[3] = 0)
 	currentCA2 := false
 	if v.socketReadCA2 != nil {
 		currentCA2 = v.socketReadCA2()
@@ -246,7 +246,7 @@ func (v *VIA) stepControlLines() bool {
 		}
 	}
 
-	// --- CB1 ---
+	// CB1
 	srMode := v.srMode()
 	cb1Internal := IsInternalClockMode(srMode)
 	extCB1Rising := false
@@ -280,7 +280,7 @@ func (v *VIA) stepControlLines() bool {
 		}
 	}
 
-	// --- CB2 (when SR is disabled and PCR[7] = 0 configures CB2 as input) ---
+	// CB2 (when SR is disabled and PCR[7] = 0 configures CB2 as input)
 	currentCB2 := false
 	if v.socketReadCB2 != nil {
 		currentCB2 = v.socketReadCB2()

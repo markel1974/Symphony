@@ -120,7 +120,7 @@ func TestTimer1OneShotTimingAndNoSpuriousWrap(t *testing.T) {
 	for i, want := range wantCounters {
 		via.Emulate()
 		// Read T1C-H ($05) and timer0.counter directly before $04 so we don't clear IFR prematurely.
-		got := via.timer0.counter
+		got := via.timer1.counter
 		if got != want {
 			t.Fatalf("cycle %d: T1 counter = 0x%04X, want 0x%04X", i+1, got, want)
 		}
@@ -135,13 +135,13 @@ func TestTimer1OneShotTimingAndNoSpuriousWrap(t *testing.T) {
 	}
 
 	// Verify writing T1L-H ($07) clears IFR[6] and releases /IRQ without reloading counter!
-	curCounter := via.timer0.counter
+	curCounter := via.timer1.counter
 	via.WriteByte(0x07, 0x12)
 	if sock.irqLine {
 		t.Fatalf("writing T1L-H ($07) must clear IFR[6] and deassert /IRQ")
 	}
-	if via.timer0.counter != curCounter {
-		t.Fatalf("writing T1L-H ($07) must not reload T1 counter: got 0x%04X, want 0x%04X", via.timer0.counter, curCounter)
+	if via.timer1.counter != curCounter {
+		t.Fatalf("writing T1L-H ($07) must not reload T1 counter: got 0x%04X, want 0x%04X", via.timer1.counter, curCounter)
 	}
 
 	// Step 70,000 more cycles (wrapping past 0x0000 -> 0xFFFF again): one-shot must NEVER re-fire!
@@ -702,9 +702,9 @@ func TestPB6ContinuousSamplingNoFalseEdgeOnModeSwitch(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		via.Emulate()
 	}
-	if via.timer1.counter != 0x0000 || (via.ReadByte(0x0d)&ifrT2) != 0 {
+	if via.timer2.counter != 0x0000 || (via.ReadByte(0x0d)&ifrT2) != 0 {
 		t.Fatalf("spurious PB6 edge after ACR[5] mode switch: counter=0x%04X IFR=0x%02X",
-			via.timer1.counter, via.ReadByte(0x0d))
+			via.timer2.counter, via.ReadByte(0x0d))
 	}
 
 	// Now generate a genuine HIGH -> LOW edge on PB6: T2 must underflow immediately!

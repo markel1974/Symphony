@@ -46,8 +46,8 @@ const (
 // VIA emulates the MOS 6522 Versatile Interface Adapter at Phi2 cycle accuracy.
 type VIA struct {
 	*component.BaseComponent
-	timer0                *Timer
 	timer1                *Timer
+	timer2                *Timer
 	shiftRegister         *ShiftRegister
 	reflect               *VIAReflect
 	socketReadPortA       func() uint8
@@ -81,15 +81,15 @@ type VIA struct {
 	ier                   uint8 // symphony:export ier holds bits 0..6 of the Interrupt Enable Register.
 	irqAsserted           bool  // symphony:export irqAsserted tracks whether the open-drain /IRQ output is currently asserted low.
 	t1PB7                 bool  // symphony:export t1PB7 holds Timer 1's internal PB7 flip-flop output state (driven onto PB7 when ACR[7]=1).
+	lastCA1               bool  // symphony:export lastCA1 indicates the previous Phi2 cycle level of CA1.
+	lastCA2               bool  // symphony:export lastCA2 indicates the previous Phi2 cycle level of CA2.
 	ca2Out                bool  // symphony:export ca2Out holds the current CA2 output latch level when PCR[3]=1.
+	ca2PulsePending       bool  // symphony:export ca2PulsePending reports whether a CA2 pulse is pending.
+	lastCB1               bool  // symphony:export lastCB1 indicates the previous Phi2 cycle level of CB1.
+	lastCB2               bool  // symphony:export lastCB2 indicates the previous Phi2 cycle level of CB2.
 	cb2Out                bool  // symphony:export cb2Out holds the current CB2 output latch level when PCR[7]=1 and SR is disabled.
-	ca2PulsePending       bool
-	cb2PulsePending       bool
-	lastCA1               bool // symphony:export lastCA1 indicates the previous Phi2 cycle level of CA1.
-	lastCA2               bool // symphony:export lastCA2 indicates the previous Phi2 cycle level of CA2.
-	lastCB1               bool // symphony:export lastCB1 indicates the previous Phi2 cycle level of CB1.
-	lastCB2               bool // symphony:export lastCB2 indicates the previous Phi2 cycle level of CB2.
-	lastPB6               bool // symphony:export lastPB6 indicates the previous Phi2 cycle level of PB6.
+	cb2PulsePending       bool  // symphony:export cb2PulsePending reports whether a CB2 pulse is pending.
+	lastPB6               bool  // symphony:export lastPB6 indicates the previous Phi2 cycle level of PB6.
 }
 
 // NewVIA initializes and registers a new MOS 6522 VIA component and its internal Timer 1, Timer 2, and ShiftRegister subcomponents.
@@ -101,8 +101,8 @@ func NewVIA(parent references.IComponent, factory references.IComponentFactory, 
 		cb2Out:        true,
 	}
 	v.reflect = NewVIAReflect(v, factory, parent, Identifier(), instance, references.IdIMos6522(v, label, instance))
-	v.timer0 = NewTimer(v, v.GetFactory(), label, 0)
-	v.timer1 = NewTimer(v, v.GetFactory(), label, 1)
+	v.timer1 = NewTimer(v, v.GetFactory(), label, 0)
+	v.timer2 = NewTimer(v, v.GetFactory(), label, 1)
 	v.shiftRegister = NewShiftRegister(v, v.GetFactory(), label, 0)
 	return v
 }
@@ -196,8 +196,8 @@ func (v *VIA) Reset() {
 	v.cb2PulsePending = false
 	v.irqAsserted = false
 
-	v.timer0.Reset()
 	v.timer1.Reset()
+	v.timer2.Reset()
 	// ShiftRegister.Reset() also releases CB1 and CB2 high via socket callbacks.
 	v.shiftRegister.Reset()
 
@@ -311,18 +311,18 @@ func (v *VIA) Emulate() {
 
 	// Timer 2 clock selection: Phi2 (ACR[5]=0) or falling edge on PB6 (ACR[5]=1).
 	t2ClockPulse := (v.acr&acrT2PulsePB6) == 0 || pb6Falling
-	v.timer1.SetClockPulse(t2ClockPulse)
+	v.timer2.SetClockPulse(t2ClockPulse)
 
-	v.timer0.Emulate()
 	v.timer1.Emulate()
+	v.timer2.Emulate()
 
 	// Timer 1 underflow handling.
-	if v.timer0.Underflow() {
+	if v.timer1.Underflow() {
 		freeRun := (v.acr & acrT1FreeRun) != 0
-		shouldFire := freeRun || v.timer0.Armed()
-		v.timer0.SetArmed(freeRun)
+		shouldFire := freeRun || v.timer1.Armed()
+		v.timer1.SetArmed(freeRun)
 		if freeRun {
-			v.timer0.Load()
+			v.timer1.Load()
 		}
 		if shouldFire {
 			if freeRun {
@@ -338,17 +338,17 @@ func (v *VIA) Emulate() {
 	}
 
 	// Timer 2 16-bit one-shot underflow handling (fires once per T2C-H write).
-	if v.timer1.Underflow() && v.timer1.Armed() {
-		v.timer1.SetArmed(false)
+	if v.timer2.Underflow() && v.timer2.Armed() {
+		v.timer2.SetArmed(false)
 		v.setIFR(ifrT2)
 	}
 
 	// Shift Register & T2 8-bit low-byte rate generator.
 	srMode := v.srMode()
 	t2LowTick := false
-	if IsT2ClockMode(srMode) && v.timer1.LowUnderflow() {
+	if IsT2ClockMode(srMode) && v.timer2.LowUnderflow() {
 		t2LowTick = true
-		v.timer1.LoadLow()
+		v.timer2.LoadLow()
 	}
 	if srMode != srModeDisabled {
 		if v.shiftRegister.Step(srMode, t2LowTick, extCB1Rising) {
@@ -360,6 +360,88 @@ func (v *VIA) Emulate() {
 // EmulationRequired reports that VIA requires per-Phi2-cycle stepping.
 func (v *VIA) EmulationRequired() bool {
 	return true
+}
+
+// createWriteRegister builds the 16 register write handlers ($00..$0F).
+func (v *VIA) createWriteRegister() [RegisterCount]func(uint8) {
+	var writes [RegisterCount]func(uint8)
+	// $00 ORB: updates Output Register B, clears CB1/CB2 flags, and triggers CB2 handshake/pulse output.
+	writes[0x0] = v.WriteORB
+	// $01 ORA (with handshake): updates Output Register A, clears CA1/CA2 flags, and triggers CA2 handshake/pulse output.
+	writes[0x1] = v.WriteORA
+	// $02 DDRB: updates Data Direction Register B.
+	writes[0x2] = v.WriteDDRB
+	// $03 DDRA: updates Data Direction Register A.
+	writes[0x3] = v.WriteDDRA
+	// $04 T1C-L: writes T1 low-order latch only (no counter load, no IFR change).
+	writes[0x4] = v.timer1.SetLatchLow
+	// $05 T1C-H: writes T1 high-order latch, loads T1 counter, arms T1, drives PB7 low (when ACR[7]=1), and clears IFR[6].
+	writes[0x5] = v.WriteT1CounterHigh
+	// $06 T1L-L: writes T1 low-order latch only.
+	writes[0x6] = v.timer1.SetLatchLow
+	// $07 T1L-H: writes T1 high-order latch AND clears T1 interrupt flag (IFR bit 6) without reloading T1 counter.
+	writes[0x7] = v.WriteT1LowHigh
+	// $08 T2L-L: writes T2 8-bit low-order latch only.
+	writes[0x8] = v.timer2.SetLatchLow
+	// $09 T2C-H: loads T2 counter with (data << 8) | T2L-L, arms T2 one-shot interrupt, and clears IFR[5].
+	writes[0x9] = v.WriteT2CounterHigh
+	// $0A SR: writes Shift Register, clears IFR[2], and triggers/arms shifting when ACR[4:2] != 0.
+	writes[0xa] = v.WriteSR
+	// $0B ACR: updates Auxiliary Control Register (latching, SR mode, T2 clock, T1 mode & PB7 output enable).
+	writes[0xb] = v.WriteACR
+	// $0C PCR: updates Peripheral Control Register and drives CA2/CB2 output modes.
+	writes[0xc] = v.WritePCR
+	// $0D IFR: writing 1s to bits 0..6 clears the corresponding interrupt flags and re-evaluates /IRQ.
+	writes[0xd] = v.WriteIFR
+	// $0E IER: bit 7 = 1 enables selected bits 0..6; bit 7 = 0 disables selected bits 0..6; re-evaluates /IRQ.
+	writes[0xe] = v.WriteIER
+	// $0F ORA_NH (no handshake): updates Output Register A without clearing CA1/CA2 flags or pulsing CA2.
+	writes[0xf] = v.WriteORANH
+	return writes
+}
+
+// createReadRegister builds the 16 register read handlers ($00..$0F).
+func (v *VIA) createReadRegister() [RegisterCount]func() uint8 {
+	var reads [RegisterCount]func() uint8
+	// $00 IRB: reads ORB for output pins, latched/live pins for input pins (plus T1 PB7 if ACR[7]=1), and clears CB1/CB2 flags.
+	reads[0x0] = v.ReadORB
+	// $01 IRA (with handshake): reads latched/live Port A pads, then clears CA1/CA2 flags and triggers CA2 handshake/pulse.
+	reads[0x1] = v.ReadPortAPads
+	reads[0x2] = v.ReadDDRB
+	reads[0x3] = v.ReadDDRA
+	// $04 T1C-L: clears T1 interrupt flag (IFR[6]), updates /IRQ, and returns T1 low-order counter.
+	reads[0x4] = v.ReadT1CounterLow
+	reads[0x5] = v.timer1.CounterHigh
+	reads[0x6] = v.timer1.LatchLow
+	reads[0x7] = v.timer1.LatchHigh
+	// $08 T2C-L: clears T2 interrupt flag (IFR[5]), updates /IRQ, and returns T2 low-order counter.
+	reads[0x8] = v.ReadT2CounterLow
+	reads[0x9] = v.timer2.CounterHigh
+	// $0A SR: clears SR interrupt flag (IFR[2]), updates /IRQ, triggers shifting when ACR[4:2] != 0, and returns SR.
+	reads[0xa] = v.ReadSR
+	reads[0xb] = v.ReadACR
+	reads[0xc] = v.ReadPCR
+	// $0D IFR: bit 7 is 1 iff ((IFR & IER & 0x7F) != 0).
+	reads[0xd] = v.ReadIFF
+	// $0E IER: bit 7 always reads as 1 on MOS 6522.
+	reads[0xe] = v.ReadIER
+	// $0F IRA_NH (no handshake): reads latched/live Port A pads without clearing CA1/CA2 flags or pulsing CA2.
+	reads[0xf] = v.ReadPortAValue
+	return reads
+}
+
+// ReadORB $00 IRB: reads ORB for output pins, latched/live pins for input pins (plus T1 PB7 if ACR[7]=1), and clears CB1/CB2 flags.
+func (v *VIA) ReadORB() uint8 {
+	val := v.readPortBValue()
+	v.onPortBHandshakeAccess(false)
+	return val
+}
+
+// ReadPortAPads $01 IRA (with handshake): reads latched/live Port A pads, then clears CA1/CA2 flags and triggers CA2 handshake/pulse.
+func (v *VIA) ReadPortAPads() uint8 {
+	val := v.ReadPortAValue()
+	v.onPortAHandshakeAccess()
+	return val
 }
 
 // ReadDDRA returns Data Direction Register A (DDRA).
@@ -392,185 +474,163 @@ func (v *VIA) ReadPCR() uint8 {
 	return v.pcr
 }
 
-// createWriteRegister builds the 16 register write handlers ($00..$0F).
-func (v *VIA) createWriteRegister() [RegisterCount]func(uint8) {
-	var writes [RegisterCount]func(uint8)
-	// $00 ORB: updates Output Register B, clears CB1/CB2 flags, and triggers CB2 handshake/pulse output.
-	writes[0x0] = func(data uint8) {
-		v.prb = data
-		v.signalEffectivePRB()
-		v.onPortBHandshakeAccess(true)
-	}
-	// $01 ORA (with handshake): updates Output Register A, clears CA1/CA2 flags, and triggers CA2 handshake/pulse output.
-	writes[0x1] = func(data uint8) {
-		v.pra = data
-		if v.socketSignalPRA != nil {
-			v.socketSignalPRA(v.pra)
-		}
-		v.onPortAHandshakeAccess()
-	}
-	// $02 DDRB: updates Data Direction Register B.
-	writes[0x2] = func(data uint8) {
-		v.ddrb = data
-		if v.socketSignalDDRB != nil {
-			v.socketSignalDDRB(v.ddrb)
-		}
-	}
-	// $03 DDRA: updates Data Direction Register A.
-	writes[0x3] = func(data uint8) {
-		v.ddra = data
-		if v.socketSignalDDRA != nil {
-			v.socketSignalDDRA(v.ddra)
-		}
-	}
-	// $04 T1C-L: writes T1 low-order latch only (no counter load, no IFR change).
-	writes[0x4] = v.timer0.SetLatchLow
-	// $05 T1C-H: writes T1 high-order latch, loads T1 counter, arms T1, drives PB7 low (when ACR[7]=1), and clears IFR[6].
-	writes[0x5] = func(data uint8) {
-		v.timer0.SetLatchHigh(data)
-		v.timer0.Load()
-		v.timer0.Arm()
-		prevPB7 := v.t1PB7
-		v.t1PB7 = false
-		if (v.acr&acrT1PB7Enable) != 0 && prevPB7 {
-			v.signalEffectivePRB()
-		}
-		v.clearIFR(ifrT1)
-	}
-	// $06 T1L-L: writes T1 low-order latch only.
-	writes[0x6] = v.timer0.SetLatchLow
-	// $07 T1L-H: writes T1 high-order latch AND clears T1 interrupt flag (IFR bit 6) without reloading T1 counter.
-	writes[0x7] = func(data uint8) {
-		v.timer0.SetLatchHigh(data)
-		v.clearIFR(ifrT1)
-	}
-	// $08 T2L-L: writes T2 8-bit low-order latch only.
-	writes[0x8] = v.timer1.SetLatchLow
-	// $09 T2C-H: loads T2 counter with (data << 8) | T2L-L, arms T2 one-shot interrupt, and clears IFR[5].
-	writes[0x9] = func(data uint8) {
-		v.timer1.SetLatchHigh(data)
-		v.timer1.Load()
-		v.timer1.Arm()
-		v.clearIFR(ifrT2)
-	}
-	// $0A SR: writes Shift Register, clears IFR[2], and triggers/arms shifting when ACR[4:2] != 0.
-	writes[0xa] = func(data uint8) {
-		v.shiftRegister.Set(data)
-		v.clearIFR(ifrSR)
-		v.shiftRegister.Trigger(v.srMode())
-	}
-	// $0B ACR: updates Auxiliary Control Register (latching, SR mode, T2 clock, T1 mode & PB7 output enable).
-	writes[0xb] = func(data uint8) {
-		oldACR := v.acr
-		oldSRMode := (oldACR >> 2) & 0x07
-		v.acr = data
-		newSRMode := v.srMode()
-		if oldSRMode != newSRMode {
-			wasInternalCB1 := IsInternalClockMode(oldSRMode)
-			nowInternalCB1 := IsInternalClockMode(newSRMode)
-			v.shiftRegister.OnModeChange(oldSRMode, newSRMode)
-			if wasInternalCB1 && !nowInternalCB1 {
-				// Re-synchronize the external CB1 edge detector immediately after releasing internal CB1 drive.
-				if v.socketReadCB1 != nil {
-					v.lastCB1 = v.socketReadCB1()
-				} else {
-					v.lastCB1 = true
-				}
-			}
-			if oldSRMode != srModeDisabled && newSRMode == srModeDisabled {
-				v.applyPCRControlOutputs(v.ca2Mode(), v.cb2Mode(), true)
-			}
-		}
-		if (oldACR & acrT1PB7Enable) != (data & acrT1PB7Enable) {
-			v.signalEffectivePRB()
-		}
-	}
-	// $0C PCR: updates Peripheral Control Register and drives CA2/CB2 output modes.
-	writes[0xc] = func(data uint8) {
-		prevCA2Mode := v.ca2Mode()
-		prevCB2Mode := v.cb2Mode()
-		v.pcr = data
-		if v.socketSignalPCR != nil {
-			v.socketSignalPCR(v.pcr)
-		}
-		v.applyPCRControlOutputs(prevCA2Mode, prevCB2Mode, false)
-	}
-	// $0D IFR: writing 1s to bits 0..6 clears the corresponding interrupt flags and re-evaluates /IRQ.
-	writes[0xd] = func(data uint8) {
-		v.clearIFR(data)
-	}
-	// $0E IER: bit 7 = 1 enables selected bits 0..6; bit 7 = 0 disables selected bits 0..6; re-evaluates /IRQ.
-	writes[0xe] = func(data uint8) {
-		if (data & bit7) != 0 {
-			v.ier |= data & ifrMask
-		} else {
-			v.ier &^= data & ifrMask
-		}
-		v.updateIRQ()
-	}
-	// $0F ORA_NH (no handshake): updates Output Register A without clearing CA1/CA2 flags or pulsing CA2.
-	writes[0xf] = func(data uint8) {
-		v.pra = data
-		if v.socketSignalPRA != nil {
-			v.socketSignalPRA(v.pra)
-		}
-	}
-	return writes
+// ReadT1CounterLow $04 T1C-L: clears T1 interrupt flag (IFR[6]), updates /IRQ, and returns T1 low-order counter.
+func (v *VIA) ReadT1CounterLow() uint8 {
+	v.clearIFR(ifrT1)
+	return v.timer1.CounterLow()
 }
 
-// createReadRegister builds the 16 register read handlers ($00..$0F).
-func (v *VIA) createReadRegister() [RegisterCount]func() uint8 {
-	var reads [RegisterCount]func() uint8
-	// $00 IRB: reads ORB for output pins, latched/live pins for input pins (plus T1 PB7 if ACR[7]=1), and clears CB1/CB2 flags.
-	reads[0x0] = func() uint8 {
-		val := v.readPortBValue()
-		v.onPortBHandshakeAccess(false)
-		return val
+// ReadT2CounterLow $08 T2C-L: clears T2 interrupt flag (IFR[5]), updates /IRQ, and returns T2 low-order counter.
+func (v *VIA) ReadT2CounterLow() uint8 {
+	v.clearIFR(ifrT2)
+	return v.timer2.CounterLow()
+}
+
+// ReadSR $0A SR: clears SR interrupt flag (IFR[2]), updates /IRQ, triggers shifting when ACR[4:2] != 0, and returns SR.
+func (v *VIA) ReadSR() uint8 {
+	val := v.shiftRegister.Get()
+	v.clearIFR(ifrSR)
+	v.shiftRegister.Trigger(v.srMode())
+	return val
+}
+
+// ReadIFF $0D IFR: bit 7 is 1 iff ((IFR & IER & 0x7F) != 0).
+func (v *VIA) ReadIFF() uint8 {
+	flags := v.ifr & ifrMask
+	if (flags & v.ier) != 0 {
+		return flags | ifrIRQ
 	}
-	// $01 IRA (with handshake): reads latched/live Port A pads, then clears CA1/CA2 flags and triggers CA2 handshake/pulse.
-	reads[0x1] = func() uint8 {
-		val := v.readPortAValue()
-		v.onPortAHandshakeAccess()
-		return val
+	return flags
+}
+
+// ReadIER $0E IER: bit 7 always reads as 1 on MOS 6522.
+func (v *VIA) ReadIER() uint8 {
+	return (v.ier & ifrMask) | bit7
+}
+
+// WriteORB $00 ORB: updates Output Register B, clears CB1/CB2 flags, and triggers CB2 handshake/pulse output.
+func (v *VIA) WriteORB(data uint8) {
+	v.prb = data
+	v.signalEffectivePRB()
+	v.onPortBHandshakeAccess(true)
+}
+
+// WriteORA $01 ORA (with handshake): updates Output Register A, clears CA1/CA2 flags, and triggers CA2 handshake/pulse output.
+func (v *VIA) WriteORA(data uint8) {
+	v.pra = data
+	if v.socketSignalPRA != nil {
+		v.socketSignalPRA(v.pra)
 	}
-	reads[0x2] = v.ReadDDRB
-	reads[0x3] = v.ReadDDRA
-	// $04 T1C-L: clears T1 interrupt flag (IFR[6]), updates /IRQ, and returns T1 low-order counter.
-	reads[0x4] = func() uint8 {
-		v.clearIFR(ifrT1)
-		return v.timer0.CounterLow()
+	v.onPortAHandshakeAccess()
+}
+
+// WriteDDRB $02 DDRB: updates Data Direction Register B.
+func (v *VIA) WriteDDRB(data uint8) {
+	v.ddrb = data
+	if v.socketSignalDDRB != nil {
+		v.socketSignalDDRB(v.ddrb)
 	}
-	reads[0x5] = v.timer0.CounterHigh
-	reads[0x6] = v.timer0.LatchLow
-	reads[0x7] = v.timer0.LatchHigh
-	// $08 T2C-L: clears T2 interrupt flag (IFR[5]), updates /IRQ, and returns T2 low-order counter.
-	reads[0x8] = func() uint8 {
-		v.clearIFR(ifrT2)
-		return v.timer1.CounterLow()
+}
+
+// WriteDDRA $03 DDRA: updates Data Direction Register A.
+func (v *VIA) WriteDDRA(data uint8) {
+	v.ddra = data
+	if v.socketSignalDDRA != nil {
+		v.socketSignalDDRA(v.ddra)
 	}
-	reads[0x9] = v.timer1.CounterHigh
-	// $0A SR: clears SR interrupt flag (IFR[2]), updates /IRQ, triggers shifting when ACR[4:2] != 0, and returns SR.
-	reads[0xa] = func() uint8 {
-		val := v.shiftRegister.Get()
-		v.clearIFR(ifrSR)
-		v.shiftRegister.Trigger(v.srMode())
-		return val
+}
+
+// WriteT1CounterHigh $05 T1C-H: writes T1 high-order latch, loads T1 counter, arms T1, drives PB7 low (when ACR[7]=1), and clears IFR[6].
+func (v *VIA) WriteT1CounterHigh(data uint8) {
+	v.timer1.SetLatchHigh(data)
+	v.timer1.Load()
+	v.timer1.Arm()
+	prevPB7 := v.t1PB7
+	v.t1PB7 = false
+	if (v.acr&acrT1PB7Enable) != 0 && prevPB7 {
+		v.signalEffectivePRB()
 	}
-	reads[0xb] = v.ReadACR
-	reads[0xc] = v.ReadPCR
-	// $0D IFR: bit 7 is 1 iff ((IFR & IER & 0x7F) != 0).
-	reads[0xd] = func() uint8 {
-		flags := v.ifr & ifrMask
-		if (flags & v.ier) != 0 {
-			return flags | ifrIRQ
+	v.clearIFR(ifrT1)
+}
+
+// WriteT1LowHigh $07 T1L-H: writes T1 high-order latch AND clears T1 interrupt flag (IFR bit 6) without reloading T1 counter.
+func (v *VIA) WriteT1LowHigh(data uint8) {
+	v.timer1.SetLatchHigh(data)
+	v.clearIFR(ifrT1)
+}
+
+// WriteT2CounterHigh $09 T2C-H: loads T2 counter with (data << 8) | T2L-L, arms T2 one-shot interrupt, and clears IFR[5].
+func (v *VIA) WriteT2CounterHigh(data uint8) {
+	v.timer2.SetLatchHigh(data)
+	v.timer2.Load()
+	v.timer2.Arm()
+	v.clearIFR(ifrT2)
+}
+
+// WriteSR $0A SR: writes Shift Register, clears IFR[2], and triggers/arms shifting when ACR[4:2] != 0.
+func (v *VIA) WriteSR(data uint8) {
+	v.shiftRegister.Set(data)
+	v.clearIFR(ifrSR)
+	v.shiftRegister.Trigger(v.srMode())
+}
+
+// WriteIFR $0D IFR: writing 1s to bits 0..6 clears the corresponding interrupt flags and re-evaluates /IRQ.
+func (v *VIA) WriteIFR(data uint8) {
+	v.clearIFR(data)
+}
+
+// WriteIER $0E IER: bit 7 = 1 enables selected bits 0..6; bit 7 = 0 disables selected bits 0..6; re-evaluates /IRQ.
+func (v *VIA) WriteIER(data uint8) {
+	if (data & bit7) != 0 {
+		v.ier |= data & ifrMask
+	} else {
+		v.ier &^= data & ifrMask
+	}
+	v.updateIRQ()
+}
+
+// WriteORANH $0F ORA_NH (no handshake): updates Output Register A without clearing CA1/CA2 flags or pulsing CA2.
+func (v *VIA) WriteORANH(data uint8) {
+	v.pra = data
+	if v.socketSignalPRA != nil {
+		v.socketSignalPRA(v.pra)
+	}
+}
+
+// WriteACR $0B ACR: updates Auxiliary Control Register (latching, SR mode, T2 clock, T1 mode & PB7 output enable).
+func (v *VIA) WriteACR(data uint8) {
+	oldACR := v.acr
+	oldSRMode := (oldACR >> 2) & 0x07
+	v.acr = data
+	newSRMode := v.srMode()
+	if oldSRMode != newSRMode {
+		wasInternalCB1 := IsInternalClockMode(oldSRMode)
+		nowInternalCB1 := IsInternalClockMode(newSRMode)
+		v.shiftRegister.OnModeChange(oldSRMode, newSRMode)
+		if wasInternalCB1 && !nowInternalCB1 {
+			// Re-synchronize the external CB1 edge detector immediately after releasing internal CB1 drive.
+			if v.socketReadCB1 != nil {
+				v.lastCB1 = v.socketReadCB1()
+			} else {
+				v.lastCB1 = true
+			}
 		}
-		return flags
+		if oldSRMode != srModeDisabled && newSRMode == srModeDisabled {
+			v.applyPCRControlOutputs(v.ca2Mode(), v.cb2Mode(), true)
+		}
 	}
-	// $0E IER: bit 7 always reads as 1 on MOS 6522.
-	reads[0xe] = func() uint8 {
-		return (v.ier & ifrMask) | bit7
+	if (oldACR & acrT1PB7Enable) != (data & acrT1PB7Enable) {
+		v.signalEffectivePRB()
 	}
-	// $0F IRA_NH (no handshake): reads latched/live Port A pads without clearing CA1/CA2 flags or pulsing CA2.
-	reads[0xf] = v.readPortAValue
-	return reads
+}
+
+// WritePCR $0C PCR: updates Peripheral Control Register and drives CA2/CB2 output modes.
+func (v *VIA) WritePCR(data uint8) {
+	prevCA2Mode := v.ca2Mode()
+	prevCB2Mode := v.cb2Mode()
+	v.pcr = data
+	if v.socketSignalPCR != nil {
+		v.socketSignalPCR(v.pcr)
+	}
+	v.applyPCRControlOutputs(prevCA2Mode, prevCB2Mode, false)
 }
