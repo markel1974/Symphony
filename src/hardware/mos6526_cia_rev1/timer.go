@@ -88,9 +88,11 @@ type Timer struct {
 	underflowIn        bool   // symphony:export underflowIn indicates whether the timer underflow input signal is active or not.
 	underflowOut       bool   // symphony:export underflowOut indicates the current state of the underflow output signal for the Timer instance.
 	underflowSync      bool   // symphony:export underflowSync latches Timer A underflow for one-cycle cascade sync delay.
-	countModes         []func(bool) bool
-	stateFns           []func()
+	countModes         [1 << 8]func(bool) bool
+	stateFns           [1 << 8]func()
 }
+
+const maxState = 1 << 2
 
 // NewTimer initializes and returns a new Timer instance with the given parentId and suffix.
 // The Timer is set to its default state and its Reset method is called to ensure initialization.
@@ -114,8 +116,8 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 		underflowIn:        false,
 		underflowOut:       false,
 		underflowSync:      false,
-		countModes:         make([]func(bool) bool, 1<<8),
-		stateFns:           make([]func(), 1<<8),
+		//countModes:         make([]func(bool) bool, 1<<8),
+		//stateFns:           make([]func(), 1<<8),
 	}
 
 	for i := range m.stateFns {
@@ -269,6 +271,14 @@ func (m *Timer) setCountMode(countMode uint8) {
 // one-cycle cascade delay, and applies any pending control register change.
 func (m *Timer) Emulate() {
 	m.underflowOut = false
+
+	// Fast path: timer stopped with no pending CR change. The stop state handler is a
+	// no-op, so only the per-cycle latches need updating (same result as the full path).
+	if m.timerState == timerStop && !m.crNewPending {
+		m.cntPulse = false
+		m.underflowSync = m.underflowIn
+		return
+	}
 
 	m.stateFns[m.timerState]()
 
