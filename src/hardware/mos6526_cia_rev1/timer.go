@@ -72,15 +72,15 @@ type Timer struct {
 	reflect            *TimerReflect
 	underflowOutSignal *signals.Signal
 	//countFn            func(bool) bool
-	cr            uint8 // symphony:export cr represents a configuration register or a control register as an unsigned 8-bit integer.
-	crNew         uint8 // symphony:export crNew represents a new configuration register with an 8-bit unsigned integer value.
-	crNewPending  bool  // symphony:export crNewPending indicates whether a new change request is in a pending state.
-	wasStarted    bool
+	cr            uint8  // symphony:export cr represents a configuration register or a control register as an unsigned 8-bit integer.
+	crNew         uint8  // symphony:export crNew represents a new configuration register with an 8-bit unsigned integer value.
+	crNewPending  bool   // symphony:export crNewPending indicates whether a new change request is in a pending state.
+	wasStarted    bool   // symphony:export wasStarted holds the START bit state before the pending control register write, used to detect the START 0->1 edge.
 	timer         uint16 // symphony:export timer represents a 16-bit unsigned integer used for timing or count-related operations.
 	timerLatch    uint16 // symphony:export timerLatch is a 16-bit value used to store the latch for a timer mechanism.
 	timerState    uint8  // symphony:export timerState represents the current state of a timer, encoded as an unsigned 8-bit integer.
 	countMode     uint8  // symphony:export countMode represents the mode or operation type for counting, defined as an unsigned 8-bit integer.
-	countModeNew  uint8
+	countModeNew  uint8  // symphony:export countModeNew holds the count mode of the pending control register write, applied on the next cycle.
 	toggleMode    bool   // symphony:export toggleMode indicates whether the current mode is toggled on or off.
 	timerLatchLow uint16 // symphony:export timerLatchLow stores the lower 16 bits of the timer latch value used for timing or counting operations.
 	cntPulse      bool   // symphony:export cntPulse indicates whether the pulse counter is enabled or active.

@@ -366,16 +366,16 @@ func TestStaleCNTPulseExpiryInWaitAndPhi2Modes(t *testing.T) {
 func TestTODDividerResetFreezeAnd12HourAMPM(t *testing.T) {
 	cia, sock := newTestCIA(t)
 
-	// Unhalt TOD after Reset with CRA bit 7 = 0 (60 Hz ÷6 prescaler = 118,230 cycles on 50 Hz PAL mains).
+	// Unhalt TOD after Reset with CRA bit 7 = 0 (60 Hz ÷6 prescaler = 118,230 cycles with the default 50 Hz TOD pin).
 	cia.WriteRegister(0x08, 0x00)
-	for i := 0; i < dividerPAL; i++ {
+	for i := 0; i < defaultTODDivider50Hz; i++ {
 		cia.Emulate()
 	}
 	// At 98,525 cycles (< 118,230), 60 Hz prescaler on 50 Hz mains must NOT have ticked yet!
 	if tenths := cia.ReadRegister(0x08); tenths != 0x00 {
 		t.Fatalf("TOD in 60Hz prescaler mode ticked before 118,230 cycles: tenths=%#02x", tenths)
 	}
-	for i := dividerPAL; i < dividerNTSC; i++ {
+	for i := defaultTODDivider50Hz; i < defaultTODDivider60Hz; i++ {
 		cia.Emulate()
 	}
 	if tenths := cia.ReadRegister(0x08); tenths != 0x01 {
@@ -424,7 +424,7 @@ func TestTODDividerResetFreezeAnd12HourAMPM(t *testing.T) {
 	if latchedHr := cia.ReadRegister(0x0B); latchedHr != 0x11 {
 		t.Fatalf("latchedHr=%#02x, want 0x11", latchedHr)
 	}
-	for i := 50000; i < dividerPAL; i++ {
+	for i := 50000; i < defaultTODDivider50Hz; i++ {
 		cia.Emulate()
 	}
 

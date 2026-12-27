@@ -26,7 +26,7 @@ type TOD struct {
 	almSec         uint8 // symphony:export almSec represents the seconds value for the alarm time.
 	almMin         uint8 // symphony:export almMin represents the minutes value for the alarm time.
 	almHr          uint8 // symphony:export almHr represents the hour value for the alarm time.
-	alarmMatched   bool
+	alarmMatched   bool  // symphony:export alarmMatched holds the last TOD == ALARM comparator result, used to detect its false -> true edge.
 }
 
 // NewTOD creates and returns a new instance of the TOD struct with the specified Id initialized.

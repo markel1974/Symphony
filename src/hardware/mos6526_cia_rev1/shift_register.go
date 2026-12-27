@@ -11,10 +11,10 @@ type ShiftRegister struct {
 	reflect        *ShiftRegisterReflect
 	register       uint8 // symphony:export register represents the 8-bit storage of the shift register, used for data shifting and processing.
 	counter        uint8 // symphony:export counter represents the remaining bits to be shifted in the 8-bit shift register during operation.
-	pendingData    uint8
-	hasPending     bool
-	inBits         uint8
-	outClockPhase  bool
+	pendingData    uint8 // symphony:export pendingData holds the next output byte written to SDR while a byte is still being shifted out (double buffer).
+	hasPending     bool  // symphony:export hasPending indicates whether pendingData holds a byte waiting to be shifted out.
+	inBits         uint8 // symphony:export inBits counts the bits shifted in from SP in input mode (a byte is complete at 8).
+	outClockPhase  bool  // symphony:export outClockPhase tracks the CNT output clock phase in output mode (true after a falling edge, false after a rising edge).
 	socketReadSP   func() bool
 	socketSignalSP func(bool)
 }
@@ -25,7 +25,7 @@ func NewShiftRegister(parent references.IComponent, factory references.IComponen
 		BaseComponent: component.NewBaseComponent(),
 	}
 	//s.BaseComponent.Register(factory, parent, "shiftRegister", instance, s, references.IdInternalComponent(label, instance, "ShiftRegister"))
-	//s.reflect = NewShiftRegisterReflect(factory, parent, label, instance, s)
+	s.reflect = NewShiftRegisterReflect(s, factory, parent, "shiftRegister", instance, references.IdInternalComponent(label, instance, "ShiftRegister"))
 	return s
 }
 

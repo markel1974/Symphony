@@ -11,21 +11,21 @@ const (
 )
 
 const (
-	// External mains clock fed into the TOD pin on the PAL C64 board (50 Hz at 985,248 Hz Phi2).
-	todMainsHzPAL     = 50
-	phi2HzPAL         = 985_248
-	todMainsCyclesPAL = phi2HzPAL / todMainsHzPAL // 19,705 Phi2 cycles per 50 Hz mains pulse
+	// Default clock relation between Phi2 and the external TOD input pin; the actual value is
+	// board dependent and is set through the todPinCycles property.
+	defaultPhi2Hz       = 985_248
+	defaultTODPinHz     = 50
+	defaultTODPinCycles = defaultPhi2Hz / defaultTODPinHz // 19,705 Phi2 cycles per TOD pin pulse
 
 	// CRA bit 7 selects the CIA's internal TOD prescaler applied to the TOD pin pulses:
-	//   - CRA bit 7 = 1 (50 Hz mode): ÷5 prescaler -> 5 pulses per 1/10 s (exact 0.100 s on 50 Hz mains)
-	//   - CRA bit 7 = 0 (60 Hz mode): ÷6 prescaler -> 6 pulses per 1/10 s (0.120 s on 50 Hz mains, 5/6 speed)
+	//   - CRA bit 7 = 1 (50 Hz mode): ÷5 prescaler -> 5 pulses per 1/10 s (exact 0.100 s with a 50 Hz TOD pin)
+	//   - CRA bit 7 = 0 (60 Hz mode): ÷6 prescaler -> 6 pulses per 1/10 s (exact 0.100 s with a 60 Hz TOD pin)
 	todPrescaler50Hz = 5
 	todPrescaler60Hz = 6
-	dividerPAL       = todMainsCyclesPAL * todPrescaler50Hz // 98,525 Phi2 cycles per 1/10 s (CRA bit 7 = 1)
-	dividerNTSC      = todMainsCyclesPAL * todPrescaler60Hz // 118,230 Phi2 cycles per 1/10 s (CRA bit 7 = 0)
 
-	// defaultTODPinCycles is the default TOD pin period (PAL C64 board); the actual value is board dependent.
-	defaultTODPinCycles = todMainsCyclesPAL
+	// Default Phi2 cycles per 1/10 s TOD tick with the default TOD pin period.
+	defaultTODDivider50Hz = defaultTODPinCycles * todPrescaler50Hz // 98,525 (CRA bit 7 = 1)
+	defaultTODDivider60Hz = defaultTODPinCycles * todPrescaler60Hz // 118,230 (CRA bit 7 = 0)
 )
 
 // IRQUnderflowTimerA represents the IRQ flag for underflow on Timer A.
@@ -68,8 +68,8 @@ type CIA struct {
 	icrIrqCycle           bool  // symphony:export icrIrqCycle indicates an ICR mask write enabled a pending source: /IRQ asserts in the next emulation cycle.
 	todClockDivider       int   // symphony:export todClockDivider determines the number of cycles before updating the internal Time of Day (TOD) clock.
 	todPinCycles          int   // symphony:export todPinCycles is the number of Phi2 cycles between two pulses on the external TOD input pin (board dependent).
-	cntPinLevel           bool
-	flagPinLevel          bool
+	cntPinLevel           bool  // symphony:export cntPinLevel holds the current level of the CNT pin (true = high), used to detect rising edges.
+	flagPinLevel          bool  // symphony:export flagPinLevel holds the current level of the active-low /FLAG input pin (true = high), used to detect falling edges.
 	label                 string
 	socketReadPortA       func(uint8, uint8, uint8, uint8) uint8
 	socketReadPortB       func(uint8, uint8, uint8, uint8) uint8
