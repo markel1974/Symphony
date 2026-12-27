@@ -39,6 +39,9 @@ func (v *VicSocket) ReadColorRam(addr uint16) uint8 {
 func (v *VicSocket) ReadCharRom(addr uint16) uint8 {
 	return 0xff
 }
+func (v *VicSocket) ReadCpuDataBus() uint8 {
+	return 0xff
+}
 func (v *VicSocket) IRQTrigger() {
 }
 func (v *VicSocket) IRQClearTrigger() {

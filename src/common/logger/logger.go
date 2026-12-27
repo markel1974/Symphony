@@ -147,7 +147,7 @@ func logWithSeverity(severity int, format string, a ...interface{}) {
 func buildFilename(in string, sep string) (string, bool) {
 	if fls := strings.Split(in, sep); len(fls) > 0 {
 		if len(fls) > 1 {
-			return fls[len(fls)-2] + string(os.PathSeparator) + fls[len(fls)-1], true
+			return fls[len(fls)-2] + sep + fls[len(fls)-1], true
 		}
 	}
 	return in, false

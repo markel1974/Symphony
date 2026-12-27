@@ -6,7 +6,6 @@ import (
 	"github.com/markel1974/symphony/src/nexus/vm/bytecode"
 	"github.com/markel1974/symphony/src/nexus/vm/handler"
 	"github.com/markel1974/symphony/src/nexus/vm/objects"
-	"github.com/markel1974/symphony/src/nexus/vm/objects/contracts"
 	"github.com/markel1974/symphony/src/nexus/vm/opcodes"
 )
 
@@ -77,7 +76,7 @@ func newTestCore(t *testing.T) *testCore {
 	// synthetic metadata object carrying the select-table layout. This lets
 	// OpSelect bind successfully; tests that exercise select behavior use the
 	// full VM pipeline (e2e tests) where metadata comes from compiled bytecode.
-	meta, ok := gk.NewBytecodeMeta(objects.FrameStatic, objects.FormatVersion, contracts.DefaultSequencerId).(*objects.BytecodeMeta)
+	meta, ok := gk.NewBytecodeMeta(objects.FrameStatic, objects.FormatVersion, nativeSeq.Id()).(*objects.BytecodeMeta)
 	if !ok {
 		t.Fatalf("NewBytecodeMeta did not return *objects.BytecodeMeta")
 	}
