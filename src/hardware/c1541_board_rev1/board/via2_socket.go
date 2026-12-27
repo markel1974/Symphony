@@ -32,7 +32,7 @@ type IDensityInput interface {
 // IReadElectronics is the read path seen by VIA2: the read shift register UD2
 // (through UC3 to Port A), the SYNC line (UC2 -> PB7) and the R/W̅ line (CB2).
 type IReadElectronics interface {
-	Q() uint8
+	ReadByte() uint8
 
 	BlockSync() bool
 
@@ -147,10 +147,10 @@ func (v *VIA2Socket) ReadPortA() uint8 {
 // LatchPortA latches UD2 into the Port A input latch: called on the falling edge
 // of !BYTE SYNC (CA1). In write mode UC3 is disabled and the latch keeps its value.
 func (v *VIA2Socket) LatchPortA() {
-	if v.writing || v.read == nil {
+	if v.writing {
 		return
 	}
-	v.paLatch = v.read.Q()
+	v.paLatch = v.read.ReadByte()
 }
 
 // ReadPortB reads the current state of Port B, applying control masks and the photocell state, and returns the result.
@@ -158,11 +158,10 @@ func (v *VIA2Socket) ReadPortB() uint8 {
 	prb := v.ReadPRB()
 	p := prb & noPhotocellControl
 	photocellState := v.mec.WriteProtectionState()
-	if v.read != nil && v.read.BlockSync() { // UC2 !BLOCK SYNC -> PB7 (active low)
+	if v.read.BlockSync() { // UC2 !BLOCK SYNC -> PB7 (active low)
 		return (p & syncArrivedControl) | photocellState
-	} else {
-		return (p | dataArrivedControl) | photocellState
 	}
+	return (p | dataArrivedControl) | photocellState
 }
 
 // ReadCA1 returns the state of the CA1 control line as a boolean value.
@@ -283,9 +282,8 @@ func (v *VIA2Socket) SignalPCR(pcr uint8) {
 	hc := pcr & 0xE0
 	v.writing = hc == 0xC0
 	v.mec.SetWrite(v.writing)
-	if v.read != nil {
-		v.read.SetReadWrite(v.writing) // R/W̅ -> UC2
-	}
+	v.read.SetReadWrite(v.writing) // R/W̅ -> UC2
+
 	//NOT CONNECTED
 	//if (pcr & 0x0E) == 0x0C {
 	//	v.WriteCB2(false)

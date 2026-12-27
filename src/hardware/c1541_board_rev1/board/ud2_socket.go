@@ -95,9 +95,6 @@ func (s *UD2Socket) insert(chip references.I74LS164) error {
 
 // Reset restores the chip power-on state with the static wiring: A and M̅R̅ high.
 func (s *UD2Socket) Reset() {
-	if s.chip == nil {
-		return
-	}
 	s.chip.Reset()
 	s.chip.SetA(true)
 	s.chip.SetMR(true)
@@ -110,7 +107,7 @@ func (s *UD2Socket) Reset() {
 // SetSerialClock drives CP from UF4 QB. On the rising edge UE4A/B take the
 // previous Q7 and UE4A, and UD2 shifts in the serial data of the cell just read.
 func (s *UD2Socket) SetSerialClock(level bool) {
-	if s.chip == nil || level == s.cp {
+	if level == s.cp {
 		return
 	}
 	s.cp = level
@@ -128,8 +125,8 @@ func (s *UD2Socket) SetReadWrite(write bool) {
 	s.evaluate()
 }
 
-// Q returns the UD2 outputs (seen through UC3 by VIA2 Port A).
-func (s *UD2Socket) Q() uint8 {
+// ReadByte returns the UD2 outputs (seen through UC3 by VIA2 Port A).
+func (s *UD2Socket) ReadByte() uint8 {
 	return s.q
 }
 

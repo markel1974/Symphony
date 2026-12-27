@@ -47,8 +47,8 @@ func TestUD2ShiftsBitsMSBFirst(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		clockUD2(s, h)
 	}
-	if s.Q() != 0x52 {
-		t.Fatalf("UD2 = %#x, want 0x52", s.Q())
+	if s.ReadByte() != 0x52 {
+		t.Fatalf("UD2 = %#x, want 0x52", s.ReadByte())
 	}
 }
 
@@ -95,7 +95,7 @@ type latchProbe struct {
 
 func (p *latchProbe) SetByteSync(level bool) {
 	if !level && p.level {
-		p.latched = append(p.latched, p.ud2.Q())
+		p.latched = append(p.latched, p.ud2.ReadByte())
 	}
 	p.level = level
 }
