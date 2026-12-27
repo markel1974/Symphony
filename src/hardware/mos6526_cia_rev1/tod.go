@@ -21,6 +21,7 @@ type TOD struct {
 	todShadow10ths int   // symphony:export todShadow10ths holds the shadowed value of the tenth-of-a-second register used during freeze operations.
 	todShadowSec   int   // symphony:export todShadowSec holds the shadowed value of the seconds register used during freeze operations of the TOD clock.
 	todShadowMin   int   // symphony:export todShadowMin holds the shadowed value of the minutes register used during freeze operations of the TOD clock.
+	todShadowHr    int   // symphony:export todShadowHr holds the shadowed value of the hours register used during freeze operations of the TOD clock.
 	alm10ths       uint8 // symphony:export alm10ths represents the tenths of a second value for the alarm time.
 	almSec         uint8 // symphony:export almSec represents the seconds value for the alarm time.
 	almMin         uint8 // symphony:export almMin represents the minutes value for the alarm time.
@@ -55,6 +56,7 @@ func (m *TOD) Reset() {
 	m.todShadow10ths = -1
 	m.todShadowSec = -1
 	m.todShadowMin = -1
+	m.todShadowHr = -1
 	m.alm10ths = 0
 	m.almSec = 0
 	m.almMin = 0
@@ -138,8 +140,12 @@ func (m *TOD) SetHour(alarm bool, data uint8) {
 	}
 }
 
-// ReadHour retrieves the current hour value from the TOD device and freezes the shadow registers state.
+// ReadHour retrieves the hour value from the TOD and latches all TOD registers until 10ths is read.
+// While latched, repeated hour reads return the latched value.
 func (m *TOD) ReadHour() uint8 {
+	if m.todShadowHr >= 0 {
+		return uint8(m.todShadowHr)
+	}
 	v := m.todHr
 	m.freeze()
 	return v
@@ -178,6 +184,7 @@ func (m *TOD) freeze() {
 	m.todShadow10ths = int(m.tod10ths)
 	m.todShadowSec = int(m.todSec)
 	m.todShadowMin = int(m.todMin)
+	m.todShadowHr = int(m.todHr)
 }
 
 // unfreeze clears the shadow registers for tenths, seconds, and minutes, restoring real-time tracking for these values.
@@ -185,6 +192,7 @@ func (m *TOD) unfreeze() {
 	m.todShadow10ths = -1
 	m.todShadowSec = -1
 	m.todShadowMin = -1
+	m.todShadowHr = -1
 }
 
 // Update processes the TOD counter, increments time fields with equality-comparator carries,

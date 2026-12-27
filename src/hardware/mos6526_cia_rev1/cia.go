@@ -23,6 +23,9 @@ const (
 	todPrescaler60Hz = 6
 	dividerPAL       = todMainsCyclesPAL * todPrescaler50Hz // 98,525 Phi2 cycles per 1/10 s (CRA bit 7 = 1)
 	dividerNTSC      = todMainsCyclesPAL * todPrescaler60Hz // 118,230 Phi2 cycles per 1/10 s (CRA bit 7 = 0)
+
+	// defaultTODPinCycles is the default TOD pin period (PAL C64 board); the actual value is board dependent.
+	defaultTODPinCycles = todMainsCyclesPAL
 )
 
 // IRQUnderflowTimerA represents the IRQ flag for underflow on Timer A.
@@ -62,7 +65,9 @@ type CIA struct {
 	irqMask               uint8 // symphony:export irqMask defines the interrupt control mask used to enable or disable specific interrupt sources within the CIA.
 	timerAIrqCycle        bool  // symphony:export timerAIrqCycle indicates whether an interrupt request should be triggered in the next cycle for Timer A.
 	timerBIrqCycle        bool  // symphony:export timerBIrqCycle indicates if Timer B's interrupt request will be triggered in the next emulation cycle.
+	icrIrqCycle           bool  // symphony:export icrIrqCycle indicates an ICR mask write enabled a pending source: /IRQ asserts in the next emulation cycle.
 	todClockDivider       int   // symphony:export todClockDivider determines the number of cycles before updating the internal Time of Day (TOD) clock.
+	todPinCycles          int   // symphony:export todPinCycles is the number of Phi2 cycles between two pulses on the external TOD input pin (board dependent).
 	cntPinLevel           bool
 	flagPinLevel          bool
 	label                 string
@@ -84,6 +89,7 @@ func NewCIA(parent references.IComponent, factory references.IComponentFactory, 
 		tod:           nil,
 		timerA:        nil,
 		timerB:        nil,
+		todPinCycles:  defaultTODPinCycles,
 		label:         label,
 	}
 	//m.BaseComponent.Register(factory, parent, Identifier(), instance, m, references.IdIMos6526(m, label, instance))
@@ -143,6 +149,10 @@ func (m *CIA) Emulate() {
 		m.timerBIrqCycle = false //next cycle trigger
 		m.irqTrigger()
 	}
+	if m.icrIrqCycle {
+		m.icrIrqCycle = false //next cycle trigger
+		m.irqTrigger()
+	}
 	//m.timerAIrqCycle = false
 	//m.timerBIrqCycle = false
 	m.timerA.Emulate()
@@ -159,12 +169,13 @@ func (m *CIA) Emulate() {
 	}
 }
 
-// currentTODDivider returns the Phi2 cycle period per 1/10s TOD tick according to CRA bit 7 (50/60 Hz prescaler).
+// currentTODDivider returns the Phi2 cycle period per 1/10s TOD tick: the TOD pin period multiplied by
+// the internal prescaler selected by CRA bit 7 (÷5 in 50 Hz mode, ÷6 in 60 Hz mode).
 func (m *CIA) currentTODDivider() int {
 	if m.timerA != nil && m.timerA.GetRTC() {
-		return dividerPAL
+		return m.todPinCycles * todPrescaler50Hz
 	}
-	return dividerNTSC
+	return m.todPinCycles * todPrescaler60Hz
 }
 
 // EmulationRequired returns true indicating that emulation is necessary for this CIA instance.
@@ -214,6 +225,7 @@ func (m *CIA) Reset() {
 	m.irqMask = 0
 	m.timerAIrqCycle = false
 	m.timerBIrqCycle = false
+	m.icrIrqCycle = false
 	m.cntPinLevel = true
 	m.flagPinLevel = true
 	m.timerA.Reset()
@@ -371,6 +383,7 @@ func (m *CIA) ReadICR() uint8 {
 	m.icr = 0
 	m.timerAIrqCycle = false
 	m.timerBIrqCycle = false
+	m.icrIrqCycle = false
 	if icr != 0 {
 		m.socketIRQClearTrigger()
 	}
@@ -401,17 +414,23 @@ func (m *CIA) WriteDDRB(data uint8) {
 	m.socketSignalDDRB(m.ddrB)
 }
 
-// WriteSDR writes an 8-bit value to the SDR (Serial Data Register) and queues or starts shifting in output mode.
+// WriteSDR writes an 8-bit value to the SDR (Serial Data Register). In output mode the byte is queued
+// or starts shifting; in input mode the write only updates the register (no transmission is started).
 func (m *CIA) WriteSDR(data uint8) {
 	m.sdr = data
 	spOut := (m.timerA.ReadCR()&crBitSPMode) != 0 || (m.timerA.crNewPending && (m.timerA.crNew&crBitSPMode) != 0)
-	m.shiftRegister.QueueOutput(data, spOut)
+	if spOut {
+		m.shiftRegister.QueueOutput(data, spOut)
+	}
 }
 
-// WriteICR writes the given data to the Interrupt Control Register (ICR) and updates the IRQ state accordingly.
+// WriteICR writes the given data to the Interrupt Control Register (ICR) mask. If the new mask enables
+// an already pending source, /IRQ asserts one cycle later (same 1-cycle delay as the timer IRQs).
 func (m *CIA) WriteICR(data uint8) {
 	m.irqUpdateMask(data)
-	m.irqTrigger()
+	if (m.icr & m.irqMask & 0x1f) != 0 {
+		m.icrIrqCycle = true
+	}
 }
 
 // WriteControlRegisterTimerA sets the control register for Timer A with the given data and determines the counting mode.
@@ -436,8 +455,8 @@ func (m *CIA) WriteControlRegisterTimerA(data uint8) {
 	}
 	nowRTC := (data & crBitTODIn) != 0
 	if nowRTC != wasRTC {
-		if nowRTC && m.todClockDivider > dividerPAL {
-			m.todClockDivider = dividerPAL
+		if divider50Hz := m.todPinCycles * todPrescaler50Hz; nowRTC && m.todClockDivider > divider50Hz {
+			m.todClockDivider = divider50Hz
 		}
 	}
 }
