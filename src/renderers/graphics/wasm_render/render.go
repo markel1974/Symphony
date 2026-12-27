@@ -9,9 +9,6 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
-//TODO 5000 cicli max per emulate e creare callback per vblank
-//Fette Ragionevoli: Dividere il lavoro di un VBlank (19656 cicli) in 2-4 fette (quindi ogni fetta esegue 5000-10000 cicli C64 e dura circa 5-10ms di tempo reale) è spesso un buon compromesso. Questo crea 100-200 "slot liberi" al secondo per il loop dell'emulatore, il che è ampiamente sufficiente per far girare uno scheduler audio con un intervallo di 10ms in modo molto più affidabile.
-
 // Render manages the display rendering process and user interaction through inputs and a linked board implementation.
 // It integrates with a DisplayBuffer for screen updates and relies on IC64Board for controlling board operations.
 type Render struct {
@@ -100,12 +97,6 @@ func (g *Render) initWasm() error {
 	getSurfaceLen := func(this js.Value, args []js.Value) interface{} {
 		return js.ValueOf(g.displayBuffer.GetSurfaceLen())
 	}
-	getDisplayBuffer := func(this js.Value, args []js.Value) interface{} {
-		surfaceBytes := g.displayBuffer.GetSurface()
-		jsBuffer := js.Global().Get("Uint8Array").New(len(surfaceBytes))
-		js.CopyBytesToJS(jsBuffer, surfaceBytes)
-		return jsBuffer
-	}
 	getDisplayWidth := func(this js.Value, args []js.Value) interface{} {
 		return js.ValueOf(g.w)
 	}
@@ -131,7 +122,6 @@ func (g *Render) initWasm() error {
 		return nil
 	}
 	js.Global().Set("initRender", js.FuncOf(initRender))
-	js.Global().Set("getDisplayBuffer", js.FuncOf(getDisplayBuffer))
 	js.Global().Set("getDisplayWidth", js.FuncOf(getDisplayWidth))
 	js.Global().Set("getDisplayHeight", js.FuncOf(getDisplayHeight))
 	js.Global().Set("getSurfacePointer", js.FuncOf(getSurfacePointer))
