@@ -71,44 +71,42 @@ type Timer struct {
 	*component.BaseComponent
 	reflect            *TimerReflect
 	underflowOutSignal *signals.Signal
-	countFn            func(bool) bool
-	cr                 uint8 // symphony:export cr represents a configuration register or a control register as an unsigned 8-bit integer.
-	crNew              uint8 // symphony:export crNew represents a new configuration register with an 8-bit unsigned integer value.
-	crNewPending       bool  // symphony:export crNewPending indicates whether a new change request is in a pending state.
-	wasStarted         bool
-	timer              uint16 // symphony:export timer represents a 16-bit unsigned integer used for timing or count-related operations.
-	timerLatch         uint16 // symphony:export timerLatch is a 16-bit value used to store the latch for a timer mechanism.
-	timerState         uint8  // symphony:export timerState represents the current state of a timer, encoded as an unsigned 8-bit integer.
-	countMode          uint8  // symphony:export countMode represents the mode or operation type for counting, defined as an unsigned 8-bit integer.
-	countModeNew       uint8
-	toggleMode         bool   // symphony:export toggleMode indicates whether the current mode is toggled on or off.
-	timerLatchLow      uint16 // symphony:export timerLatchLow stores the lower 16 bits of the timer latch value used for timing or counting operations.
-	cntPulse           bool   // symphony:export cntPulse indicates whether the pulse counter is enabled or active.
-	cntLevel           bool   // symphony:export cntLevel indicates whether the current level is active or enabled as a boolean value.
-	underflowIn        bool   // symphony:export underflowIn indicates whether the timer underflow input signal is active or not.
-	underflowOut       bool   // symphony:export underflowOut indicates the current state of the underflow output signal for the Timer instance.
-	underflowSync      bool   // symphony:export underflowSync latches Timer A underflow for one-cycle cascade sync delay.
-	countModes         [1 << 8]func(bool) bool
+	//countFn            func(bool) bool
+	cr            uint8  // symphony:export cr represents a configuration register or a control register as an unsigned 8-bit integer.
+	crNew         uint8  // symphony:export crNew represents a new configuration register with an 8-bit unsigned integer value.
+	crNewPending  bool   // symphony:export crNewPending indicates whether a new change request is in a pending state.
+	wasStarted    bool   //
+	timer         uint16 // symphony:export timer represents a 16-bit unsigned integer used for timing or count-related operations.
+	timerLatch    uint16 // symphony:export timerLatch is a 16-bit value used to store the latch for a timer mechanism.
+	timerState    uint8  // symphony:export timerState represents the current state of a timer, encoded as an unsigned 8-bit integer.
+	countMode     uint8  // symphony:export countMode represents the mode or operation type for counting, defined as an unsigned 8-bit integer.
+	countModeNew  uint8  //
+	toggleMode    bool   // symphony:export toggleMode indicates whether the current mode is toggled on or off.
+	timerLatchLow uint16 // symphony:export timerLatchLow stores the lower 16 bits of the timer latch value used for timing or counting operations.
+	cntPulse      bool   // symphony:export cntPulse indicates whether the pulse counter is enabled or active.
+	cntLevel      bool   // symphony:export cntLevel indicates whether the current level is active or enabled as a boolean value.
+	underflowIn   bool   // symphony:export underflowIn indicates whether the timer underflow input signal is active or not.
+	underflowOut  bool   // symphony:export underflowOut indicates the current state of the underflow output signal for the Timer instance.
+	underflowSync bool   // symphony:export underflowSync latches Timer A underflow for one-cycle cascade sync delay.
+	//countModes         [1 << 8]func(bool) bool
 	//stateFns           [1 << 8]func()
 }
-
-const maxState = 1 << 2
 
 // NewTimer initializes and returns a new Timer instance with the given parentId and suffix.
 // The Timer is set to its default state and its Reset method is called to ensure initialization.
 func NewTimer(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *Timer {
 	m := &Timer{
-		BaseComponent:      component.NewBaseComponent(),
-		cr:                 0,
-		crNew:              0,
-		crNewPending:       false,
-		timer:              defaultTimerInit,
-		timerLatch:         defaultTimerInit,
-		timerState:         timerStop,
-		countMode:          countModeTick,
-		toggleMode:         false,
-		timerLatchLow:      0,
-		countFn:            nil,
+		BaseComponent: component.NewBaseComponent(),
+		cr:            0,
+		crNew:         0,
+		crNewPending:  false,
+		timer:         defaultTimerInit,
+		timerLatch:    defaultTimerInit,
+		timerState:    timerStop,
+		countMode:     countModeTick,
+		toggleMode:    false,
+		timerLatchLow: 0,
+		//countFn:            nil,
 		cntLevel:           false,
 		cntPulse:           false,
 		reflect:            nil,
@@ -131,13 +129,13 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 	//m.stateFns[timerLoadThenCount] = m.timerStateTimerLoadThenCount
 	//m.stateFns[timerLoadThenWaitThenCount] = m.timerStateTimerLoadThenWaitThenCount
 
-	for i := range m.countModes {
-		m.countModes[i] = m.countTick
-	}
-	m.countModes[countModeTick] = m.countTick
-	m.countModes[countModeCNT] = m.countCNT
-	m.countModes[countModeTimerUnderflow] = m.countTimerUnderflow
-	m.countModes[countModeTimerUnderflowCNT] = m.countTimerUnderflowCNT
+	//for i := range m.countModes {
+	//	m.countModes[i] = m.countTick
+	//}
+	//m.countModes[countModeTick] = m.countTick
+	//m.countModes[countModeCNT] = m.countCNT
+	//m.countModes[countModeTimerUnderflow] = m.countTimerUnderflow
+	//m.countModes[countModeTimerUnderflowCNT] = m.countTimerUnderflowCNT
 
 	//m.BaseComponent.Register(factory, parent, "timer", instance, m, references.IdInternalComponent(label, instance, "Timer"))
 	m.reflect = NewTimerReflect(m, factory, parent, "timer", instance, references.IdInternalComponent(label, instance, "Timer"))
@@ -173,7 +171,7 @@ func (m *Timer) Reset() {
 	m.countMode = countModeTick
 	m.countModeNew = countModeTick
 	m.toggleMode = false
-	m.countFn = m.countTick
+	//m.countFn = m.countTick
 	m.cntLevel = false
 	m.cntPulse = false
 	m.underflowIn = false
@@ -263,7 +261,7 @@ func (m *Timer) SetControlRegister(data uint8, countMode uint8) {
 // It sets the appropriate counting function (m.count) and logs unsupported or partially supported modes.
 func (m *Timer) setCountMode(countMode uint8) {
 	m.countMode = countMode
-	m.countFn = m.countModes[m.countMode]
+	//m.countFn = m.countModes[m.countMode]
 }
 
 // Emulate processes one emulation cycle of the timer: it runs the current state
@@ -272,17 +270,9 @@ func (m *Timer) setCountMode(countMode uint8) {
 func (m *Timer) Emulate() {
 	m.underflowOut = false
 
-	// Fast path: timer stopped with no pending CR change. The stop state handler is a
-	// no-op, so only the per-cycle latches need updating (same result as the full path).
-	if m.timerState == timerStop && !m.crNewPending {
-		m.cntPulse = false
-		m.underflowSync = m.underflowIn
-		return
-	}
-
 	switch m.timerState {
 	case timerStop:
-		// nothing to do (handled by the fast path above)
+		m.timerStateTimerStop()
 	case timerCount:
 		m.timerStateTimerCount()
 	case timerLoadThenCount:
