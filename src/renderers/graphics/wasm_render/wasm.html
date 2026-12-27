@@ -100,9 +100,9 @@
         imageWidth = getDisplayWidth();
         imageHeight = getDisplayHeight();
 
-        initRender(5000, onVBlank)
+        initRender(1000, onVBlank)
 
-        setInterval(() => { emulate(); }, 1)
+        setInterval(emulate, 1)
 
         function onVBlank() {
             const currentWasmMemoryBuffer = wasmInstance.exports.mem.buffer;
