@@ -323,8 +323,6 @@ func (s *RasterBeam) put(offset int, color uint8) {
 
 // resolve outputs the pixel at offset: a color register is replaced by the
 // value the stage holds now.
-//
-//go:nosplit
 func (s *RasterBeam) resolve(offset int) {
 	c := s.pixels[offset]
 	if src := c >> 4; src != srcLiteral {

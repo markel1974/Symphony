@@ -1,0 +1,5 @@
+
+
+Variante configurabile 6526 (old) vs 6526A / 8521 (new): utile solo se vorrai emulare anche un C64C "new CIA" oltre al C64 classico.
+
+Pin TOD pilotato dall'esterno (board/PSU) invece del divisore Φ2 interno: se un domani riusassi questo identico package mos6526 su una board C64 NTSC, C128 o Amiga, far arrivare l'impulso 50/60 Hz dal socket lasciando nel chip solo il contatore ÷5/÷6 lo renderebbe 100% indipendente anche dalla frequenza di Φ2.

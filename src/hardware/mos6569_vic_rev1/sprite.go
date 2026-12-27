@@ -216,8 +216,6 @@ func (sp *Sprite) clearMultiColorFlop() {
 // non-transparent sprite pixel; with priority behind the foreground the pixel
 // is not drawn; the lowest-numbered sprite owns the pixel (sprite-sprite
 // collision otherwise).
-//
-//go:nosplit
 func (sp *Sprite) drawRange(x0, x1, colStart, xPos int, pending, ptrCycle, dataCycle, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) bool {
 	draw := false
 	for x := x0; x < x1; x++ {

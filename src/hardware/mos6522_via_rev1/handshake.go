@@ -12,26 +12,32 @@ const (
 	pcrC2OutManualHigh    = 7 // 111: Manual output HIGH
 )
 
+// isC2OutputMode reports whether mode configures a C2 control line as an output.
 func isC2OutputMode(mode uint8) bool {
 	return (mode & 0x04) != 0
 }
 
+// isC2IndependentMode reports whether mode configures C2 as an independent interrupt input.
 func isC2IndependentMode(mode uint8) bool {
 	return mode == pcrC2InNegIndependent || mode == pcrC2InPosIndependent
 }
 
+// ca2Mode returns the CA2 control mode encoded in PCR bits 1 through 3.
 func (v *VIA) ca2Mode() uint8 {
 	return (v.pcr >> 1) & 0x07
 }
 
+// cb2Mode returns the CB2 control mode encoded in PCR bits 7-5.
 func (v *VIA) cb2Mode() uint8 {
 	return (v.pcr >> 5) & 0x07
 }
 
+// srMode returns the shift register mode encoded in ACR bits 4:2.
 func (v *VIA) srMode() uint8 {
 	return (v.acr >> 2) & 0x07
 }
 
+// driveCA2 sets the CA2 output level and notifies the socket writer when present.
 func (v *VIA) driveCA2(level bool) {
 	v.ca2Out = level
 	if v.socketWriteCA2 != nil {
@@ -39,6 +45,7 @@ func (v *VIA) driveCA2(level bool) {
 	}
 }
 
+// driveCB2 sets the CB2 output level and notifies the attached socket writer when present.
 func (v *VIA) driveCB2(level bool) {
 	v.cb2Out = level
 	if v.socketWriteCB2 != nil {
