@@ -25,7 +25,8 @@ func NewBus(parent references.IComponent, factory references.IComponentFactory, 
 		status:        0,
 		BaseComponent: component.NewBaseComponent(),
 	}
-	p.reflect = NewBusReflect(p, factory, parent, "bus", instance, references.IdInternalComponent(label, instance, "Bus"))
+	p.BaseComponent.Register(factory, parent, "bus", instance, p, references.IdInternalComponent(label, instance, "Bus"))
+	p.reflect = NewBusReflect(p)
 	return p
 }
 

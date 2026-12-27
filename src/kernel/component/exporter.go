@@ -96,7 +96,7 @@ func (s *{{$.StructName}}Reflect) {{.SetterName}}(v {{.FieldType}}) error {
 }{{else}}
 func (s *{{$.StructName}}Reflect) {{.SetterName}}(v {{.FieldType}}) error {
     // property {{.FieldName}} is read-only.
-    return s.{{.ReadOnlyVar}}
+    return s.{{$.ReadOnlyVar}}
 }
 {{end}}
 {{if eq .Kind 2}}
@@ -358,7 +358,7 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 		}
 		prop := Property{
 			FieldName:     fieldName,
-			IDVarName:     "reflect" + capitalize(fieldName) + "Id",
+			IDVarName:     "reflect" + sd.Name + capitalize(fieldName) + "Id",
 			GetterName:    "get" + goName,
 			SetterName:    "set" + goName,
 			FieldType:     fieldType,
@@ -371,15 +371,16 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 			// Function field: the property value is the op name (string). A getter
 			// resolver Get<Name>Id() (string, bool) and a setter resolver
 			// Set<Name>Id(name string) error are looked up on the struct. Without a
-			// setter resolver (or when marked readonly) the property is read-only.
+			// getter resolver the field is not exported (e.g. socket callbacks). Without
+			// a setter resolver (or when marked readonly) the property is read-only.
+			getterFunc := "Get" + capitalize(fieldName) + "Id"
+			if _, found := sd.FuncDecl[getterFunc]; !found {
+				log.Printf("[warning][%s] skipping function field '%s': missing resolver %s", sd.Input, fieldName, getterFunc)
+				continue
+			}
 			prop.FieldType = "string"
 			prop.ReadOnly = true
-			getterFunc := "Get" + capitalize(fieldName) + "Id"
-			if _, found := sd.FuncDecl[getterFunc]; found {
-				prop.GetterBody = sd.createFuncPropertyGet(getterFunc)
-			} else {
-				prop.GetterBody = `return "unavailable"`
-			}
+			prop.GetterBody = sd.createFuncPropertyGet(getterFunc)
 			setterFunc := "Set" + capitalize(fieldName) + "Id"
 			if !strings.Contains(doc, readonlyKeyword) {
 				if _, found := sd.FuncDecl[setterFunc]; found {
@@ -393,14 +394,14 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 			sd.Properties = append(sd.Properties, prop)
 			continue
 		}
-		if getterFunc, found := getMethod(sd.FuncDecl, goName, []string{"Get", "get"}); found {
+		if getterFunc, found := getMethod(sd.FuncDecl, goName, []string{"Get", "get"}); found && isGetterOf(fileSet, sd.FuncDecl[getterFunc], fieldType) {
 			prop.GetterBody = sd.createPropertyGetFunc(getterFunc)
 		}
 		if prop.ReadOnly {
 			prop.SetterBody = sd.createPropertySetReadOnly(sd.options.ReadOnlyVar)
 		} else {
 			//has method
-			if setterFunc, found := getMethod(sd.FuncDecl, goName, []string{"Set", "set"}); found {
+			if setterFunc, found := getMethod(sd.FuncDecl, goName, []string{"Set", "set"}); found && isSetterOf(fileSet, sd.FuncDecl[setterFunc], fieldType) {
 				setterDecl := sd.FuncDecl[setterFunc]
 				returnsError := false
 				if setterDecl.Type.Results != nil && len(setterDecl.Type.Results.List) == 1 {
@@ -684,6 +685,41 @@ func getMethod(methods map[string]*ast.FuncDecl, baseName string, prefixes []str
 		}
 	}
 	return "", false
+}
+
+// isGetterOf reports whether the method can be used as the getter of a field of the given type:
+// no parameters and exactly one result of the field type.
+func isGetterOf(fileSet *token.FileSet, decl *ast.FuncDecl, fieldType string) bool {
+	if decl.Type.Params != nil && len(decl.Type.Params.List) > 0 {
+		return false
+	}
+	if decl.Type.Results == nil || len(decl.Type.Results.List) != 1 || len(decl.Type.Results.List[0].Names) > 1 {
+		return false
+	}
+	resultType, err := toType(fileSet, decl.Type.Results.List[0].Type)
+	return err == nil && resultType == fieldType
+}
+
+// isSetterOf reports whether the method can be used as the setter of a field of the given type:
+// exactly one parameter of the field type and no result or a single error result.
+func isSetterOf(fileSet *token.FileSet, decl *ast.FuncDecl, fieldType string) bool {
+	params := decl.Type.Params
+	if params == nil || len(params.List) != 1 || len(params.List[0].Names) > 1 {
+		return false
+	}
+	paramType, err := toType(fileSet, params.List[0].Type)
+	if err != nil || paramType != fieldType {
+		return false
+	}
+	results := decl.Type.Results
+	if results == nil || len(results.List) == 0 {
+		return true
+	}
+	if len(results.List) != 1 || len(results.List[0].Names) > 1 {
+		return false
+	}
+	ident, ok := results.List[0].Type.(*ast.Ident)
+	return ok && ident.Name == "error"
 }
 
 // capitalize returns a copy of the input string with its first character converted to uppercase. If the string is empty, it is returned unchanged.

@@ -40,8 +40,8 @@ func NewCollisions(parent references.IComponent, factory references.IComponentFa
 		spr2BgrClx:    0,
 		bgrState:      0,
 	}
-	//c.BaseComponent.Register(factory, parent, "collisionsUnit", instance, c, references.IdInternalComponent(label, instance, "CollisionsUnit"))
-	c.reflect = NewCollisionsUnitReflect(c, factory, parent, "collisionsUnit", instance, references.IdInternalComponent(label, instance, "CollisionsUnit"))
+	c.BaseComponent.Register(factory, parent, "collisionsUnit", instance, c, references.IdInternalComponent(label, instance, "CollisionsUnit"))
+	c.reflect = NewCollisionsUnitReflect(c)
 	return c
 }
 

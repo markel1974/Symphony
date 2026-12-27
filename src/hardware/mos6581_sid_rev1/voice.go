@@ -106,7 +106,8 @@ func NewVoice(parent references.IComponent, factory references.IComponentFactory
 		noiseLFSR:     DefaultNoiseLFSR,
 		mute:          false,
 	}
-	v.reflect = NewVoiceReflect(v, factory, parent, "voice", instance, references.IdInternalComponent(label, instance, "Voice"))
+	v.BaseComponent.Register(factory, parent, "voice", instance, v, references.IdInternalComponent(label, instance, "Voice"))
+	v.reflect = NewVoiceReflect(v)
 	v.eg = v.buildEnvelopeGenerator()
 	v.waveForm = v.buildWaveForm()
 	v.waveFormTest = v.buildWaveFormTest()

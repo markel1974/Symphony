@@ -161,7 +161,8 @@ func NewBeam(parent references.IComponent, factory references.IComponentFactory,
 		data >>= 1
 		s.standardColorIndex[i][0] = data & 1
 	}
-	s.reflect = NewRasterBeamReflect(s, factory, parent, "rasterBeam", instance, references.IdInternalComponent(label, instance, "RasterBeam"))
+	s.BaseComponent.Register(factory, parent, "rasterBeam", instance, s, references.IdInternalComponent(label, instance, "RasterBeam"))
+	s.reflect = NewRasterBeamReflect(s)
 	return s
 }
 

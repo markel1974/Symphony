@@ -92,8 +92,8 @@ func NewCIA(parent references.IComponent, factory references.IComponentFactory, 
 		todPinCycles:  defaultTODPinCycles,
 		label:         label,
 	}
-	//m.BaseComponent.Register(factory, parent, Identifier(), instance, m, references.IdIMos6526(m, label, instance))
-	m.reflect = NewCIAReflect(m, factory, parent, Identifier(), instance, references.IdIMos6526(m, label, instance))
+	m.BaseComponent.Register(factory, parent, Identifier(), instance, m, references.IdIMos6526(m, label, instance))
+	m.reflect = NewCIAReflect(m)
 	return m
 }
 

@@ -29,7 +29,8 @@ func NewVoices(parent references.IComponent, factory references.IComponentFactor
 		BaseComponent: component.NewBaseComponent(),
 		voiceNumber:   voiceNumber,
 	}
-	vs.reflect = NewVoicesReflect(vs, factory, parent, "voices", instance, references.IdInternalComponent(label, instance, "Voices"))
+	vs.BaseComponent.Register(factory, parent, "voices", instance, vs, references.IdInternalComponent(label, instance, "Voices"))
+	vs.reflect = NewVoicesReflect(vs)
 	vs.voices = make([]*Voice, voiceNumber)
 	for idx := range vs.voices {
 		v := NewVoice(vs, factory, label, idx)

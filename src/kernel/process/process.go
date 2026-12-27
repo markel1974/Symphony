@@ -272,6 +272,42 @@ func (t *Process) CWDDirectoryListing() []string {
 	}
 }
 
+// FileRead returns the text content of the file node at path (absolute or relative to the CWD).
+func (t *Process) FileRead(path string) (string, error) {
+	msg := messages.NewMessageFileSystemFileReadRequest(-1, -1, path, t.executorWaitChan)
+	t.kRouter.PostKernelRequest(msg)
+	select {
+	case <-t.executorWaitChan:
+		resp, _ := msg.Response().(*messages.MessageFileSystemFileReadResponse)
+		if resp == nil {
+			log.Printf("FileRead invalid response type: %T", resp)
+			return "", errors.New("invalid response type")
+		}
+		return resp.GetResponse()
+	case <-time.After(t.timeout):
+		log.Printf("FileRead timeout waiting for response")
+		return "", errors.New("timeout waiting for response")
+	}
+}
+
+// FileWrite writes the text content of the file node at path, creating it if needed, and returns its absolute path.
+func (t *Process) FileWrite(path string, content string) (string, error) {
+	msg := messages.NewMessageFileSystemFileWriteRequest(-1, -1, path, content, t.executorWaitChan)
+	t.kRouter.PostKernelRequest(msg)
+	select {
+	case <-t.executorWaitChan:
+		resp, _ := msg.Response().(*messages.MessageFileSystemFileWriteResponse)
+		if resp == nil {
+			log.Printf("FileWrite invalid response type: %T", resp)
+			return "", errors.New("invalid response type")
+		}
+		return resp.GetResponse()
+	case <-time.After(t.timeout):
+		log.Printf("FileWrite timeout waiting for response")
+		return "", errors.New("timeout waiting for response")
+	}
+}
+
 // Suggestion provides auto-completion suggestions based on the input string and cursor position. Returns prefix, suggestions, and a success flag.
 func (t *Process) Suggestion(in string, cursor int) (string, []string, bool) {
 	msg := messages.NewMessageFileSystemSuggestionRequest(-1, -1, in, cursor, t.executorWaitChan)

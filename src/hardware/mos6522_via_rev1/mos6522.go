@@ -100,7 +100,8 @@ func NewVIA(parent references.IComponent, factory references.IComponentFactory, 
 		ca2Out:        true,
 		cb2Out:        true,
 	}
-	v.reflect = NewVIAReflect(v, factory, parent, Identifier(), instance, references.IdIMos6522(v, label, instance))
+	v.BaseComponent.Register(factory, parent, Identifier(), instance, v, references.IdIMos6522(v, label, instance))
+	v.reflect = NewVIAReflect(v)
 	v.timer1 = NewTimer(v, v.GetFactory(), label, 0)
 	v.timer2 = NewTimer(v, v.GetFactory(), label, 1)
 	v.shiftRegister = NewShiftRegister(v, v.GetFactory(), label, 0)

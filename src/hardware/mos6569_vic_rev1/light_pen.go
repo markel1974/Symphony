@@ -44,7 +44,8 @@ func NewLightPen(parent references.IComponent, factory references.IComponentFact
 		state:          0,
 		triggerCycle:   lightPenMaxCycle,
 	}
-	lp.reflect = NewLightPenReflect(lp, factory, parent, "lightPen", instance, references.IdInternalComponent(label, instance, "LightPen"))
+	lp.BaseComponent.Register(factory, parent, "lightPen", instance, lp, references.IdInternalComponent(label, instance, "LightPen"))
+	lp.reflect = NewLightPenReflect(lp)
 	return lp
 }
 

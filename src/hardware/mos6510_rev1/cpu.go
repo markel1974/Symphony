@@ -99,7 +99,8 @@ func NewCPU(parent references.IComponent, factory references.IComponentFactory, 
 		BaseComponent: component.NewBaseComponent(),
 		label:         label,
 	}
-	cpu.reflect = NewCPUReflect(cpu, factory, parent, Identifier(), instance, references.IdIMos6510(cpu, label, instance))
+	cpu.BaseComponent.Register(factory, parent, Identifier(), instance, cpu, references.IdIMos6510(cpu, label, instance))
+	cpu.reflect = NewCPUReflect(cpu)
 	return cpu
 }
 

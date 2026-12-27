@@ -32,7 +32,8 @@ func NewTTL74LS193(parent references.IComponent, factory references.IComponentFa
 	c := &TTL74LS193{
 		BaseComponent: component.NewBaseComponent(),
 	}
-	NewTTL74LS193Reflect(c, factory, parent, Identifier(), instance, references.IdI74LS193(c, label, instance))
+	c.BaseComponent.Register(factory, parent, Identifier(), instance, c, references.IdI74LS193(c, label, instance))
+	NewTTL74LS193Reflect(c)
 	c.powerOn()
 	return c
 }

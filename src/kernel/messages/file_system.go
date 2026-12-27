@@ -279,3 +279,86 @@ func (m *MessageFileSystemHelpRequest) CreateResponse(responder int, result stri
 func (m *MessageFileSystemHelpResponse) GetResponse() (string, error) {
 	return m.result, m.err
 }
+
+// MessageFileSystemFileReadRequest represents a request to read the text content of a file node at the given path.
+type MessageFileSystemFileReadRequest struct {
+	interfaces.IMessage
+	path string
+}
+
+// MessageFileSystemFileReadResponse represents the response containing the text content of a file node or an error.
+type MessageFileSystemFileReadResponse struct {
+	interfaces.IMessage
+	content string
+	err     error
+}
+
+// NewMessageFileSystemFileReadRequest creates a new MessageFileSystemFileReadRequest for the given path and acknowledgment channel.
+func NewMessageFileSystemFileReadRequest(source int, destination int, path string, ack chan bool) *MessageFileSystemFileReadRequest {
+	return &MessageFileSystemFileReadRequest{
+		IMessage: interfaces.NewMessageRequest(source, destination, interfaces.MessageTypeFileSystemFileReadRequest, ack),
+		path:     path,
+	}
+}
+
+// Path returns the file path associated with the MessageFileSystemFileReadRequest instance.
+func (m *MessageFileSystemFileReadRequest) Path() string {
+	return m.path
+}
+
+// CreateResponse generates a response message with the provided content and error, linking it to the current request.
+func (m *MessageFileSystemFileReadRequest) CreateResponse(responder int, content string, err error) {
+	base := m.PrepareResponse(responder, interfaces.MessageTypeFileSystemFileReadResponse)
+	msg := &MessageFileSystemFileReadResponse{IMessage: base, content: content, err: err}
+	m.SetResponse(msg)
+}
+
+// GetResponse returns the text content and the error of the file read request.
+func (m *MessageFileSystemFileReadResponse) GetResponse() (string, error) {
+	return m.content, m.err
+}
+
+// MessageFileSystemFileWriteRequest represents a request to write (or create) the text content of a file node at the given path.
+type MessageFileSystemFileWriteRequest struct {
+	interfaces.IMessage
+	path    string
+	content string
+}
+
+// MessageFileSystemFileWriteResponse represents the response of a file write request, carrying the resolved path or an error.
+type MessageFileSystemFileWriteResponse struct {
+	interfaces.IMessage
+	path string
+	err  error
+}
+
+// NewMessageFileSystemFileWriteRequest creates a new MessageFileSystemFileWriteRequest for the given path, content and acknowledgment channel.
+func NewMessageFileSystemFileWriteRequest(source int, destination int, path string, content string, ack chan bool) *MessageFileSystemFileWriteRequest {
+	return &MessageFileSystemFileWriteRequest{
+		IMessage: interfaces.NewMessageRequest(source, destination, interfaces.MessageTypeFileSystemFileWriteRequest, ack),
+		path:     path,
+		content:  content,
+	}
+}
+
+// Path returns the file path associated with the MessageFileSystemFileWriteRequest instance.
+func (m *MessageFileSystemFileWriteRequest) Path() string {
+	return m.path
+}
+
+// Content returns the text content to be written.
+func (m *MessageFileSystemFileWriteRequest) Content() string {
+	return m.content
+}
+
+// CreateResponse generates a response message with the resolved absolute path and error, linking it to the current request.
+func (m *MessageFileSystemFileWriteRequest) CreateResponse(responder int, path string, err error) {
+	base := m.PrepareResponse(responder, interfaces.MessageTypeFileSystemFileWriteResponse)
+	msg := &MessageFileSystemFileWriteResponse{IMessage: base, path: path, err: err}
+	m.SetResponse(msg)
+}
+
+// GetResponse returns the resolved absolute path and the error of the file write request.
+func (m *MessageFileSystemFileWriteResponse) GetResponse() (string, error) {
+	return m.path, m.err
+}

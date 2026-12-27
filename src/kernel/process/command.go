@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/markel1974/symphony/src/kernel/interfaces"
 )
@@ -20,6 +21,7 @@ type Command struct {
 	daemon                     bool
 	background                 bool
 	script                     string
+	scriptMu                   sync.RWMutex
 	runEvent                   interfaces.OnRun
 	commands                   []interfaces.ICommand
 	parent                     interfaces.ICommand
@@ -65,17 +67,23 @@ func (c *Command) HasReadFilter() bool {
 
 // HasScript checks if the Command has a non-empty script associated with it. Returns true if a script exists.
 func (c *Command) HasScript() bool {
+	c.scriptMu.RLock()
+	defer c.scriptMu.RUnlock()
 	return len(c.script) > 0
 }
 
 // Script returns the script as a string associated with the Command.
 func (c *Command) Script() string {
+	c.scriptMu.RLock()
+	defer c.scriptMu.RUnlock()
 	return c.script
 }
 
 // SetScript sets the script associated with the Command.
 func (c *Command) SetScript(script string) {
+	c.scriptMu.Lock()
 	c.script = script
+	c.scriptMu.Unlock()
 }
 
 // DirectoryListing returns a list of all child command names, property names, and executable names associated with the command.

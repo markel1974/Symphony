@@ -186,7 +186,8 @@ func NewZ80(parent references.IComponent, factory references.IComponentFactory, 
 		cu:            NewControlUnit(),
 		nextKind:      nextKindNone,
 	}
-	cpu.reflect = NewZ80Reflect(cpu, factory, parent, Identifier(), instance, references.IdIZ80(cpu, label, instance))
+	cpu.BaseComponent.Register(factory, parent, Identifier(), instance, cpu, references.IdIZ80(cpu, label, instance))
+	cpu.reflect = NewZ80Reflect(cpu)
 	return cpu
 }
 

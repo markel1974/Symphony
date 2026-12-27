@@ -104,7 +104,8 @@ func NewSID(parent references.IComponent, factory references.IComponentFactory, 
 		cfg:             nil,
 		label:           label,
 	}
-	s.reflect = NewSIDReflect(s, factory, parent, Identifier(), instance, references.IdIMos6581(s, label, instance))
+	s.BaseComponent.Register(factory, parent, Identifier(), instance, s, references.IdIMos6581(s, label, instance))
+	s.reflect = NewSIDReflect(s)
 	return s
 }
 

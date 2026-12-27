@@ -31,7 +31,8 @@ func NewKeyboard(parent references.IComponent, factory references.IComponentFact
 		virtual:       NewVirtual(),
 		ascii:         NewAscii(),
 	}
-	k.reflect = NewKeyboardReflect(k, factory, parent, Identifier(), instance, references.IdIC64Keyboard(k, label, instance))
+	k.BaseComponent.Register(factory, parent, Identifier(), instance, k, references.IdIC64Keyboard(k, label, instance))
+	k.reflect = NewKeyboardReflect(k)
 	return k
 }
 

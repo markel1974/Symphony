@@ -7,132 +7,123 @@ import (
 	"github.com/markel1974/symphony/src/kernel/interfaces"
 )
 
-// Tui represents a text-based user interface for interacting with a Buffer and managing viewport rendering and modes.
+// Tui renders an Editor on a surface: text area, status line and command/message line.
 type Tui struct {
-	buffer        *Buffer
-	mode          string
-	status        string
-	rows          int
-	columns       int
-	offsetY       int
-	offsetX       int
-	commandBuffer string
+	offsetY int
+	offsetX int
 }
 
-// NewTui creates and initializes a new Tui instance with the provided Buffer and default settings.
-func NewTui(buffer *Buffer) *Tui {
-	t := &Tui{
-		buffer:  buffer,
-		mode:    "normal",
-		status:  "",
-		offsetY: 0,
-		offsetX: 0,
-	}
-	return t
+// NewTui creates a new Tui.
+func NewTui() *Tui {
+	return &Tui{}
 }
 
-// UpdateCommand updates the command buffer of the Tui instance with the provided command string.
-func (t *Tui) UpdateCommand(cmd string) {
-	t.commandBuffer = cmd
-}
-
-// SetMode sets the mode of the Tui instance to the specified string value.
-func (t *Tui) SetMode(mode string) {
-	t.mode = mode
-}
-
-// GetMode returns the current mode of the Tui instance as a string.
-func (t *Tui) GetMode() string {
-	return t.mode
-}
-
-// SetError sets the status of the Tui instance to the specified error value.
-func (t *Tui) SetError(err error) {
-	if err == nil {
-		t.status = ""
-	} else {
-		t.status = err.Error()
-	}
-}
-
-// Draw renders the content of the buffer onto the surface based on the viewport and cursor position.
-func (t *Tui) Draw(process interfaces.IUserProcess, surface interfaces.ISurface) {
+// Draw renders the editor on the surface and places the cursor.
+func (t *Tui) Draw(e *Editor, surface interfaces.ISurface) {
 	rows, columns := surface.GetWindowSize()
-	if rows != t.rows || columns != t.columns {
-		t.rows = rows
-		t.columns = columns
-		t.offsetY = 0
-		t.offsetX = 0
-		surface.MoveCursor(0, 0)
-		process.PaintRequest()
+	if rows < 3 || columns < 1 {
 		return
 	}
-	cx, cy := t.buffer.Cursor()
-	textAreaHeight := t.rows - 4
-	textAreaWidth := t.columns
+	textHeight := rows - 2
+	buf := e.Buffer()
+	cx, cy := e.Cursor()
+	cursorCol := DisplayColumn(buf.Line(cy), cx)
+
+	// Keep the cursor inside the viewport.
 	if cy < t.offsetY {
 		t.offsetY = cy
 	}
-	if cy >= t.offsetY+textAreaHeight {
-		t.offsetY = cy - textAreaHeight + 1
+	if cy >= t.offsetY+textHeight {
+		t.offsetY = cy - textHeight + 1
 	}
-	if cx < t.offsetX {
-		t.offsetX = cx
+	if cursorCol < t.offsetX {
+		t.offsetX = cursorCol
 	}
-	if cx >= t.offsetX+textAreaWidth {
-		t.offsetX = cx - textAreaWidth + 1
-	}
-	for y := 0; y < textAreaHeight; y++ {
-		bufferLineIndex := y + t.offsetY
-		if bufferLineIndex < t.buffer.LineCount() {
-			line := t.buffer.GetLine(bufferLineIndex)
-			if t.offsetX < len(line) {
-				visibleLine := line[t.offsetX:]
-				if len(visibleLine) > textAreaWidth {
-					visibleLine = visibleLine[:textAreaWidth]
-				}
-				surface.DrawTextColor(y, 0, visibleLine, interfaces.ColorWhiteDef, interfaces.ColorBlackDef, 0)
-			}
-		} else {
-			surface.DrawTextColor(y, 0, "~", interfaces.ColorGreenDef, interfaces.ColorBlackDef, 0)
-		}
+	if cursorCol >= t.offsetX+columns {
+		t.offsetX = cursorCol - columns + 1
 	}
 
-	// Status Bar
-	var statusText string
-	switch t.mode {
-	case "command":
-		statusText = ":"
+	for y := 0; y < textHeight; y++ {
+		lineIndex := y + t.offsetY
+		if lineIndex >= buf.LineCount() {
+			surface.DrawTextColor(y, 0, "~", interfaces.ColorBlueDef, interfaces.ColorNoneDef, interfaces.ModeNormal)
+			continue
+		}
+		visible := ExpandTabs(buf.Line(lineIndex))
+		if t.offsetX >= len(visible) {
+			continue
+		}
+		visible = visible[t.offsetX:]
+		if len(visible) > columns {
+			visible = visible[:columns]
+		}
+		surface.DrawTextColor(y, 0, string(visible), interfaces.ColorWhiteDef, interfaces.ColorNoneDef, interfaces.ModeNormal)
+	}
+
+	// Status line: mode, file name, modified flag and cursor position.
+	name := e.FileName()
+	if name == "" {
+		name = "[No Name]"
+	}
+	if e.Modified() {
+		name += " [+]"
+	}
+	var mode string
+	switch e.Mode() {
+	case ModeInsert:
+		mode = "INSERT"
 	default:
-		statusText = fmt.Sprintf("-- %s -- %s   %d, %d", strings.ToUpper(t.mode), t.buffer.filePath, cy+1, cx+1)
+		mode = "NORMAL"
 	}
+	left := fmt.Sprintf(" %s  %s", mode, name)
+	right := fmt.Sprintf("%d,%d  %d lines ", cy+1, cx+1, buf.LineCount())
+	surface.DrawTextColor(rows-2, 0, fitLine(left, right, columns), interfaces.ColorBlackDef, interfaces.ColorWhiteDef, interfaces.ModeNormal)
 
-	statusLine := t.status + strings.Repeat(" ", t.columns-len(t.status))
-	surface.DrawTextColor(t.rows-3, 0, statusLine, interfaces.ColorBlackDef, interfaces.ColorWhiteDef, 0)
-	surface.DrawTextColor(t.rows-4, 0, statusText, interfaces.ColorBlackDef, interfaces.ColorWhiteDef, 0)
-
-	// Sposta il cursore fisico nella posizione corretta RELATIVA alla viewport
-	surface.MoveCursor(cy-t.offsetY, cx-t.offsetX)
-
-	/*
-		// Status Bar
-		var statusText string
-		switch t.mode {
-		case "command":
-			statusText = ":" + t.commandBuffer
-		default:
-			cx, cy := t.buffer.Cursor()
-			statusText = fmt.Sprintf("-- %s -- %s   %d, %d", strings.ToUpper(t.mode), t.buffer.filePath, cy+1, cx+1)
+	// Command line: command/search input or the last message.
+	switch e.Mode() {
+	case ModeCommand, ModeSearch:
+		prompt := ":"
+		if e.Mode() == ModeSearch {
+			prompt = "/"
+			if !e.searchFwd {
+				prompt = "?"
+			}
 		}
-		statusLine := t.status + strings.Repeat(" ", t.columns-len(t.status))
-		surface.DrawTextColor(t.rows-2, 0, statusLine, interfaces.ColorBlackDef, interfaces.ColorWhiteDef, 0)
-		commandLine := statusText + strings.Repeat(" ", t.columns-len(statusText))
-		surface.DrawTextColor(t.rows-1, 0, commandLine, interfaces.ColorBlackDef, interfaces.ColorWhiteDef, 0)
-		if t.mode == "command" {
-			surface.MoveCursor(t.rows-1, len(statusText))
-		} else {
-			cx, cy := t.buffer.Cursor()
-			surface.MoveCursor(cy-t.offsetY, cx-t.offsetX)
+		text := prompt + e.CommandLine()
+		surface.DrawTextColor(rows-1, 0, truncate(text, columns), interfaces.ColorWhiteDef, interfaces.ColorNoneDef, interfaces.ModeNormal)
+		surface.MoveCursor(rows-1, min(len([]rune(text)), columns-1))
+		return
+	default:
+		if msg, isError := e.Message(); msg != "" {
+			fg := interfaces.ColorWhiteDef
+			if isError {
+				fg = interfaces.ColorRedDef
+			}
+			surface.DrawTextColor(rows-1, 0, truncate(msg, columns), fg, interfaces.ColorNoneDef, interfaces.ModeNormal)
+		} else if e.Mode() == ModeInsert {
+			surface.DrawTextColor(rows-1, 0, "-- INSERT --", interfaces.ColorWhiteDef, interfaces.ColorNoneDef, interfaces.ModeNormal)
 		}
-	*/
+	}
+	surface.MoveCursor(cy-t.offsetY, cursorCol-t.offsetX)
+}
+
+// fitLine builds a line of exactly width columns with left aligned left text and right aligned right text.
+func fitLine(left, right string, width int) string {
+	l, r := []rune(left), []rune(right)
+	if len(l)+len(r) > width {
+		if len(r) > width {
+			r = nil
+		}
+		l = l[:clamp(width-len(r), 0, len(l))]
+	}
+	return string(l) + strings.Repeat(" ", width-len(l)-len(r)) + string(r)
+}
+
+// truncate limits s to width runes.
+func truncate(s string, width int) string {
+	r := []rune(s)
+	if len(r) > width {
+		r = r[:width]
+	}
+	return string(r)
 }

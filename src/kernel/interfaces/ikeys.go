@@ -25,6 +25,7 @@ const (
 	KeyTypeTab
 	KeyTypeBackspace
 	KeyTypeCancel
+	KeyTypeEscape
 )
 
 const (

@@ -137,8 +137,8 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 	//m.countModes[countModeTimerUnderflow] = m.countTimerUnderflow
 	//m.countModes[countModeTimerUnderflowCNT] = m.countTimerUnderflowCNT
 
-	//m.BaseComponent.Register(factory, parent, "timer", instance, m, references.IdInternalComponent(label, instance, "Timer"))
-	m.reflect = NewTimerReflect(m, factory, parent, "timer", instance, references.IdInternalComponent(label, instance, "Timer"))
+	m.BaseComponent.Register(factory, parent, "timer", instance, m, references.IdInternalComponent(label, instance, "Timer"))
+	m.reflect = NewTimerReflect(m)
 	m.Reset()
 	return m
 }

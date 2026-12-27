@@ -58,6 +58,14 @@ type IUserProcess interface {
 
 	CWDDirectoryListing() []string
 
+	// FileRead returns the text content of the file node at path (absolute or relative to the CWD).
+	// It returns ErrFileNotFound when the node does not exist.
+	FileRead(path string) (string, error)
+
+	// FileWrite writes the text content of the file node at path, creating a new text file
+	// in an existing directory if needed. It returns the absolute path of the written file.
+	FileWrite(path string, content string) (string, error)
+
 	GetScreenSize() (int, int)
 
 	PaintRequest()

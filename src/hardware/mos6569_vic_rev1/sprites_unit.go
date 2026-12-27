@@ -144,7 +144,8 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		phi2:               NewSpritePhi2Access(),
 		column:             NewSpriteColumn(),
 	}
-	s.reflect = NewSpritesUnitReflect(s, factory, parent, "spritesUnit", instance, references.IdInternalComponent(label, instance, "SpritesUnit"))
+	s.BaseComponent.Register(factory, parent, "spritesUnit", instance, s, references.IdInternalComponent(label, instance, "SpritesUnit"))
+	s.reflect = NewSpritesUnitReflect(s)
 	for i := range s.mXc {
 		s.mXc[i] = sourced(srcSprite0+uint8(i), 0)
 	}

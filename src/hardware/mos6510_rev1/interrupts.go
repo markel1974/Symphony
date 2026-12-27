@@ -54,7 +54,8 @@ func NewInterrupts(parent references.IComponent, factory references.IComponentFa
 		irqBreaker:    false,
 		nmiExec:       false,
 	}
-	p.reflect = NewInterruptsReflect(p, factory, parent, "interrupts", instance, references.IdInternalComponent(label, instance, "Interrupts"))
+	p.BaseComponent.Register(factory, parent, "interrupts", instance, p, references.IdInternalComponent(label, instance, "Interrupts"))
+	p.reflect = NewInterruptsReflect(p)
 	return p
 }
 

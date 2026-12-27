@@ -8,6 +8,7 @@ import (
 
 	"github.com/markel1974/symphony/src/kernel/interfaces"
 	"github.com/markel1974/symphony/src/kernel/messages"
+	"github.com/markel1974/symphony/src/kernel/process"
 )
 
 const (
@@ -61,6 +62,8 @@ func NewFileSystem(root interfaces.ICommand, sp []interfaces.ICommand) *FileSyst
 	fs.handlers[interfaces.MessageTypeNotifyProcessCreate] = fs.handleProcessCreate
 	fs.handlers[interfaces.MessageTypeNotifyProcessForeground] = fs.handleProcessForeground
 	fs.handlers[interfaces.MessageTypeNotifyProcessTerminate] = fs.handleProcessTerminate
+	fs.handlers[interfaces.MessageTypeFileSystemFileReadRequest] = fs.handleFileRead
+	fs.handlers[interfaces.MessageTypeFileSystemFileWriteRequest] = fs.handleFileWrite
 	return fs
 }
 
@@ -521,4 +524,113 @@ func (c *FileSystem) handleCWDGet(msg interfaces.IMessage) {
 	}
 	mt.CreateResponse(c.PID(), c.cwd.Name())
 	c.kRouter.PostKernelResponse(mt.Source(), mt)
+}
+
+// scriptCommand is implemented by command nodes whose script text can be replaced (e.g. process.Command).
+type scriptCommand interface {
+	SetScript(script string)
+}
+
+// resolvePath splits a path into the base node it is relative to (root for absolute paths,
+// cwd otherwise) and its segments, dropping "." segments ("..": handled by Traverse).
+func (c *FileSystem) resolvePath(path string) (interfaces.ICommand, []string) {
+	base := c.cwd
+	if interfaces.IsPathAbsolute(path) {
+		base = c.root
+	}
+	var segments []string
+	for _, s := range interfaces.PathToSegments(path) {
+		if s != "." {
+			segments = append(segments, s)
+		}
+	}
+	return base, segments
+}
+
+// lookupPath returns the node addressed by path, or nil if it does not exist.
+func (c *FileSystem) lookupPath(path string) interfaces.ICommand {
+	base, segments := c.resolvePath(path)
+	if len(segments) == 0 {
+		return base
+	}
+	return base.Traverse(segments)
+}
+
+// handleFileRead returns the text content of a text file node or of a script command node.
+func (c *FileSystem) handleFileRead(msg interfaces.IMessage) {
+	mt, ok := msg.(*messages.MessageFileSystemFileReadRequest)
+	if !ok {
+		return
+	}
+	content, err := c.readFile(mt.Path())
+	mt.CreateResponse(c.PID(), content, err)
+	c.kRouter.PostKernelResponse(mt.Source(), mt)
+}
+
+func (c *FileSystem) readFile(path string) (string, error) {
+	node := c.lookupPath(path)
+	if node == nil {
+		return "", interfaces.ErrFileNotFound
+	}
+	if node.Type() == interfaces.CommandTypeDirectory {
+		return "", fmt.Errorf("'%s' is a directory", path)
+	}
+	if tf, ok := node.(*process.TextFile); ok {
+		return tf.Content(), nil
+	}
+	if node.HasScript() {
+		return node.Script(), nil
+	}
+	return "", fmt.Errorf("'%s' is not a text file", path)
+}
+
+// handleFileWrite writes the text content of an existing text file or script command node,
+// or creates a new text file node in an existing directory.
+func (c *FileSystem) handleFileWrite(msg interfaces.IMessage) {
+	mt, ok := msg.(*messages.MessageFileSystemFileWriteRequest)
+	if !ok {
+		return
+	}
+	path, err := c.writeFile(mt.Path(), mt.Content())
+	mt.CreateResponse(c.PID(), path, err)
+	c.kRouter.PostKernelResponse(mt.Source(), mt)
+}
+
+func (c *FileSystem) writeFile(path string, content string) (string, error) {
+	base, segments := c.resolvePath(path)
+	if len(segments) == 0 {
+		return "", fmt.Errorf("invalid file name: '%s'", path)
+	}
+	if node := base.Traverse(segments); node != nil {
+		if node.Type() == interfaces.CommandTypeDirectory {
+			return "", fmt.Errorf("'%s' is a directory", path)
+		}
+		if tf, ok := node.(*process.TextFile); ok {
+			tf.SetContent(content)
+			return node.Path(), nil
+		}
+		if sc, ok := node.(scriptCommand); ok && node.HasScript() {
+			sc.SetScript(content)
+			return node.Path(), nil
+		}
+		return "", fmt.Errorf("'%s' is not a text file", path)
+	}
+	name := segments[len(segments)-1]
+	if name == ".." {
+		return "", fmt.Errorf("invalid file name: '%s'", path)
+	}
+	parent := base
+	if dir := segments[:len(segments)-1]; len(dir) > 0 {
+		if parent = base.Traverse(dir); parent == nil {
+			return "", fmt.Errorf("directory not found: '%s'", strings.Join(dir, interfaces.PathSeparator))
+		}
+	}
+	if parent.Type() != interfaces.CommandTypeDirectory {
+		return "", fmt.Errorf("'%s' is not a directory", parent.Path())
+	}
+	tf := process.NewTextFile(name, content)
+	if err := parent.AddCommand(tf); err != nil {
+		return "", err
+	}
+	return tf.Path(), nil
 }

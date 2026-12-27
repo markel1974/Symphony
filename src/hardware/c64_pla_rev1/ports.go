@@ -48,8 +48,8 @@ func NewPorts(factory references.IComponentFactory, parent references.IComponent
 		tapeMotorIn:   0,
 		//dirRead:     0,
 	}
-	//p.BaseComponent.Register(factory, parent, "ports", instance, p, references.IdInternalComponent(label, instance, "Ports"))
-	p.reflect = NewPortsReflect(p, factory, parent, "ports", instance, references.IdInternalComponent(label, instance, "Ports"))
+	p.BaseComponent.Register(factory, parent, "ports", instance, p, references.IdInternalComponent(label, instance, "Ports"))
+	p.reflect = NewPortsReflect(p)
 	return p
 }
 

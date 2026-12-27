@@ -14,6 +14,8 @@ func CreateXVI() *process.Command {
 		return nil
 	}
 	root := process.NewCommand("xvi", interfaces.CommandTypeFile, nil, true, onCreate)
-	root.SetHelp("XVI", "XVI")
+	root.SetHelp("xvi [file] - vi text editor", "xvi [file]\n"+
+		"Normal: h j k l w b e 0 ^ $ gg G, i a I A o O, x X D C s r J, d c y + motion, dd cc yy, p P, u, /text ?text n N, counts (3dd)\n"+
+		"Ex: :w [file] :q :q! :wq :x :e[!] [file] :N :$ - ESC or Ctrl-C returns to normal mode")
 	return root
 }

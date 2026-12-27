@@ -5,9 +5,9 @@ package c64_joystick_rev1
 import "errors"
 
 const (
-	reflectJoyId = "joy"
-	reflectS1Id  = "s1"
-	reflectS2Id  = "s2"
+	reflectJoystickJoyId = "joy"
+	reflectJoystickS1Id  = "s1"
+	reflectJoystickS2Id  = "s2"
 )
 
 type JoystickReflect struct {
@@ -22,18 +22,18 @@ func NewJoystickReflect(r *Joystick) *JoystickReflect {
 		outOfBoundsError: errors.New("index out of bounds"),
 		readOnlyError:    errors.New("property is read-only"),
 	}
-	r.PropertyAdd(reflectJoyId, "Joy", false, reflector.getJoy, reflector.setJoy)
+	r.PropertyAdd(reflectJoystickJoyId, "Joy", false, reflector.getJoy, reflector.setJoy)
 
-	r.PropertyAdd(reflectS1Id, "S1", false, reflector.getS1, reflector.setS1)
+	r.PropertyAdd(reflectJoystickS1Id, "S1", false, reflector.getS1, reflector.setS1)
 
-	r.PropertyAdd(reflectS2Id, "S2", false, reflector.getS2, reflector.setS2)
+	r.PropertyAdd(reflectJoystickS2Id, "S2", false, reflector.getS2, reflector.setS2)
 
-	_ = r.CommandAdd("Poll", "Poll() uint8,bool - Poll retrieves and returns the next joystick state and its validity. It returns (0, false) if no state is available.", r.Poll)
 	_ = r.CommandAdd("Update", "Update(min, max, sensitivity) - Update recalculates the joystick's sensitivity range based on the provided minimum, maximum, and sensitivity values.", r.Update)
-	_ = r.CommandAdd("SetKey", "SetKey(pressed, jId) - SetKey updates the joystick's state based on the key press or release and stores the new state in the storage.", r.SetKey)
 	_ = r.CommandAdd("Reset", "Reset() - Reset reinitializes the joystick's storage buffer and sets its state to the default value.", r.Reset)
+	_ = r.CommandAdd("Poll", "Poll() uint8,bool - Poll retrieves and returns the next joystick state and its validity. It returns (0, false) if no state is available.", r.Poll)
 	_ = r.CommandAdd("Emulate", "Emulate() - ", r.Emulate)
 	_ = r.CommandAdd("Move", "Move(x, y, buttons) - Move updates the joystick state based on x, y positions and button inputs, then stores the updated state in storage.", r.Move)
+	_ = r.CommandAdd("SetKey", "SetKey(pressed, jId) - SetKey updates the joystick's state based on the key press or release and stores the new state in the storage.", r.SetKey)
 
 	return reflector
 }

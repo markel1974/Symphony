@@ -73,7 +73,8 @@ func NewSprite(parent references.IComponent, factory references.IComponentFactor
 		ptr:              0,
 		max:              sMax,
 	}
-	sp.reflect = NewSpriteReflect(sp, factory, parent, "sprite", instance, references.IdInternalComponent(label, instance, "Sprite"))
+	sp.BaseComponent.Register(factory, parent, "sprite", instance, sp, references.IdInternalComponent(label, instance, "Sprite"))
+	sp.reflect = NewSpriteReflect(sp)
 	return sp
 }
 

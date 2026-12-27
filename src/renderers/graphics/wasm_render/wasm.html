@@ -106,8 +106,8 @@
             if (surfaceViewFromWasm.buffer !== currentWasmMemoryBuffer || surfaceViewFromWasm.byteLength === 0) {
                 surfaceViewFromWasm = new Uint8Array(currentWasmMemoryBuffer, initialSurfacePtr, initialSurfaceLen);
             }
-            updateTextureWithData(gl, webGLTexture, imageWidth, imageHeight, surfaceViewFromWasm);
-            drawWebGLScene(gl, shaderProgramInfo, buffers, webGLTexture);
+            //updateTextureWithData(gl, webGLTexture, imageWidth, imageHeight, surfaceViewFromWasm);
+            //drawWebGLScene(gl, shaderProgramInfo, buffers, webGLTexture);
             requestAnimationFrame(renderFrame);
         }
 

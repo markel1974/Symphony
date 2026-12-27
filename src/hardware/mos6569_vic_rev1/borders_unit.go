@@ -48,8 +48,8 @@ func NewBorder(parent references.IComponent, factory references.IComponentFactor
 		den:                false,
 		column:             -1,
 	}
-	//gr.BaseComponent.Register(factory, parent, "borderUnit", instance, gr, references.IdInternalComponent(label, instance, "BorderUnit"))
-	gr.reflect = NewBordersUnitReflect(gr, factory, parent, "borderUnit", instance, references.IdInternalComponent(label, instance, "BorderUnit"))
+	gr.BaseComponent.Register(factory, parent, "borderUnit", instance, gr, references.IdInternalComponent(label, instance, "BorderUnit"))
+	gr.reflect = NewBordersUnitReflect(gr)
 	return gr
 }
 

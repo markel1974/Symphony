@@ -5,9 +5,12 @@ package reu
 import "errors"
 
 const (
-	reflectRamId  = "ram"
-	reflectMaskId = "mask"
-	reflectRegsId = "regs"
+	reflectREULoaderIdId = "loaderId"
+	reflectREURamId      = "ram"
+	reflectREUMaskId     = "mask"
+	reflectREURegsId     = "regs"
+	reflectREUSizeId     = "size"
+	reflectREUIrqMaskId  = "irqMask"
 )
 
 type REUReflect struct {
@@ -22,31 +25,48 @@ func NewREUReflect(r *REU) *REUReflect {
 		outOfBoundsError: errors.New("index out of bounds"),
 		readOnlyError:    errors.New("property is read-only"),
 	}
-	r.PropertyAdd(reflectRamId, "REU RAM", false, reflector.getRam, reflector.setRam)
+	r.PropertyAdd(reflectREULoaderIdId, "LoaderId", false, reflector.getLoaderId, reflector.setLoaderId)
+
+	r.PropertyAdd(reflectREURamId, "REU RAM", false, reflector.getRam, reflector.setRam)
 
 	_ = r.CommandAdd("getRamEntry", "REU RAM", reflector.getRamEntry)
 	_ = r.CommandAdd("setRamEntry", "REU RAM", reflector.setRamEntry)
 
-	r.PropertyAdd(reflectMaskId, "REU RAM address bit mask", false, reflector.getMask, reflector.setMask)
+	r.PropertyAdd(reflectREUMaskId, "REU RAM address bit mask", false, reflector.getMask, reflector.setMask)
 
-	r.PropertyAdd(reflectRegsId, "REU registers", false, reflector.getRegs, reflector.setRegs)
+	r.PropertyAdd(reflectREURegsId, "REU registers", false, reflector.getRegs, reflector.setRegs)
 
 	_ = r.CommandAdd("getRegsEntry", "REU registers", reflector.getRegsEntry)
 	_ = r.CommandAdd("setRegsEntry", "REU registers", reflector.setRegsEntry)
 
-	_ = r.CommandAdd("HardwareButton", "HardwareButton(pressed, value) - HardwareButton handles the system response to a physical button press event, updating cartridge state as necessary.", r.HardwareButton)
-	_ = r.CommandAdd("Detach", "Detach() error - Detach releases resources or connections held by the REU instance and prepares it for a safe disconnection.", r.Detach)
-	_ = r.CommandAdd("IORead", "IORead(addr) uint8,bool - IORead reads data from the specified REU address. Returns the read value and a boolean indicating success or failure.  The address range is restricted to specific REU registers: $DF00-$DF0A, $DF20-$DF2A, and so on, up to $DFE0-$DFEA.  Returns the value of the register or a modified value based on the accessed register type.", r.IORead)
+	r.PropertyAdd(reflectREUSizeId, "Size", false, reflector.getSize, reflector.setSize)
+
+	r.PropertyAdd(reflectREUIrqMaskId, "IrqMask", false, reflector.getIrqMask, reflector.setIrqMask)
+
 	_ = r.CommandAdd("GetLoaderId", "GetLoaderId() string - GetLoaderId returns the identifier string of the REU instance.", r.GetLoaderId)
+	_ = r.CommandAdd("IRQ", "IRQ(_) - ", r.IRQ)
+	_ = r.CommandAdd("HardwareButton", "HardwareButton(pressed, value) - HardwareButton handles the system response to a physical button press event, updating cartridge state as necessary.", r.HardwareButton)
+	_ = r.CommandAdd("Reset", "Reset() - Reset initializes the REU's registers and status based on its RAM size.", r.Reset)
+	_ = r.CommandAdd("IRQCLear", "IRQCLear(_) - ", r.IRQCLear)
+	_ = r.CommandAdd("IORead", "IORead(addr) uint8,bool - IORead reads data from the specified REU address. Returns the read value and a boolean indicating success or failure.  The address range is restricted to specific REU registers: $DF00-$DF0A, $DF20-$DF2A, and so on, up to $DFE0-$DFEA.  Returns the value of the register or a modified value based on the accessed register type.", r.IORead)
+	_ = r.CommandAdd("Detach", "Detach() error - Detach releases resources or connections held by the REU instance and prepares it for a safe disconnection.", r.Detach)
 	_ = r.CommandAdd("Emulate", "Emulate() - Emulate performs the main emulation logic for the REU device, handling internal operations and DMA processing.", r.Emulate)
 	_ = r.CommandAdd("Config", "Config() uint8,uint8,bool - Config retrieves the cartridge configuration, including game state, EXROM value, and a boolean indicating success.", r.Config)
 	_ = r.CommandAdd("IOWrite", "IOWrite(addr, data) bool - IOWrite processes a write operation to the REU's I/O registers based on the provided address and data.  It validates the address range, updates the REU's internal registers, and triggers DMA execution if necessary.  Returns true if the write operation is valid, otherwise false.", r.IOWrite)
-	_ = r.CommandAdd("Operand", "Operand(_) uint8 - Operand retrieves data from the specified ROM interval and memory address. Returns the data and a boolean indicating success.", r.Read)
-	_ = r.CommandAdd("Reset", "Reset() - Reset initializes the REU's registers and status based on its RAM size.", r.Reset)
-	_ = r.CommandAdd("IRQ", "IRQ(_) - ", r.IRQ)
-	_ = r.CommandAdd("IRQCLear", "IRQCLear(_) - ", r.IRQCLear)
+	_ = r.CommandAdd("Read", "Read(_) uint8 - Read retrieves data from the specified ROM interval and memory address. Returns the data and a boolean indicating success.", r.Read)
 
 	return reflector
+}
+
+// getLoaderId is the generated getter for the loaderId.
+func (s *REUReflect) getLoaderId() string {
+	return s.ref.GetLoaderId()
+}
+
+// setLoaderId is the generated setter for the loaderId field.
+func (s *REUReflect) setLoaderId(v string) error {
+	s.ref.loaderId = v
+	return nil
 }
 
 // getRam is the generated getter for the ram.
@@ -114,4 +134,26 @@ func (s *REUReflect) setRegsEntry(idx int, v uint8) error {
 		return nil
 	}
 	return errors.New("index out of bounds")
+}
+
+// getSize is the generated getter for the size.
+func (s *REUReflect) getSize() int {
+	return s.ref.size
+}
+
+// setSize is the generated setter for the size field.
+func (s *REUReflect) setSize(v int) error {
+	s.ref.size = v
+	return nil
+}
+
+// getIrqMask is the generated getter for the irqMask.
+func (s *REUReflect) getIrqMask() uint8 {
+	return s.ref.irqMask
+}
+
+// setIrqMask is the generated setter for the irqMask field.
+func (s *REUReflect) setIrqMask(v uint8) error {
+	s.ref.irqMask = v
+	return nil
 }

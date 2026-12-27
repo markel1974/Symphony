@@ -60,6 +60,10 @@ type MessageType int
 // MessageTypeNotifyProcessCreate notifies about the creation of a process.
 // MessageTypeNotifyProcessForeground notifies about a process moving to the foreground.
 // MessageTypeNotifyProcessTerminate notifies about the termination of a process.
+// MessageTypeFileSystemFileReadRequest requests the text content of a file node.
+// MessageTypeFileSystemFileReadResponse provides the text content of a file node.
+// MessageTypeFileSystemFileWriteRequest requests to write (or create) the text content of a file node.
+// MessageTypeFileSystemFileWriteResponse provides the result of a file write request.
 const (
 	MessageTypeError MessageType = iota
 	MessageTypeQuit
@@ -120,6 +124,10 @@ const (
 	MessageTypeNotifyProcessCreate
 	MessageTypeNotifyProcessForeground
 	MessageTypeNotifyProcessTerminate
+	MessageTypeFileSystemFileReadRequest
+	MessageTypeFileSystemFileReadResponse
+	MessageTypeFileSystemFileWriteRequest
+	MessageTypeFileSystemFileWriteResponse
 	//MessageTypeTimedMessage
 )
 

@@ -5,12 +5,21 @@ package easyflash
 import "errors"
 
 const (
-	reflectWriteEnabledId = "writeEnabled"
-	reflectOptimizeId     = "optimize"
-	reflectRegister00Id   = "register00"
-	reflectRegister02Id   = "register02"
-	reflectRamId          = "ram"
-	reflectFilenameId     = "filename"
+	reflectCartridgeEasyFlashLoaderIdId        = "loaderId"
+	reflectCartridgeEasyFlashIntervalLoId      = "intervalLo"
+	reflectCartridgeEasyFlashIntervalHiId      = "intervalHi"
+	reflectCartridgeEasyFlashMemoryConfigIdxId = "memoryConfigIdx"
+	reflectCartridgeEasyFlashGameId            = "game"
+	reflectCartridgeEasyFlashExRomId           = "exRom"
+	reflectCartridgeEasyFlashJumperId          = "jumper"
+	reflectCartridgeEasyFlashWriteEnabledId    = "writeEnabled"
+	reflectCartridgeEasyFlashOptimizeId        = "optimize"
+	reflectCartridgeEasyFlashRegister00Id      = "register00"
+	reflectCartridgeEasyFlashRegister02Id      = "register02"
+	reflectCartridgeEasyFlashRamId             = "ram"
+	reflectCartridgeEasyFlashFilenameId        = "filename"
+	reflectCartridgeEasyFlashLedId             = "led"
+	reflectCartridgeEasyFlashUpdateEApiId      = "updateEApi"
 )
 
 type CartridgeEasyFlashReflect struct {
@@ -25,38 +34,133 @@ func NewCartridgeEasyFlashReflect(r *CartridgeEasyFlash) *CartridgeEasyFlashRefl
 		outOfBoundsError: errors.New("index out of bounds"),
 		readOnlyError:    errors.New("property is read-only"),
 	}
-	r.PropertyAdd(reflectWriteEnabledId, "/* writing back to crt enabled */", false, reflector.getWriteEnabled, reflector.setWriteEnabled)
+	r.PropertyAdd(reflectCartridgeEasyFlashLoaderIdId, "LoaderId", false, reflector.getLoaderId, reflector.setLoaderId)
 
-	r.PropertyAdd(reflectOptimizeId, "/* optimizing crt enabled */", false, reflector.getOptimize, reflector.setOptimize)
+	r.PropertyAdd(reflectCartridgeEasyFlashIntervalLoId, "IntervalLo", false, reflector.getIntervalLo, reflector.setIntervalLo)
 
-	r.PropertyAdd(reflectRegister00Id, "/* backup of the registers */", false, reflector.getRegister00, reflector.setRegister00)
+	r.PropertyAdd(reflectCartridgeEasyFlashIntervalHiId, "IntervalHi", false, reflector.getIntervalHi, reflector.setIntervalHi)
 
-	r.PropertyAdd(reflectRegister02Id, "/* backup of the registers */", false, reflector.getRegister02, reflector.setRegister02)
+	r.PropertyAdd(reflectCartridgeEasyFlashMemoryConfigIdxId, "MemoryConfigIdx", false, reflector.getMemoryConfigIdx, reflector.setMemoryConfigIdx)
 
-	r.PropertyAdd(reflectRamId, "/* extra RAM */", false, reflector.getRam, reflector.setRam)
+	r.PropertyAdd(reflectCartridgeEasyFlashGameId, "Game", false, reflector.getGame, reflector.setGame)
+
+	r.PropertyAdd(reflectCartridgeEasyFlashExRomId, "ExRom", false, reflector.getExRom, reflector.setExRom)
+
+	r.PropertyAdd(reflectCartridgeEasyFlashJumperId, "Jumper", false, reflector.getJumper, reflector.setJumper)
+
+	r.PropertyAdd(reflectCartridgeEasyFlashWriteEnabledId, "/* writing back to crt enabled */", false, reflector.getWriteEnabled, reflector.setWriteEnabled)
+
+	r.PropertyAdd(reflectCartridgeEasyFlashOptimizeId, "/* optimizing crt enabled */", false, reflector.getOptimize, reflector.setOptimize)
+
+	r.PropertyAdd(reflectCartridgeEasyFlashRegister00Id, "/* backup of the registers */", false, reflector.getRegister00, reflector.setRegister00)
+
+	r.PropertyAdd(reflectCartridgeEasyFlashRegister02Id, "/* backup of the registers */", false, reflector.getRegister02, reflector.setRegister02)
+
+	r.PropertyAdd(reflectCartridgeEasyFlashRamId, "/* extra RAM */", false, reflector.getRam, reflector.setRam)
 
 	_ = r.CommandAdd("getRamEntry", "/* extra RAM */", reflector.getRamEntry)
 	_ = r.CommandAdd("setRamEntry", "/* extra RAM */", reflector.setRamEntry)
 
-	r.PropertyAdd(reflectFilenameId, "/* filename when attached */", false, reflector.getFilename, reflector.setFilename)
+	r.PropertyAdd(reflectCartridgeEasyFlashFilenameId, "/* filename when attached */", false, reflector.getFilename, reflector.setFilename)
 
-	_ = r.CommandAdd("SetUpdateEApi", "SetUpdateEApi(e) - SetUpdateEApi configures the updateEApi flag to enable or disable the extended API updating functionality.", r.SetUpdateEApi)
-	_ = r.CommandAdd("Operand", "Operand(addr) uint8 - Operand retrieves a byte of data from the cartridge memory based on the provided ROM interval and address.", r.Read)
-	_ = r.CommandAdd("Config", "Config() uint8,uint8,bool - Config returns the Game line status, ExROM line state, and a boolean indicating successful configuration retrieval.", r.Config)
-	_ = r.CommandAdd("HardwareButton", "HardwareButton(pressed, value) - HardwareButton handles the system response to a physical button press event, updating cartridge state as necessary.", r.HardwareButton)
-	_ = r.CommandAdd("IRQCLear", "IRQCLear(_) - IRQCLear clears the state of any active Interrupt Requests (IRQ) for the CartridgeGeneric.", r.IRQCLear)
-	_ = r.CommandAdd("SetJumper", "SetJumper(j) - SetJumper sets the jumper state for the EasyFlash cartridge to the specified boolean value.", r.SetJumper)
-	_ = r.CommandAdd("IOWrite", "IOWrite(addr, data) bool - IOWrite handles input/output write operations for the CartridgeEasyFlash.  It processes writes to specific memory address ranges (0xde00 and 0xdf00).  Updates internal registers and control states based on the provided data.  Returns true if the operation is valid and the data is handled, otherwise false.", r.IOWrite)
-	_ = r.CommandAdd("Detach", "Detach() error - Detach finalizes and detaches the EasyFlash cartridge, ensuring any pending writes are flushed before shutdown.", r.Detach)
+	r.PropertyAdd(reflectCartridgeEasyFlashLedId, "Led", false, reflector.getLed, reflector.setLed)
+
+	r.PropertyAdd(reflectCartridgeEasyFlashUpdateEApiId, "UpdateEApi", false, reflector.getUpdateEApi, reflector.setUpdateEApi)
+
 	_ = r.CommandAdd("Reset", "Reset() - Reset reinitializes the CartridgeEasyFlash state, clearing any temporary data and restoring default settings.", r.Reset)
-	_ = r.CommandAdd("GetLoaderId", "GetLoaderId() string - GetLoaderId retrieves the unique identifier of the CartridgeEasyFlash instance.", r.GetLoaderId)
-	_ = r.CommandAdd("Emulate", "Emulate() - Emulate starts the emulation process for the CartridgeEasyFlash, executing associated operations and behaviors.", r.Emulate)
 	_ = r.CommandAdd("IORead", "IORead(addr) uint8,bool - IORead reads a value from the specified address within the EasyFlash cartridge's I/O space.  Returns the value and a boolean indicating if the read is valid.", r.IORead)
-	_ = r.CommandAdd("IRQ", "IRQ(_) - IRQ handles the Interrupt Request (IRQ) signal for the CartridgeGeneric, enabling appropriate cartridge-specific behavior.", r.IRQ)
-	_ = r.CommandAdd("SetOptimize", "SetOptimize(o) - SetOptimize sets the optimize flag for the CartridgeEasyFlash instance.", r.SetOptimize)
+	_ = r.CommandAdd("Emulate", "Emulate() - Emulate starts the emulation process for the CartridgeEasyFlash, executing associated operations and behaviors.", r.Emulate)
+	_ = r.CommandAdd("SetJumper", "SetJumper(j) - SetJumper sets the jumper state for the EasyFlash cartridge to the specified boolean value.", r.SetJumper)
 	_ = r.CommandAdd("SetWriteEnabled", "SetWriteEnabled(e) - SetWriteEnabled updates the write-enabled state of the cartridge.", r.SetWriteEnabled)
+	_ = r.CommandAdd("Read", "Read(addr) uint8 - Read retrieves a byte of data from the cartridge memory based on the provided ROM interval and address.", r.Read)
+	_ = r.CommandAdd("IRQCLear", "IRQCLear(_) - IRQCLear clears the state of any active Interrupt Requests (IRQ) for the CartridgeGeneric.", r.IRQCLear)
+	_ = r.CommandAdd("Detach", "Detach() error - Detach finalizes and detaches the EasyFlash cartridge, ensuring any pending writes are flushed before shutdown.", r.Detach)
+	_ = r.CommandAdd("SetOptimize", "SetOptimize(o) - SetOptimize sets the optimize flag for the CartridgeEasyFlash instance.", r.SetOptimize)
+	_ = r.CommandAdd("HardwareButton", "HardwareButton(pressed, value) - HardwareButton handles the system response to a physical button press event, updating cartridge state as necessary.", r.HardwareButton)
+	_ = r.CommandAdd("SetUpdateEApi", "SetUpdateEApi(e) - SetUpdateEApi configures the updateEApi flag to enable or disable the extended API updating functionality.", r.SetUpdateEApi)
+	_ = r.CommandAdd("IOWrite", "IOWrite(addr, data) bool - IOWrite handles input/output write operations for the CartridgeEasyFlash.  It processes writes to specific memory address ranges (0xde00 and 0xdf00).  Updates internal registers and control states based on the provided data.  Returns true if the operation is valid and the data is handled, otherwise false.", r.IOWrite)
+	_ = r.CommandAdd("IRQ", "IRQ(_) - IRQ handles the Interrupt Request (IRQ) signal for the CartridgeGeneric, enabling appropriate cartridge-specific behavior.", r.IRQ)
+	_ = r.CommandAdd("Config", "Config() uint8,uint8,bool - Config returns the Game line status, ExROM line state, and a boolean indicating successful configuration retrieval.", r.Config)
+	_ = r.CommandAdd("GetLoaderId", "GetLoaderId() string - GetLoaderId retrieves the unique identifier of the CartridgeEasyFlash instance.", r.GetLoaderId)
 
 	return reflector
+}
+
+// getLoaderId is the generated getter for the loaderId.
+func (s *CartridgeEasyFlashReflect) getLoaderId() string {
+	return s.ref.GetLoaderId()
+}
+
+// setLoaderId is the generated setter for the loaderId field.
+func (s *CartridgeEasyFlashReflect) setLoaderId(v string) error {
+	s.ref.loaderId = v
+	return nil
+}
+
+// getIntervalLo is the generated getter for the intervalLo.
+func (s *CartridgeEasyFlashReflect) getIntervalLo() uint8 {
+	return s.ref.intervalLo
+}
+
+// setIntervalLo is the generated setter for the intervalLo field.
+func (s *CartridgeEasyFlashReflect) setIntervalLo(v uint8) error {
+	s.ref.intervalLo = v
+	return nil
+}
+
+// getIntervalHi is the generated getter for the intervalHi.
+func (s *CartridgeEasyFlashReflect) getIntervalHi() uint8 {
+	return s.ref.intervalHi
+}
+
+// setIntervalHi is the generated setter for the intervalHi field.
+func (s *CartridgeEasyFlashReflect) setIntervalHi(v uint8) error {
+	s.ref.intervalHi = v
+	return nil
+}
+
+// getMemoryConfigIdx is the generated getter for the memoryConfigIdx.
+func (s *CartridgeEasyFlashReflect) getMemoryConfigIdx() int {
+	return s.ref.memoryConfigIdx
+}
+
+// setMemoryConfigIdx is the generated setter for the memoryConfigIdx field.
+func (s *CartridgeEasyFlashReflect) setMemoryConfigIdx(v int) error {
+	s.ref.memoryConfigIdx = v
+	return nil
+}
+
+// getGame is the generated getter for the game.
+func (s *CartridgeEasyFlashReflect) getGame() uint8 {
+	return s.ref.game
+}
+
+// setGame is the generated setter for the game field.
+func (s *CartridgeEasyFlashReflect) setGame(v uint8) error {
+	s.ref.game = v
+	return nil
+}
+
+// getExRom is the generated getter for the exRom.
+func (s *CartridgeEasyFlashReflect) getExRom() uint8 {
+	return s.ref.exRom
+}
+
+// setExRom is the generated setter for the exRom field.
+func (s *CartridgeEasyFlashReflect) setExRom(v uint8) error {
+	s.ref.exRom = v
+	return nil
+}
+
+// getJumper is the generated getter for the jumper.
+func (s *CartridgeEasyFlashReflect) getJumper() bool {
+	return s.ref.jumper
+}
+
+// setJumper is the generated setter for the jumper field.
+func (s *CartridgeEasyFlashReflect) setJumper(v bool) error {
+	s.ref.SetJumper(v)
+	return nil
 }
 
 // getWriteEnabled is the generated getter for the writeEnabled.
@@ -139,5 +243,27 @@ func (s *CartridgeEasyFlashReflect) getFilename() string {
 // setFilename is the generated setter for the filename field.
 func (s *CartridgeEasyFlashReflect) setFilename(v string) error {
 	s.ref.filename = v
+	return nil
+}
+
+// getLed is the generated getter for the led.
+func (s *CartridgeEasyFlashReflect) getLed() bool {
+	return s.ref.led
+}
+
+// setLed is the generated setter for the led field.
+func (s *CartridgeEasyFlashReflect) setLed(v bool) error {
+	s.ref.led = v
+	return nil
+}
+
+// getUpdateEApi is the generated getter for the updateEApi.
+func (s *CartridgeEasyFlashReflect) getUpdateEApi() bool {
+	return s.ref.updateEApi
+}
+
+// setUpdateEApi is the generated setter for the updateEApi field.
+func (s *CartridgeEasyFlashReflect) setUpdateEApi(v bool) error {
+	s.ref.SetUpdateEApi(v)
 	return nil
 }

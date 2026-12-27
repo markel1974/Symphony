@@ -79,8 +79,8 @@ func NewPLA(parent references.IComponent, factory references.IComponentFactory, 
 		label:            label,
 		cartManIntervals: 0,
 	}
-	//b.BaseComponent.Register(factory, parent, Identifier(), instance, b, references.IdIC64Pla(b, label, instance))
-	b.reflect = NewPLAReflect(b, factory, parent, Identifier(), instance, references.IdIC64Pla(b, label, instance))
+	b.BaseComponent.Register(factory, parent, Identifier(), instance, b, references.IdIC64Pla(b, label, instance))
+	b.reflect = NewPLAReflect(b)
 	// Hand-written (the generated reflection must not be edited).
 	_ = b.CommandAdd("SetEmulatorId", "SetEmulatorId(enabled) - enables the emulator ID registers at $DFA0-$DFFF (off by default: open bus, as on the real C64).", b.SetEmulatorId)
 	_ = b.CommandAdd("EmulatorIdEnabled", "EmulatorIdEnabled() bool - reports whether the emulator ID registers are enabled.", b.EmulatorIdEnabled)

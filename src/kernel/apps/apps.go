@@ -66,9 +66,15 @@ func (t *Root) Build(bin interfaces.ICommand) (string, interfaces.ICommand, inte
 	root := process.NewCommand("/", interfaces.CommandTypeDirectory, nil, false, func(process interfaces.IUserProcess, args []string) error {
 		return nil
 	})
+	home := process.NewCommand("home", interfaces.CommandTypeDirectory, nil, false, func(process interfaces.IUserProcess, args []string) error {
+		return nil
+	})
+	home.SetHelp("Home", "User text files")
+
 	_ = root.AddCommand(sbin)
 	_ = root.AddCommand(bin)
 	_ = root.AddCommand(games.Create())
+	_ = root.AddCommand(home)
 
 	aliasesCommand := process.NewCommand("", interfaces.CommandTypeDirectory, nil, false, func(process interfaces.IUserProcess, args []string) error {
 		return nil

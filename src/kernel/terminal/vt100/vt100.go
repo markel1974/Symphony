@@ -266,16 +266,18 @@ func (l *VT100) ScanChunk(data []byte) []interfaces.ScanKey {
 	sequence := []rune(string(data))
 
 	for _, key := range sequence {
+		if escape && len(escapeSequence) == 1 && key != 91 {
+			// A lone ESC (not followed by '[') is a key on its own: emit it and
+			// process the current key normally instead of dropping it.
+			emit(interfaces.KeyTypeEscape, 27)
+			escape = false
+		}
 		if escape {
 			switch len(escapeSequence) {
 			case 0:
 				escape = false
 			case 1:
-				if key == 91 {
-					escapeSequence = append(escapeSequence, byte(key))
-				} else {
-					escape = false
-				}
+				escapeSequence = append(escapeSequence, byte(key))
 			case 2, 3, 4:
 				if key >= 0x30 && key <= 0x3F {
 					escapeParameter = byte(key)
@@ -332,6 +334,10 @@ func (l *VT100) ScanChunk(data []byte) []interfaces.ScanKey {
 				}
 			}
 		}
+	}
+	if escape && len(escapeSequence) == 1 {
+		// ESC at the end of the chunk: a lone ESC key press.
+		emit(interfaces.KeyTypeEscape, 27)
 	}
 	return keys
 }

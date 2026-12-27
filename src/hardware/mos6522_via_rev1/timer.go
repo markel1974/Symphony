@@ -32,7 +32,8 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 		latch:         defaultViaTimeout,
 		clockPulse:    true,
 	}
-	t.reflect = NewTimerReflect(t, factory, parent, "timer", instance, references.IdInternalComponent(label, instance, "Timer"))
+	t.BaseComponent.Register(factory, parent, "timer", instance, t, references.IdInternalComponent(label, instance, "Timer"))
+	t.reflect = NewTimerReflect(t)
 	return t
 }
 

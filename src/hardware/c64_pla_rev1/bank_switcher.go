@@ -92,7 +92,8 @@ func NewBankSwitcher(factory references.IComponentFactory, parent references.ICo
 		mask:          uint8(bsLen - 1),
 		index:         -1,
 	}
-	bs.reflect = NewBankSwitcherReflect(bs, factory, parent, "bankSwitcher", instance, references.IdInternalComponent(label, instance, "BankSwitcher"))
+	bs.BaseComponent.Register(factory, parent, "bankSwitcher", instance, bs, references.IdInternalComponent(label, instance, "BankSwitcher"))
+	bs.reflect = NewBankSwitcherReflect(bs)
 	return bs
 }
 

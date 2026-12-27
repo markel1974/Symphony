@@ -4,171 +4,104 @@ import (
 	"github.com/markel1974/symphony/src/kernel/interfaces"
 )
 
-// XVI is a text editor type that integrates a text user interface (Tui), a text buffer, and a user process manager.
+// ctrlC is the rune delivered with KeyTypeCtrl for Ctrl-C (an alternative to ESC, as in vi).
+const ctrlC = 3
+
+// XVI is the vi-like text editor process: it binds an Editor and its Tui to a user process.
 type XVI struct {
-	tui                    *Tui
-	buffer                 *Buffer
-	process                interfaces.IUserProcess
-	yankBuffer             string
-	lastChar               rune
-	isWelcomeMessageActive bool
+	process interfaces.IUserProcess
+	editor  *Editor
+	tui     *Tui
 }
 
 // NewXVI creates and initializes a new instance of the XVI structure with default settings.
 func NewXVI() *XVI {
-	p := &XVI{}
-	return p
+	return &XVI{}
 }
 
-// Setup initializes the process and assigns handlers for paint, read, activate, and error events.
+// processIO adapts the user process file API to the editor FileIO interface.
+type processIO struct {
+	process interfaces.IUserProcess
+}
+
+func (p processIO) Read(path string) (string, error) {
+	return p.process.FileRead(path)
+}
+
+func (p processIO) Write(path string, content string) (string, error) {
+	return p.process.FileWrite(path, content)
+}
+
+// Setup binds the process event handlers and opens the file given as first argument, if any.
 func (p *XVI) Setup(process interfaces.IUserProcess, args []string) {
 	p.process = process
+	p.editor = NewEditor(processIO{process: process}, process.SetQuit)
+	p.tui = NewTui()
 	process.SetOnPaint(p.onPaint)
 	process.SetOnKey(p.onKey)
 	process.SetOnActivate(p.onActivate)
 	process.SetOnError(p.onError)
+	if len(args) > 0 && args[0] != "" {
+		p.editor.Load(args[0])
+	}
 }
 
-// Start initializes the XVI instance by creating and configuring the buffer and TUI components.
+// Start requests the first paint.
 func (p *XVI) Start() {
-	p.buffer = NewBuffer("/home/user/welcome.txt", "Benvenuto in xvi!\nPremi 'i' per entrare in modalità inserimento.\nPremi 'Esc' per tornare in modalità normale.")
-	p.tui = NewTui(p.buffer)
 	p.process.PaintRequest()
-	p.isWelcomeMessageActive = true
 }
 
-// onPaint handles the painting of the user interface by delegating drawing operations to the Tui instance.
 func (p *XVI) onPaint(surface interfaces.ISurface) {
-	p.tui.Draw(p.process, surface)
+	p.tui.Draw(p.editor, surface)
 }
 
-// onError handles errors encountered during the execution of the process.
 func (p *XVI) onError(err error) {
-	p.tui.SetError(err)
+	p.editor.error(err.Error())
+	p.process.PaintRequest()
 }
 
-// onActivate handles the activation event for the process.
 func (p *XVI) onActivate() {
-	//TODO
+	p.process.PaintRequest()
 }
 
-// onKey processes keyboard input based on the current mode.
 func (p *XVI) onKey(code int, key rune) {
-	if p.isWelcomeMessageActive {
-		p.buffer.Clear()
-		p.isWelcomeMessageActive = false
-	}
-
-	switch p.tui.GetMode() {
-	case "normal":
-		p.doNormalMode(code, key)
-	case "insert":
-		p.doInsertMode(code, key)
-	case "command":
-		p.doCommandMode(code, key)
+	if k, ok := translateKey(interfaces.KeyType(code), key); ok {
+		p.editor.HandleKey(k)
 	}
 	p.process.PaintRequest()
 }
 
-// doInsertMode processes key input in insert mode.
-func (p *XVI) doInsertMode(code int, key rune) {
-	if p.doCursor(code, key) {
-		return
-	}
-	kind := interfaces.KeyType(code)
+// translateKey converts a kernel key event into an editor key.
+func translateKey(kind interfaces.KeyType, key rune) (Key, bool) {
 	switch kind {
-	case interfaces.KeyTypeTab:
-		p.tui.SetMode("normal")
+	case interfaces.KeyTypeKey:
+		return Key{Kind: KeyChar, Ch: key}, true
+	case interfaces.KeyTypeEnter:
+		return Key{Kind: KeyEnter}, true
+	case interfaces.KeyTypeEscape:
+		return Key{Kind: KeyEscape}, true
+	case interfaces.KeyTypeBackspace:
+		return Key{Kind: KeyBackspace}, true
 	case interfaces.KeyTypeCancel:
-		p.buffer.DeleteChar()
-	default:
-		if key == '\n' {
-			p.buffer.InsertRow()
-		} else if key >= 32 {
-			p.buffer.InsertChar(key)
+		return Key{Kind: KeyDelete}, true
+	case interfaces.KeyTypeTab:
+		return Key{Kind: KeyTab}, true
+	case interfaces.KeyTypeCtrl:
+		if key == ctrlC {
+			return Key{Kind: KeyEscape}, true
 		}
-	}
-}
-
-// doNormalMode processes input in normal mode.
-func (p *XVI) doNormalMode(code int, key rune) {
-	if p.doCursor(code, key) {
-		p.lastChar = 0 // Reset sequence on cursor movement
-		return
-	}
-
-	// Handle command sequences like 'dd' and 'yy'
-	if p.lastChar != 0 {
-		if p.lastChar == 'd' && key == 'd' {
-			_, y := p.buffer.Cursor()
-			p.yankBuffer = p.buffer.DeleteLine(y)
-			p.lastChar = 0
-			return
-		}
-		if p.lastChar == 'y' && key == 'y' {
-			_, y := p.buffer.Cursor()
-			p.yankBuffer = p.buffer.GetLine(y)
-			p.tui.SetError(nil)
-			p.lastChar = 0
-			return
-		}
-		p.lastChar = 0
-	}
-
-	switch key {
-	case 'i':
-		p.tui.SetMode("insert")
-	case ':':
-		p.tui.SetMode("command")
-	case 'h':
-		p.buffer.MoveCursor(-1, 0)
-	case 'j':
-		p.buffer.MoveCursor(0, 1)
-	case 'k':
-		p.buffer.MoveCursor(0, -1)
-	case 'l':
-		p.buffer.MoveCursor(1, 0)
-	case 'd':
-		p.lastChar = 'd'
-	case 'y':
-		p.lastChar = 'y'
-	case 'p':
-		if p.yankBuffer != "" {
-			_, y := p.buffer.Cursor()
-			p.buffer.InsertLineBelow(y, p.yankBuffer)
-		}
-	default:
-		p.lastChar = 0
-	}
-}
-
-// doCommandMode processes input in command mode.
-func (p *XVI) doCommandMode(code int, key rune) {
-	kind := interfaces.KeyType(code)
-	if kind == interfaces.KeyTypeTab {
-		p.tui.SetMode("normal")
-		return
-	}
-}
-
-// doCursor handles universal cursor movement keys.
-func (p *XVI) doCursor(code int, key rune) bool {
-	kind := interfaces.KeyType(code)
-	if kind == interfaces.KeyTypeCursor {
+	case interfaces.KeyTypeCursor:
 		switch interfaces.CursorCodeDef(key) {
 		case interfaces.CursorUpDef:
-			p.buffer.MoveCursor(0, -1)
-			return true
+			return Key{Kind: KeyUp}, true
 		case interfaces.CursorDownDef:
-			p.buffer.MoveCursor(0, 1)
-			return true
+			return Key{Kind: KeyDown}, true
 		case interfaces.CursorLeftDef:
-			p.buffer.MoveCursor(-1, 0)
-			return true
+			return Key{Kind: KeyLeft}, true
 		case interfaces.CursorRightDef:
-			p.buffer.MoveCursor(1, 0)
-			return true
+			return Key{Kind: KeyRight}, true
 		}
+	case interfaces.KeyTypeNone:
 	}
-	return false
+	return Key{}, false
 }
