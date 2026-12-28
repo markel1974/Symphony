@@ -193,14 +193,19 @@ func (sp *SpritesUnit) Internal() bool {
 
 // Reset reinitializes the SpritesUnit's internal state and configurations to its default settings.
 func (sp *SpritesUnit) Reset() {
+	m := uint8(0)
 	for x := range sp.sprites {
-		sp.sprites[x].Reset()
+		sprite := sp.sprites[x]
+		sprite.Reset()
+		if sprite.IsActive() {
+			m |= sprite.Mask()
+		}
 	}
-	sp.spritesActive = 0
+	sp.spritesActive = m
 }
 
 func (sp *SpritesUnit) Prepare() {
-	if sp.lineFlags|sp.activeSprites() != 0 {
+	if sp.lineFlags|sp.spritesActive != 0 {
 		sp.collisions.Prepare()
 	}
 }
@@ -815,7 +820,7 @@ func (sp *SpritesUnit) Phase2() {
 	if toggled := sp.mmc ^ sp.latchMmc; toggled != 0 {
 		for sNum := uint8(0); sNum < spritesNumber; sNum++ {
 			if toggled&(1<<sNum) != 0 {
-				sp.sprites[sNum].clearMultiColorFlop()
+				sp.sprites[sNum].ClearMultiColorFlop()
 			}
 		}
 		sp.latchMmc = sp.mmc
@@ -846,7 +851,7 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 	if x0 >= x1 {
 		return
 	}
-	set := sp.lineFlags | sp.activeSprites() | dmaPtr | dmaData
+	set := sp.lineFlags | sp.spritesActive | dmaPtr | dmaData
 	for _, sNum := range sp.spritesData[set] {
 		mask := uint8(1) << sNum
 		sprite := sp.sprites[sNum]
@@ -862,32 +867,5 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 		} else {
 			sp.spritesActive &^= sprite.Mask()
 		}
-
 	}
-}
-
-/*
-func (sp *SpritesUnit) updateActiveSprites() {
-	var m uint8
-	for _, sprite := range sp.sprites {
-		if sprite.IsActive() {
-			m |= sprite.Mask()
-		}
-	}
-	sp.spritesActive = m
-}
-
-*/
-
-// activeSprites returns the sprites whose pixel generator is running.
-//
-//go:nosplit
-func (sp *SpritesUnit) activeSprites() uint8 {
-	var m uint8
-	for _, sprite := range sp.sprites {
-		if sprite.IsActive() {
-			m |= sprite.Mask()
-		}
-	}
-	return m
 }

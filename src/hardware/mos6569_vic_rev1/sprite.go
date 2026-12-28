@@ -192,12 +192,12 @@ func (sp *Sprite) isHalted() bool {
 	return sp.halted
 }
 
-// clearMultiColorFlop resets the multicolor flip-flop of the shift register:
+// ClearMultiColorFlop resets the multicolor flip-flop of the shift register:
 // on the 6569 this happens when the sprite's $D01C bit toggles (latched at
 // pixel 7 of a cycle).
 //
 //go:nosplit
-func (sp *Sprite) clearMultiColorFlop() {
+func (sp *Sprite) ClearMultiColorFlop() {
 	sp.sr.ClearMultiColorFlop()
 }
 
