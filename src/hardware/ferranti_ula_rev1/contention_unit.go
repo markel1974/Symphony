@@ -55,11 +55,15 @@ func newContentionUnit() *ContentionUnit {
 // Memory contention pattern (design.md §5.4): hcT 0..127 on visible lines
 // uses 6,5,4,3,2,1,0,0 repeating; hcT >= 128 never contends.
 func (c *ContentionUnit) buildTables() {
+	// Contention pattern: 6,5,4,3,2,1,0,0 repeating every 8 T-states.
+	// Use a lookup table to avoid the uint8 wraparound issue with (6 - i).
+	pattern := [8]uint8{6, 5, 4, 3, 2, 1, 0, 0}
+
 	for vc := 0; vc < vcMax; vc++ {
 		if vc < visibleLines {
 			for hcT := 0; hcT < hcMax; hcT++ {
 				if hcT < 128 {
-					c.memDelay[vc][hcT] = uint8(6 - (hcT & 7))
+					c.memDelay[vc][hcT] = pattern[hcT&7]
 				}
 			}
 		}
@@ -70,7 +74,7 @@ func (c *ContentionUnit) buildTables() {
 		if ContentionMode(mode) == ModeEvenHigh {
 			for hcT := 0; hcT < hcMax; hcT++ {
 				if hcT < 128 {
-					c.ioDelay[mode][hcT] = uint8(6 - (hcT & 7))
+					c.ioDelay[mode][hcT] = pattern[hcT&7]
 				}
 			}
 		}

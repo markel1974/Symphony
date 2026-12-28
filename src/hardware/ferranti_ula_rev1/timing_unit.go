@@ -75,6 +75,7 @@ func (t *TimingUnit) reset() {
 	t.hcT = 0
 	t.vc = 0
 	t.fc = 0
+	t.frameCount = 0
 	t.intActive = false
 	t.intEndHC = 0
 	t.stallRemain = 0

@@ -71,9 +71,7 @@ func newTestULA() *ULA {
 		romCS:           true,
 		floatingBusByte: 0xFF,
 	}
-	for i := range u.keyRows {
-		u.keyRows[i] = 0x1F
-	}
+	u.KeyboardUnit = NewKeyboardUnit()
 	u.timing = NewTimingUnit()
 	u.contention = newContentionUnit()
 	u.videoUnit = NewVideoUnit(u)
@@ -81,7 +79,7 @@ func newTestULA() *ULA {
 	u.ram = &fakeRam{}
 	u.rom = &fakeRom{}
 	u.rebuildRouting()
-	u.rebuildKeyScanLUT()
+	u.KeyboardUnit.RebuildKeyScanLUT()
 	u.audioUnit.RebuildEarFeedbackLUT()
 	u.raster = NewRasterBeam(u)
 	return u
@@ -245,7 +243,7 @@ func TestFunctionalPortFE(t *testing.T) {
 
 	// Single key press via matrix: row 2 col 3.
 	u2 := newTestULA()
-	u2.SetMatrixKey(2, 3, true)
+	u2.KeyboardUnit.SetMatrixKey(2, 3, true)
 	// Row 2 selected => hi byte bit2 low => e.g. $FB.
 	// keyRows[2] = 0x1F &^ 0x08 = 0x17 => result = 0xA0 | 0x17 = 0xB7.
 	if got := u2.ReadPort(0xFBF8); got != 0xB7 {

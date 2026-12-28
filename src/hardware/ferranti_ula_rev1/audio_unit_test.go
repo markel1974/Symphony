@@ -1,0 +1,219 @@
+package ferranti_ula_rev1
+
+import "testing"
+
+// TestAudioUnit_InitialState verifies initial state of audio unit.
+func TestAudioUnit_InitialState(t *testing.T) {
+	a := NewAudioUnit(nil)
+	if a.micInput != 0 || a.earInput != 0 || a.tapeIn != 0 {
+		t.Errorf("initial inputs not zero: mic=%d ear=%d tape=%d", a.micInput, a.earInput, a.tapeIn)
+	}
+	if a.audioFill != 0 {
+		t.Errorf("audioFill not zero: got %d", a.audioFill)
+	}
+}
+
+// TestAudioUnit_SetMicEarIn verifies setting mic and ear inputs.
+func TestAudioUnit_SetMicEarIn(t *testing.T) {
+	a := NewAudioUnit(nil)
+
+	// Set mic=1, ear=0 (bit 3 high).
+	a.SetMicEarIn(0x08)
+	if a.micInput != 1 || a.earInput != 0 {
+		t.Errorf("after SetMicEarIn(0x08): mic=%d ear=%d, want 1,0", a.micInput, a.earInput)
+	}
+
+	// Set mic=0, ear=1 (bit 4 high).
+	a.SetMicEarIn(0x10)
+	if a.micInput != 0 || a.earInput != 1 {
+		t.Errorf("after SetMicEarIn(0x10): mic=%d ear=%d, want 0,1", a.micInput, a.earInput)
+	}
+
+	// Set both mic=1, ear=1.
+	a.SetMicEarIn(0x18)
+	if a.micInput != 1 || a.earInput != 1 {
+		t.Errorf("after SetMicEarIn(0x18): mic=%d ear=%d, want 1,1", a.micInput, a.earInput)
+	}
+}
+
+// TestAudioUnit_SetTapeIn verifies setting tape input.
+func TestAudioUnit_SetTapeIn(t *testing.T) {
+	a := NewAudioUnit(nil)
+
+	a.SetTapeIn(1)
+	if a.tapeIn != 1 {
+		t.Errorf("after SetTapeIn(1): got %d, want 1", a.tapeIn)
+	}
+
+	a.SetTapeIn(0)
+	if a.tapeIn != 0 {
+		t.Errorf("after SetTapeIn(0): got %d, want 0", a.tapeIn)
+	}
+
+	// Only bit 0 should be used.
+	a.SetTapeIn(0xFE)
+	if a.tapeIn != 0 {
+		t.Errorf("after SetTapeIn(0xFE): got %d, want 0 (bit 0 only)", a.tapeIn)
+	}
+
+	a.SetTapeIn(0xFF)
+	if a.tapeIn != 1 {
+		t.Errorf("after SetTapeIn(0xFF): got %d, want 1 (bit 0 only)", a.tapeIn)
+	}
+}
+
+// TestAudioUnit_EarFeedbackLUT_Issue2 verifies Issue 2 EAR feedback (ear AND mic).
+func TestAudioUnit_EarFeedbackLUT_Issue2(t *testing.T) {
+	a := NewAudioUnit(nil)
+	a.earInput = 1
+	a.tapeIn = 0
+	a.RebuildEarFeedbackLUT()
+
+	// Issue 2: EAR bit set only if ear AND mic.
+	// mic=0: no EAR bit.
+	if a.GetEarFeedbackLUT(0, 0x00) != 0x00 {
+		t.Errorf("Issue2 ear=1 mic=0: got 0x%02X, want 0x00", a.GetEarFeedbackLUT(0, 0x00))
+	}
+
+	// mic=1: EAR bit set.
+	a.micInput = 1
+	a.RebuildEarFeedbackLUT()
+	if a.GetEarFeedbackLUT(0, 0x00) != 0x40 {
+		t.Errorf("Issue2 ear=1 mic=1: got 0x%02X, want 0x40", a.GetEarFeedbackLUT(0, 0x00))
+	}
+}
+
+// TestAudioUnit_EarFeedbackLUT_Issue34 verifies Issue 3/4 EAR feedback (ear OR tapeIn).
+func TestAudioUnit_EarFeedbackLUT_Issue34(t *testing.T) {
+	a := NewAudioUnit(nil)
+
+	// Issue 3/4: EAR bit set if ear OR tapeIn.
+	// ear=1, tape=0: EAR bit set.
+	a.earInput = 1
+	a.tapeIn = 0
+	a.RebuildEarFeedbackLUT()
+	if a.GetEarFeedbackLUT(1, 0x00) != 0x40 {
+		t.Errorf("Issue3 ear=1 tape=0: got 0x%02X, want 0x40", a.GetEarFeedbackLUT(1, 0x00))
+	}
+
+	// ear=0, tape=1: EAR bit set.
+	a.earInput = 0
+	a.tapeIn = 1
+	a.RebuildEarFeedbackLUT()
+	if a.GetEarFeedbackLUT(1, 0x00) != 0x40 {
+		t.Errorf("Issue3 ear=0 tape=1: got 0x%02X, want 0x40", a.GetEarFeedbackLUT(1, 0x00))
+	}
+
+	// ear=0, tape=0: no EAR bit.
+	a.earInput = 0
+	a.tapeIn = 0
+	a.RebuildEarFeedbackLUT()
+	if a.GetEarFeedbackLUT(1, 0x00) != 0x00 {
+		t.Errorf("Issue3 ear=0 tape=0: got 0x%02X, want 0x00", a.GetEarFeedbackLUT(1, 0x00))
+	}
+}
+
+// TestAudioUnit_GetGetters verifies getter methods.
+func TestAudioUnit_Getters(t *testing.T) {
+	a := NewAudioUnit(nil)
+
+	a.micInput = 1
+	a.earInput = 0
+	a.tapeIn = 1
+
+	if a.GetMicIn() != 1 {
+		t.Errorf("GetMicIn: got %d, want 1", a.GetMicIn())
+	}
+	if a.GetTapeIn() != 1 {
+		t.Errorf("GetTapeIn: got %d, want 1", a.GetTapeIn())
+	}
+}
+
+// TestAudioUnit_AccumulateAudio_Basic verifies basic audio accumulation.
+func TestAudioUnit_AccumulateAudio_Basic(t *testing.T) {
+	a := NewAudioUnit(nil)
+	a.earInput = 1 // level = 0.33
+	a.audioAcc = 0
+	a.audioCount = 0
+	a.audioFill = 0
+
+	// Accumulate 79 T-states (one sample).
+	for i := 0; i < 79; i++ {
+		a.AccumulateAudio()
+	}
+
+	// Should have one sample in buffer.
+	if a.audioFill != 1 {
+		t.Errorf("audioFill after 79 T-states: got %d, want 1", a.audioFill)
+	}
+	if a.audioCount != 0 {
+		t.Errorf("audioCount after 79 T-states: got %d, want 0 (reset)", a.audioCount)
+	}
+
+	// Sample should be approximately 0.33 (box-averaged).
+	sample := a.audioBuffer[0]
+	if sample < 0.3 || sample > 0.36 {
+		t.Errorf("sample value: got %.3f, want ~0.33", sample)
+	}
+}
+
+// TestAudioUnit_AccumulateAudio_Flush verifies audio flush at 882 samples.
+func TestAudioUnit_AccumulateAudio_Flush(t *testing.T) {
+	a := NewAudioUnit(&nopAudioRender{})
+	a.earInput = 1
+	a.audioFill = 881 // one sample away from flush
+
+	// Accumulate 79 T-states to trigger flush.
+	for i := 0; i < 79; i++ {
+		a.AccumulateAudio()
+	}
+
+	// audioFill should be reset to 0 after flush.
+	if a.audioFill != 0 {
+		t.Errorf("audioFill after flush: got %d, want 0", a.audioFill)
+	}
+}
+
+// TestAudioUnit_AccumulateAudio_MultipleInputs verifies accumulation with multiple inputs.
+func TestAudioUnit_AccumulateAudio_MultipleInputs(t *testing.T) {
+	a := NewAudioUnit(nil)
+
+	// ear=1, mic=1, tape=0: level = 0.33 + 0.33 = 0.66
+	a.earInput = 1
+	a.micInput = 1
+	a.tapeIn = 0
+
+	// Accumulate 79 T-states.
+	for i := 0; i < 79; i++ {
+		a.AccumulateAudio()
+	}
+
+	sample := a.audioBuffer[0]
+	if sample < 0.63 || sample > 0.69 {
+		t.Errorf("sample with ear+mic: got %.3f, want ~0.66", sample)
+	}
+}
+
+// TestAudioUnit_Reset verifies reset clears all state.
+func TestAudioUnit_Reset(t *testing.T) {
+	a := NewAudioUnit(nil)
+
+	// Set some state.
+	a.micInput = 1
+	a.earInput = 1
+	a.tapeIn = 1
+	a.audioFill = 100
+	a.audioCount = 50
+	a.audioAcc = 1.23
+
+	// Reset.
+	a.Reset()
+
+	// All should be cleared.
+	if a.micInput != 0 || a.earInput != 0 || a.tapeIn != 0 {
+		t.Errorf("inputs not cleared after Reset")
+	}
+	if a.audioFill != 0 || a.audioCount != 0 || a.audioAcc != 0 {
+		t.Errorf("audio state not cleared after Reset")
+	}
+}

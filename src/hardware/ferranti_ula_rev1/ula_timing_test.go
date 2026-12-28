@@ -190,8 +190,9 @@ func TestContentionMemDelay(t *testing.T) {
 	c := newContentionUnit()
 
 	// Visible line: pattern on hcT 0..127.
+	pattern := []uint8{6, 5, 4, 3, 2, 1, 0, 0}
 	for hcT := uint16(0); hcT < 128; hcT++ {
-		want := uint8(6 - (hcT & 7))
+		want := pattern[hcT&7]
 		if got := c.MemDelay(hcT); got != want {
 			t.Errorf("vc=0 hcT=%d: MemDelay=%d, want %d", hcT, got, want)
 		}
@@ -254,8 +255,9 @@ func TestContentionIODelay(t *testing.T) {
 	c := newContentionUnit()
 
 	// EvenHigh contends on hcT 0..127 in visible area.
+	pattern := []uint8{6, 5, 4, 3, 2, 1, 0, 0}
 	for hcT := uint16(0); hcT < 128; hcT++ {
-		want := uint8(6 - (hcT & 7))
+		want := pattern[hcT&7]
 		if got := c.IODelay(ModeEvenHigh, 100, hcT); got != want {
 			t.Errorf("EvenHigh hcT=%d: %d, want %d", hcT, got, want)
 		}

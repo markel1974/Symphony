@@ -16,6 +16,7 @@ func NewKeyboardUnit() *KeyboardUnit {
 	for i := range k.keyRows {
 		k.keyRows[i] = 0x1F
 	}
+	k.RebuildKeyScanLUT()
 	return k
 }
 
