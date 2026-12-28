@@ -8,21 +8,18 @@ const (
 	latchData1
 	latchData2
 	latchSize
-	// latchMask keeps a latch byte index within the fixed-size array so the
-	// compiler elides the bounds checks.
-	latchMask = latchSize - 1
 )
 
 // SpriteLatch is the set of sprite data registers written by the sprite DMA
 // (the three s-accesses of the line). The sprite shift register is loaded
 // from it in the cycle of the second and third s-access.
 type SpriteLatch struct {
-	data [latchSize]int
+	data []int
 }
 
 // NewSpriteLatch creates a SpriteLatch with zeroed registers.
 func NewSpriteLatch() *SpriteLatch {
-	return &SpriteLatch{}
+	return &SpriteLatch{data: make([]int, latchSize)}
 }
 
 // Reset clears the registers.
@@ -33,12 +30,11 @@ func (l *SpriteLatch) Reset() {
 }
 
 // SetData stores the byte of s-access bNum (0-2).
-func (l *SpriteLatch) SetData(bNum uint8, data uint8) {
-	l.data[bNum&latchMask] = int(data)
+func (l *SpriteLatch) SetData(bNum int, data uint8) {
+	l.data[bNum] = int(data)
 }
 
-// GetData returns the 24 bits of the registers, aligned with the MSB at bit 31:
-// the first fetched byte carries the MSB of the shift register.
+// GetData returns the 24 bits of the registers, aligned with the MSB at bit 31.
 func (l *SpriteLatch) GetData() uint32 {
 	return uint32(l.data[latchData0])<<24 | uint32(l.data[latchData1])<<16 | uint32(l.data[latchData2])<<8
 }

@@ -603,7 +603,7 @@ func (sp *SpritesUnit) ReadPtr(base uint16) {
 func (sp *SpritesUnit) ReadData(bNum uint8) {
 	addrData := (sp.active.counter & dataCounterLastByte) | sp.active.ptr
 	data := sp.memory.ReadByte(addrData)
-	sp.active.SetData(bNum, data)
+	sp.active.SetData(int(bNum), data)
 }
 
 // Phase2AccessStart records the s-access of sprite sNum in φ2 of this cycle (byte
@@ -628,13 +628,13 @@ func (sp *SpritesUnit) Phase2PreviousComplete(bus uint8) {
 	sNum, bNum, aecLow := sp.phi2.Retrieve()
 	sprite := sp.sprites[sNum]
 	if sp.dmaFlags&sprite.Mask() == 0 {
-		sprite.latch.SetData(bNum, bus)
+		sprite.latch.SetData(int(bNum), bus)
 		return
 	}
 	if aecLow {
 		bus = sp.memory.ReadByte((sprite.counter & dataCounterLastByte) | sprite.ptr)
 	}
-	sprite.SetData(bNum, bus)
+	sprite.SetData(int(bNum), bus)
 }
 
 // IdleData is the s-access of φ1 (byte 1) of sprite sNum without the sprite

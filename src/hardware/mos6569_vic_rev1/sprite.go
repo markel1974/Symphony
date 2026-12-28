@@ -140,7 +140,7 @@ func (sp *Sprite) Mask() uint8 {
 	return sp.mask
 }
 
-func (sp *Sprite) SetData(bNum uint8, data uint8) {
+func (sp *Sprite) SetData(bNum int, data uint8) {
 	sp.latch.SetData(bNum, data)
 	sp.counter = (sp.counter + 1) & dataCounterLastByte
 }
