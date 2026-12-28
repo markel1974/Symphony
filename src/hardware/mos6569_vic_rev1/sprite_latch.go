@@ -14,23 +14,23 @@ const (
 // (the three s-accesses of the line). The sprite shift register is loaded
 // from it in the cycle of the second and third s-access.
 type SpriteLatch struct {
-	data []int
+	data [1 << 8]int
 }
 
 // NewSpriteLatch creates a SpriteLatch with zeroed registers.
 func NewSpriteLatch() *SpriteLatch {
-	return &SpriteLatch{data: make([]int, latchSize)}
+	return &SpriteLatch{}
 }
 
 // Reset clears the registers.
 func (l *SpriteLatch) Reset() {
-	for i := range l.data {
+	for i := uint8(0); i < latchSize; i++ {
 		l.data[i] = 0
 	}
 }
 
 // SetData stores the byte of s-access bNum (0-2).
-func (l *SpriteLatch) SetData(bNum int, data uint8) {
+func (l *SpriteLatch) SetData(bNum uint8, data uint8) {
 	l.data[bNum] = int(data)
 }
 
