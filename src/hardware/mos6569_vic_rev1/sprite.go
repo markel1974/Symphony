@@ -120,14 +120,17 @@ func (sp *Sprite) Number() uint8 {
 	return sp.num
 }
 
+// Counter returns the current sprite data counter value.
 func (sp *Sprite) Counter() uint16 {
 	return sp.counter
 }
 
+// SetPtr sets the sprite data pointer.
 func (sp *Sprite) SetPtr(ptr uint16) {
 	sp.ptr = ptr
 }
 
+// Ptr returns the sprite data pointer address.
 func (sp *Sprite) Ptr() uint16 {
 	return sp.ptr
 }
@@ -175,10 +178,10 @@ func (sp *Sprite) CommitCounterBase() {
 	sp.counter = sp.counterBase
 }
 
-// isActive reports whether the pixel generator of the sprite is running.
+// IsActive reports whether the pixel generator of the sprite is running.
 //
 //go:nosplit
-func (sp *Sprite) isActive() bool {
+func (sp *Sprite) IsActive() bool {
 	return sp.active
 }
 
@@ -198,7 +201,7 @@ func (sp *Sprite) clearMultiColorFlop() {
 	sp.sr.ClearMultiColorFlop()
 }
 
-// drawRange generates the sprite pixels whose beam x is in [x0, x1) of the
+// DrawRange generates the sprite pixels whose beam x is in [x0, x1) of the
 // column starting at colStart, with the multicolor/expansion/priority bits
 // latched for these pixels (SpritesUnit splits the column where the chip
 // latches them) and the colors of this moment (VICE draw_sprites8):
@@ -217,7 +220,7 @@ func (sp *Sprite) clearMultiColorFlop() {
 // non-transparent sprite pixel; with priority behind the foreground the pixel
 // is not drawn; the lowest-numbered sprite owns the pixel (sprite-sprite
 // collision otherwise).
-func (sp *Sprite) drawRange(x0, x1, colStart, xPos int, pending, ptrCycle, dataCycle, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) bool {
+func (sp *Sprite) DrawRange(x0, x1, colStart, xPos int, pending, ptrCycle, dataCycle, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) bool {
 	draw := false
 	for x := x0; x < x1; x++ {
 		pxMultiColor := multiColor

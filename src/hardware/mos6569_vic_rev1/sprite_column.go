@@ -11,7 +11,7 @@ type SpriteColumn struct {
 	pending      bool
 	x0, x1       int
 	colStart     int
-	xPos         [spriteNumber]int
+	xPos         [spritesNumber]int
 	vc           uint16
 	inDisplay    bool
 	dmaPtr       uint8
@@ -24,7 +24,7 @@ func NewSpriteColumn() *SpriteColumn {
 	return &SpriteColumn{}
 }
 
-func (t *SpriteColumn) Update(head, x0, x1 int, xPos *[spriteNumber]int, vc uint16, inDisplay bool, dmaPtr, dmaData uint8, displayCheck bool) {
+func (t *SpriteColumn) Update(head, x0, x1 int, xPos *[spritesNumber]int, vc uint16, inDisplay bool, dmaPtr, dmaData uint8, displayCheck bool) {
 	t.pending = true
 	t.x0 = head
 	t.x1 = x1

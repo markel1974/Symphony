@@ -31,14 +31,14 @@ type Palette [RGBABytesPerPixel][16]uint8
 // vicii-draw-cycle.c, pixel_buffer/cregs).
 const (
 	srcLiteral = iota
-	srcB0C                                 // $D021
-	srcB1C                                 // $D022
-	srcB2C                                 // $D023
-	srcB3C                                 // $D024
-	srcMM0                                 // $D025
-	srcMM1                                 // $D026
-	srcSprite0                             // $D027..$D02E: srcSprite0 + sprite number
-	srcEC      = srcSprite0 + spriteNumber // $D020
+	srcB0C                                  // $D021
+	srcB1C                                  // $D022
+	srcB2C                                  // $D023
+	srcB3C                                  // $D024
+	srcMM0                                  // $D025
+	srcMM1                                  // $D026
+	srcSprite0                              // $D027..$D02E: srcSprite0 + sprite number
+	srcEC      = srcSprite0 + spritesNumber // $D020
 )
 
 // colorRegisters: number of color sources resolved by the beam (srcXXX).

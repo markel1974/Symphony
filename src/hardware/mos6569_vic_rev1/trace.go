@@ -92,7 +92,7 @@ func (vic *VIC) snapshot() *TraceSnapshot {
 	for i := 0; i < 8; i++ {
 		sp := vic.sprites.Sprite(i)
 		st := &s.Sprites[i]
-		st.Started = sp.isActive()
+		st.Started = sp.IsActive()
 		st.Exhausted = sp.sr.Empty()
 		st.ReloadingInCycle = sp.isHalted()
 		st.DataCounter = sp.Counter()
