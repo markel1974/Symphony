@@ -66,11 +66,6 @@ type ULA struct {
 	earlyTiming bool
 	currentBank uint8 // 128K: active RAM bank (0 or 1)
 
-	// Keyboard: 8 rows of 5 bits (active low, default 0x1F = all released).
-	keyRows [8]uint8
-	// keyScanLUT: 256 entries indexed by (portHiByte & 0xFF); each entry
-	// holds the 5 keyboard bits that are currently pulled low.
-	keyScanLUT [256]uint8
 	// earFeedbackLUT[issue][port>>8][mic] — precomputed per board issue:
 	//   Issue 2: bit 6 set when ear AND mic.
 	//   Issue 3/4: bit 6 set when ear OR tapeIn (mic-independent).
@@ -83,9 +78,10 @@ type ULA struct {
 	borderColor uint8 // 3-bit border color
 
 	// Video (see raster_beam.go)
-	raster    *RasterBeam
-	videoUnit *VideoUnit // Fetch sequencer 8-T-state (design.md §5.3)
-	audioUnit *AudioUnit
+	raster       *RasterBeam
+	videoUnit    *VideoUnit // Fetch sequencer 8-T-state (design.md §5.3)
+	audioUnit    *AudioUnit
+	KeyboardUnit *KeyboardUnit
 
 	// T-state counter (used by timing in Fase 6)
 	tStateCount uint32
@@ -115,11 +111,6 @@ func NewULA(parent references.IComponent, factory references.IComponentFactory, 
 		floatingBusByte: 0xFF,
 	}
 
-	// Default keyboard: all rows released (active low)
-	for i := range ula.keyRows {
-		ula.keyRows[i] = 0x1F
-	}
-
 	player := ula.GetFactory().GetIAudioRender()
 
 	// Fase 6: timing and contention engines
@@ -127,6 +118,7 @@ func NewULA(parent references.IComponent, factory references.IComponentFactory, 
 	ula.contention = newContentionUnit()
 	ula.videoUnit = NewVideoUnit(ula)
 	ula.audioUnit = NewAudioUnit(player)
+	ula.KeyboardUnit = NewKeyboardUnit()
 
 	ula.BaseComponent.Register(factory, parent, Identifier(), instance, ula, references.IdIFerrantiULA(ula, label, instance))
 	return ula
@@ -148,7 +140,7 @@ func (u *ULA) String() string {
 // Setup initializes the ULA.
 func (u *ULA) Setup() error {
 	u.rebuildRouting()
-	u.rebuildKeyScanLUT()
+	u.KeyboardUnit.RebuildKeyScanLUT()
 	u.audioUnit.RebuildEarFeedbackLUT()
 	u.raster = NewRasterBeam(u)
 	log.Printf("[ULA] Setup complete: %s", u.String())
@@ -179,10 +171,8 @@ func (u *ULA) EmulationRequired() bool {
 // Reset performs a cold reset: keyboard released, port state cleared,
 // interrupts inactive, timing counters realigned at origin (design.md §4.4).
 func (u *ULA) Reset() {
-	for i := range u.keyRows {
-		u.keyRows[i] = 0x1F
-	}
-	u.rebuildKeyScanLUT()
+	u.KeyboardUnit.Reset()
+
 	u.borderColor = 0
 	u.audioUnit.Reset()
 	u.irqPending = false
@@ -207,6 +197,16 @@ func (u *ULA) Reset() {
 // SetTapeIn sets the tape input level and updates audio and EAR feedback state.
 func (u *ULA) SetTapeIn(value uint8) {
 	u.audioUnit.SetTapeIn(value)
+}
+
+// SetKeyRow updates a keyboard row with the given active-low 5-bit value.
+func (u *ULA) SetKeyRow(row uint8, value uint8) {
+	u.KeyboardUnit.SetKeyRow(row, value)
+}
+
+// SetKey sets the keyboard row selected by keyIndex to pressed or released.
+func (u *ULA) SetKey(keyIndex uint8, pressed bool) {
+	u.KeyboardUnit.SetKey(keyIndex, pressed)
 }
 
 // WarmReset performs a warm reset (keeps configuration and timing counters
@@ -426,7 +426,7 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 		}
 		result |= u.audioUnit.GetEarFeedbackLUT(issueIdx-2, hi)
 		// Keyboard matrix: AND of selected rows.
-		result |= u.keyScanLUT[hi]
+		result |= u.KeyboardUnit.GetKeyScanLUT(hi)
 		return result
 	}
 	// Odd port: external IO first, floating bus otherwise.
@@ -489,66 +489,6 @@ func (u *ULA) IsCPUClockStopped() bool {
 // IsIRQActive reports whether an interrupt is currently asserted.
 func (u *ULA) IsIRQActive() bool {
 	return u.irqPending
-}
-
-// SetKeyRow updates one keyboard row (active low).
-func (u *ULA) SetKeyRow(row uint8, value uint8) {
-	if row > 7 {
-		return
-	}
-	u.keyRows[row] = value & 0x1F
-	u.rebuildKeyScanLUT()
-}
-
-// SetKey sets a whole keyboard row according to the IFerrantiULA interface
-// (keyIndex selects a row 0..7; pressed drives all 5 bits low).
-func (u *ULA) SetKey(keyIndex uint8, pressed bool) {
-	if keyIndex > 7 {
-		return
-	}
-	if pressed {
-		u.keyRows[keyIndex] = 0x00
-	} else {
-		u.keyRows[keyIndex] = 0x1F
-	}
-	u.rebuildKeyScanLUT()
-}
-
-// SetMatrixKey sets/clears a single key in the matrix (active low: 0 = pressed).
-func (u *ULA) SetMatrixKey(row uint8, col uint8, pressed bool) {
-	if row > 7 || col > 4 {
-		return
-	}
-	bit := uint8(1) << col
-	if pressed {
-		u.keyRows[row] &^= bit
-	} else {
-		u.keyRows[row] |= bit
-	}
-	u.rebuildKeyScanLUT()
-}
-
-// GetKeyRows returns a copy of the keyboard matrix state.
-func (u *ULA) GetKeyRows() [8]uint8 {
-	return u.keyRows
-}
-
-// rebuildKeyScanLUT recomputes the 256-entry keyboard scan LUT.
-//
-// For each possible high byte of the port address, the LUT holds the AND of
-// every row whose select bit is low (rows are active low):
-//
-//	lut[hi] = AND{ keyRows[i] : (hi >> i) & 1 == 0, i in 0..7 }
-func (u *ULA) rebuildKeyScanLUT() {
-	for hi := 0; hi < 256; hi++ {
-		v := uint8(0x1F)
-		for i := 0; i < 8; i++ {
-			if (hi>>uint(i))&1 == 0 {
-				v &= u.keyRows[i]
-			}
-		}
-		u.keyScanLUT[hi] = v
-	}
 }
 
 // SetFloatingBusByte sets the value returned by undriven reads.
