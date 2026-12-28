@@ -118,8 +118,8 @@ func (s *Picture) SetRGBA32DirectArrayPtr(i int, rgba *[32]uint8) {
 }
 
 // SetRGBADirectArrayPtr sets a portion of the pixel buffer starting at the specified index with the given RGBA data slice.
-func (s *Picture) SetRGBADirectArrayPtr(i int, rgba *[]uint8, width int) {
-	copy(s.pixels[i:], (*rgba)[:width])
+func (s *Picture) SetRGBADirectArrayPtr(i int, rgba []uint8, width int) {
+	copy(s.pixels[i:], rgba[:width])
 }
 
 // SetRGBA sets the RGBA color values at the specified (x, y) pixel position in the Picture.

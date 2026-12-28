@@ -7,6 +7,6 @@ func NewDisplayBuffer() *DisplayBuffer {
 	return &DisplayBuffer{}
 }
 
-func (db *DisplayBuffer) SetArray(idx int, data *[]uint8, width int) {
+func (db *DisplayBuffer) SetArray(idx int, data []uint8, width int) {
 
 }

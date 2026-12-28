@@ -23,13 +23,13 @@ type testFrame struct {
 	pix []uint8 // RGBA, committed lines
 }
 
-func (f *testFrame) SetArray(idx int, data *[]uint8, width int) {
+func (f *testFrame) SetArray(idx int, data []uint8, width int) {
 	if idx+width > len(f.pix) {
 		grown := make([]uint8, idx+width)
 		copy(grown, f.pix)
 		f.pix = grown
 	}
-	copy(f.pix[idx:idx+width], (*data)[:width])
+	copy(f.pix[idx:idx+width], data[:width])
 }
 
 type testFactory struct {

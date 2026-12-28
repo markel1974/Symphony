@@ -24,6 +24,11 @@ const (
 	// the pixel index can be masked and the compiler elides the bounds check.
 	pixelsMax  = (1 << 10) - 1 // 1023: scanline pixels for PAL/NTSC
 	pixelsMask = pixelsMax
+	// scanlineMax: fixed capacity of the scanline buffer in bytes (pixelsMax+1
+	// RGBA pixels), power of two, so the byte offset can be masked and the
+	// bounds check elided.
+	scanlineMax  = (pixelsMax+1)*RGBABytesPerPixel - 1
+	scanlineMask = scanlineMax
 	// colorRegSize/colorRegMask: capacity of cregs (color sources), power of
 	// two so the register index can be masked and the bounds check elided.
 	colorRegSize = 1 << 5
@@ -80,8 +85,8 @@ type RasterBeam struct {
 	lineWidth          int
 	lineWidthRGBA      int
 	lineOffsetRGBA     int
-	displayBufferArray func(idx int, data *[]uint8, width int)
-	scanline           *[]uint8
+	displayBufferArray func(idx int, data []uint8, width int)
+	scanline           *[scanlineMax + 1]uint8
 	// Color resolution stage: the pixels of the line as generated (color
 	// source in the high nibble), the color registers as seen by the stage,
 	// and the pixels already resolved into scanline ([0, resolved)).
@@ -106,20 +111,15 @@ func NewBeam(parent references.IComponent, factory references.IComponentFactory,
 	}
 
 	lineWidthRGBA := width * RGBABytesPerPixel
-	scanlineSize := uint32(1)
-	for scanlineSize <= uint32(lineWidthRGBA*2) {
-		scanlineSize <<= 1
-	}
 
-	//scanlineMask := int(scanlineSize - 1)
-	scanline := make([]uint8, scanlineSize)
+	scanline := new([scanlineMax + 1]uint8)
 	s := &RasterBeam{
 		BaseComponent:      component.NewBaseComponent(),
 		lineWidth:          width,
 		lineWidthRGBA:      lineWidthRGBA,
 		lineOffsetRGBA:     0,
 		displayBufferArray: displayBuffer.SetArray,
-		scanline:           &scanline,
+		scanline:           scanline,
 		pixels:             new([pixelsMax + 1]uint8),
 		columnStart:        -1,
 	}
@@ -247,7 +247,9 @@ func (s *RasterBeam) Commit() {
 	s.resolveTo(s.lineWidth)
 	s.resolved = 0
 	s.drawnEnd = 0
-	s.displayBufferArray(s.lineOffsetRGBA, s.scanline, s.lineWidthRGBA)
+	// Pass the slice directly: the fixed array is heap-allocated and the
+	// display buffer copies what it needs, so nothing escapes the stack.
+	s.displayBufferArray(s.lineOffsetRGBA, s.scanline[:], s.lineWidthRGBA)
 	s.lineOffsetRGBA += s.lineWidthRGBA
 }
 
@@ -300,7 +302,8 @@ func (s *RasterBeam) DrawStandard(offset int, a uint8, b uint8, data uint8) {
 	cb := [2]uint8{a, b}
 	si := s.standardColorIndex[data]
 	for i := 0; i < 8; i++ {
-		s.put(offset+i, cb[si[i]])
+		// si[i] is already 0/1; the mask lets the compiler elide the bounds check.
+		s.put(offset+i, cb[si[i]&1])
 	}
 	if offset+8 > s.drawnEnd {
 		s.drawnEnd = offset + 8
@@ -314,7 +317,8 @@ func (s *RasterBeam) DrawMultiColor(offset int, a uint8, b uint8, c uint8, d uin
 	cb := [4]uint8{a, b, c, d}
 	mi := s.multiColorIndex[data]
 	for i := 0; i < 8; i++ {
-		s.put(offset+i, cb[mi[i]])
+		// mi[i] is already 0..3; the mask lets the compiler elide the bounds check.
+		s.put(offset+i, cb[mi[i]&3])
 	}
 	if offset+8 > s.drawnEnd {
 		s.drawnEnd = offset + 8
@@ -336,11 +340,13 @@ func (s *RasterBeam) put(offset int, color uint8) {
 // resolve outputs the pixel at offset: a color register is replaced by the
 // value the stage holds now.
 func (s *RasterBeam) resolve(off uint) {
-	c := s.pixels[off]
+	// The mask lets the compiler elide the bounds check; it is a no-op because
+	// callers always pass masked offsets, and pixels is exactly pixelsMax+1.
+	c := s.pixels[off&pixelsMask]
 	if src := c >> 4; src != srcLiteral {
 		c = s.cregs[src&colorRegMask]
 	}
-	copy((*s.scanline)[off*RGBABytesPerPixel:], s.colorsRGBA[c&colorMax][:])
+	copy(s.scanline[(off*RGBABytesPerPixel)&scanlineMask:], s.colorsRGBA[c&colorMax][:])
 }
 
 // resolveTo resolves the pixels up to end (excluded).

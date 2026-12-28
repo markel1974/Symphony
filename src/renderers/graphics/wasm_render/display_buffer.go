@@ -49,6 +49,6 @@ func (db *DisplayBuffer) GetSurfacePointer() unsafe.Pointer {
 // idx specifies the starting position in the surface buffer to begin the update.
 // data points to the source slice containing byte data to copy into the surface.
 // width determines the number of bytes to copy from the source slice into the surface buffer.
-func (db *DisplayBuffer) SetArray(idx int, data *[]uint8, width int) {
-	copy(db.surface[idx:], (*data)[:width])
+func (db *DisplayBuffer) SetArray(idx int, data []uint8, width int) {
+	copy(db.surface[idx:], data[:width])
 }

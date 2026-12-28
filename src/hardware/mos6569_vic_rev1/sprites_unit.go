@@ -805,7 +805,7 @@ func (sp *SpritesUnit) Phase2() {
 		return
 	}
 	// pixel 4 of the cycle of the display check: the sprites displayed on
-	// the next line become pending (VICE sprite_pending_bits), so a sprite
+	// the next line become pending (sprite_pending_bits), so a sprite
 	// whose X is still ahead of the beam starts on this line with the data
 	// just fetched (sb_sprite_fetch, spritegap)
 	if t.displayCheck {

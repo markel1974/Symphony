@@ -23,7 +23,7 @@ func NewDisplayBuffer(p *pixels.Picture) *DisplayBuffer {
 }
 
 // SetArray updates the display buffer at the specified index using the provided RGBA data array and width.
-func (db *DisplayBuffer) SetArray(idx int, data *[]uint8, width int) {
+func (db *DisplayBuffer) SetArray(idx int, data []uint8, width int) {
 	db.p.SetRGBADirectArrayPtr(idx, data, width)
 }
 

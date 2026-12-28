@@ -148,11 +148,11 @@ type frameBuffer struct {
 	pix []uint8
 }
 
-func (f *frameBuffer) SetArray(idx int, data *[]uint8, width int) {
+func (f *frameBuffer) SetArray(idx int, data []uint8, width int) {
 	if idx < 0 || idx+width > len(f.pix) {
 		return
 	}
-	copy(f.pix[idx:idx+width], (*data)[:width])
+	copy(f.pix[idx:idx+width], data[:width])
 }
 
 type graphicFactory struct{}

@@ -15,7 +15,7 @@ func NewDisplayBuffer() *DisplayBuffer {
 }
 
 // SetArray updates the display buffer starting at the specified index with the given pixel data and defined width.
-func (d *DisplayBuffer) SetArray(idx int, data *[]uint8, width int) {
+func (d *DisplayBuffer) SetArray(idx int, data []uint8, width int) {
 }
 
 // Render manages display-related operations and rendering workflows in the system.
