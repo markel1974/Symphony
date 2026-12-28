@@ -7,10 +7,9 @@ import (
 )
 
 const (
-	spritesNumber = uint8(8)
-	//spriteIndex     = spritesNumber - 1
+	spritesNumber   = uint8(8)
 	spritesDataSize = 1 << spritesNumber
-	spritesMask     = (1 << spritesNumber) - 1
+	spritesMask     = spritesNumber - 1
 )
 
 // bitSprite0 to bitSprite7 represent bitmask values for individual sprite identifiers.
