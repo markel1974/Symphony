@@ -70,6 +70,8 @@ func (e *fakeExtIO) IOWrite(port uint16, value uint8) bool {
 }
 
 // newTestULA creates a ULA with a RAM and ROM attached (no factory needed).
+// The harness (gestore) assigns every dependency: a real in-memory display
+// buffer and a valid fake socket, so production code never sees nil.
 func newTestULA() *ULA {
 	u := &ULA{
 		wTriggers:       NewWriteTriggers(),
@@ -82,12 +84,12 @@ func newTestULA() *ULA {
 	u.keyboardUnit = NewKeyboardUnit()
 	u.timing = NewTimingUnit()
 	u.contention = newContentionUnit()
-	u.raster = NewRasterBeam()
-	u.raster.display = &nopDisplay{}
+	u.raster = NewRasterBeam(&testDisplayCapture{})
 	u.videoUnit = NewVideoUnit(u, u.timing, u.raster)
 	u.audioUnit = NewAudioUnit(&nopAudioRender{})
 	u.ram = &fakeRam{}
 	u.rom = &fakeRom{}
+	u.Bind(&fakeIntSocket{})
 	u.rebuildRouting()
 	u.keyboardUnit.RebuildKeyScanLUT()
 	u.audioUnit.RebuildEarFeedback()
@@ -99,13 +101,6 @@ type nopAudioRender struct{}
 
 func (n *nopAudioRender) Setup(cfg *config.Config) error  { return nil }
 func (n *nopAudioRender) Write(data *[]float32, size int) {}
-
-// nopDisplay is a no-op IDisplayBuffer for tests that run full frames but
-// don't care about the rendered output (avoids nil-pointer panics in
-// RasterBeam.SetArray when display is not attached).
-type nopDisplay struct{}
-
-func (n *nopDisplay) SetArray(idx int, data []uint8, width int) {}
 
 // ---------------------------------------------------------------------------
 // TestFunctional gate: memory routing, ROMCS, ports, keyboard, audio

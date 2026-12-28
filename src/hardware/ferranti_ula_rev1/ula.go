@@ -108,17 +108,23 @@ func NewULA(parent references.IComponent, factory references.IComponentFactory, 
 		floatingBusByte: 0xFF,
 	}
 
+	// Register first so GetFactory() is valid for the rest of the
+	// constructor (VIC pattern: Register before any GetFactory use).
+	ula.BaseComponent.Register(factory, parent, Identifier(), instance, ula, references.IdIFerrantiULA(ula, label, instance))
+
 	player := ula.GetFactory().GetIAudioRender()
 
 	// Fase 6: timing and contention engines
 	ula.timing = NewTimingUnit()
 	ula.contention = newContentionUnit()
+	// Raster beam before videoUnit: NewVideoUnit stores the raster and the
+	// pipeline commits through raster.SetArray, so it must be valid. The
+	// display buffer comes from the factory (VIC pattern) so it is never nil.
+	ula.raster = NewRasterBeam(ula.GetFactory().GetIDisplayBuffer())
 	ula.videoUnit = NewVideoUnit(ula, ula.timing, ula.raster)
 	ula.audioUnit = NewAudioUnit(player)
 	ula.keyboardUnit = NewKeyboardUnit()
-	ula.raster = NewRasterBeam()
 
-	ula.BaseComponent.Register(factory, parent, Identifier(), instance, ula, references.IdIFerrantiULA(ula, label, instance))
 	return ula
 }
 
@@ -177,9 +183,7 @@ func (u *ULA) Reset() {
 	u.timing.frameCount = 0
 
 	u.contention.updateRow(0)
-	if u.socket != nil {
-		u.socket.IRQClear()
-	}
+	u.socket.IRQClear()
 	u.raster.Reset()
 	u.videoUnit.Reset()
 
@@ -205,12 +209,8 @@ func (u *ULA) SetKey(keyIndex uint8, pressed bool) {
 func (u *ULA) WarmReset() {
 	u.irqPending = false
 	u.timing.warmResetWithStallClear(u.socket)
-	if u.raster != nil {
-		u.raster.Reset()
-	}
-	if u.videoUnit != nil {
-		u.videoUnit.Reset()
-	}
+	u.raster.Reset()
+	u.videoUnit.Reset()
 }
 
 // ---------------------------------------------------------------------------
@@ -550,16 +550,12 @@ func (u *ULA) Emulate() {
 		t.intActive = true
 		t.intEndHC = t.hcT + interruptWidth
 		u.irqPending = true
-		if u.socket != nil {
-			u.socket.IRQTrigger()
-		}
+		u.socket.IRQTrigger()
 		u.vBlankPending = true
 	}
 	if t.intShouldEnd(t.hcT) {
 		t.intActive = false
-		if u.socket != nil {
-			u.socket.IRQClear()
-		}
+		u.socket.IRQClear()
 	}
 
 	// 3. CPU stall notification -------------------------------------
@@ -567,9 +563,7 @@ func (u *ULA) Emulate() {
 	// the socket edge notifies any direct listener (e.g. test harness).
 	if stallActive != t.cpuStalled {
 		t.cpuStalled = stallActive
-		if u.socket != nil {
-			u.socket.CPUStall(stallActive)
-		}
+		u.socket.CPUStall(stallActive)
 	}
 
 	// 4. NZB slot dispatch: video fetch sequencer -------------------
@@ -613,9 +607,7 @@ func (u *ULA) Emulate() {
 			// VBlank notification once per frame.
 			if u.vBlankPending {
 				u.vBlankPending = false
-				if u.socket != nil {
-					u.socket.VBlank()
-				}
+				u.socket.VBlank()
 			}
 			// Nuovo frame: il contatore di riga del raster riparte da 0.
 			u.raster.StartFrame()

@@ -122,9 +122,11 @@ type RasterBeam struct {
 	line           int                               //	 Current position 0..311 (V counter domain)
 }
 
-// NewRasterBeam creates the raster engine and builds the static LUTs.
-func NewRasterBeam() *RasterBeam {
-	r := &RasterBeam{}
+// NewRasterBeam creates the raster engine, attaches the display buffer, and
+// builds the static LUTs. The display is assigned at construction so the
+// raster engine can never hold a nil buffer (SetArray dereferences it).
+func NewRasterBeam(display references.IDisplayBuffer) *RasterBeam {
+	r := &RasterBeam{display: display}
 	r.buildLUTs()
 	return r
 }
