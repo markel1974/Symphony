@@ -4,35 +4,37 @@ import (
 	"github.com/markel1974/symphony/src/kernel/interfaces"
 )
 
-// ctrlC is the rune delivered with KeyTypeCtrl for Ctrl-C (an alternative to ESC, as in vi).
+// ctrlC is the control character code for Ctrl+C.
 const ctrlC = 3
 
-// XVI is the vi-like text editor process: it binds an Editor and its Tui to a user process.
+// XVI provides a process-driven text editor application with input handling and rendering.
 type XVI struct {
 	process interfaces.IUserProcess
 	editor  *Editor
 	tui     *Tui
 }
 
-// NewXVI creates and initializes a new instance of the XVI structure with default settings.
+// NewXVI creates and returns a new XVI instance.
 func NewXVI() *XVI {
 	return &XVI{}
 }
 
-// processIO adapts the user process file API to the editor FileIO interface.
+// processIO adapts a user process's file operations to the editor file I/O interface.
 type processIO struct {
 	process interfaces.IUserProcess
 }
 
+// Read returns the contents of the file at path, or an error if the read fails.
 func (p processIO) Read(path string) (string, error) {
 	return p.process.FileRead(path)
 }
 
+// Write writes content to the file at path and returns the resulting response or an error.
 func (p processIO) Write(path string, content string) (string, error) {
 	return p.process.FileWrite(path, content)
 }
 
-// Setup binds the process event handlers and opens the file given as first argument, if any.
+// Setup initializes the process, editor, TUI, event handlers, and optionally loads the first file argument.
 func (p *XVI) Setup(process interfaces.IUserProcess, args []string) {
 	p.process = process
 	p.editor = NewEditor(processIO{process: process}, process.SetQuit)
@@ -46,24 +48,28 @@ func (p *XVI) Setup(process interfaces.IUserProcess, args []string) {
 	}
 }
 
-// Start requests the first paint.
+// Start requests an initial paint of the XVI interface.
 func (p *XVI) Start() {
 	p.process.PaintRequest()
 }
 
+// onPaint renders the current editor state to the provided surface.
 func (p *XVI) onPaint(surface interfaces.ISurface) {
 	p.tui.Draw(p.editor, surface)
 }
 
+// onError reports err to the editor and requests a repaint so the message is shown.
 func (p *XVI) onError(err error) {
 	p.editor.error(err.Error())
 	p.process.PaintRequest()
 }
 
+// onActivate requests a repaint when the process becomes active.
 func (p *XVI) onActivate() {
 	p.process.PaintRequest()
 }
 
+// onKey translates input key data, forwards recognized keys to the editor, and requests a repaint.
 func (p *XVI) onKey(code int, key rune) {
 	if k, ok := translateKey(interfaces.KeyType(code), key); ok {
 		p.editor.HandleKey(k)
@@ -71,7 +77,8 @@ func (p *XVI) onKey(code int, key rune) {
 	p.process.PaintRequest()
 }
 
-// translateKey converts a kernel key event into an editor key.
+// translateKey converts a driver key type and rune into an editor key.
+// It returns false when the input key is not recognized or supported.
 func translateKey(kind interfaces.KeyType, key rune) (Key, bool) {
 	switch kind {
 	case interfaces.KeyTypeKey:
