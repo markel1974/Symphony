@@ -334,6 +334,11 @@ func formatOperand(mode addressingMode, ops []uint8) string {
 	if len(ops) == 0 {
 		return ""
 	}
+	// 16-bit operand modes need two bytes; treat a short slice as 0x00 high byte.
+	var hi uint16
+	if len(ops) > 1 {
+		hi = uint16(ops[1])
+	}
 	switch mode {
 	case modeImmediate:
 		return fmt.Sprintf("#$%02X", ops[0])
@@ -344,17 +349,17 @@ func formatOperand(mode addressingMode, ops []uint8) string {
 	case modeZeroPageY:
 		return fmt.Sprintf("$%02X,Y", ops[0])
 	case modeAbsolute:
-		return fmt.Sprintf("$%04X", uint16(ops[0])|uint16(ops[1])<<8)
+		return fmt.Sprintf("$%04X", uint16(ops[0])|hi<<8)
 	case modeAbsoluteX:
-		return fmt.Sprintf("$%04X,X", uint16(ops[0])|uint16(ops[1])<<8)
+		return fmt.Sprintf("$%04X,X", uint16(ops[0])|hi<<8)
 	case modeAbsoluteY:
-		return fmt.Sprintf("$%04X,Y", uint16(ops[0])|uint16(ops[1])<<8)
+		return fmt.Sprintf("$%04X,Y", uint16(ops[0])|hi<<8)
 	case modeIndirectX:
 		return fmt.Sprintf("($%02X,X)", ops[0])
 	case modeIndirectY:
 		return fmt.Sprintf("($%02X),Y", ops[0])
 	case modeIndirect:
-		return fmt.Sprintf("($%04X)", uint16(ops[0])|uint16(ops[1])<<8)
+		return fmt.Sprintf("($%04X)", uint16(ops[0])|hi<<8)
 	case modeRelative:
 		// Relative operands are a signed offset from the next instruction.
 		return fmt.Sprintf("%+03d", int8(ops[0]))

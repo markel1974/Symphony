@@ -54,30 +54,32 @@ type IControlUnit interface {
 // (next). Each Emulate call executes one micro-op, i.e. one clock cycle with one bus access.
 type CPU struct {
 	*component.BaseComponent
-	reflect    *CPUReflect
-	next       func(cpu *CPU) // next is a function pointer that executes the next CPU instruction or operation during emulation.
-	nFlag      uint8          // nFlag Negative flag - Only the highest bit of the nFlag variable is used
-	zFlag      uint8          // zFlag Zero flag - The zFlag variable has the inverse meaning of the 6510 Z flag
-	vFlag      uint8          // vFlag Overflow flag
-	dFlag      uint8          // dFlag Decimal mode flag
-	iFlag      uint8          // iFlag Interrupt disable flag
-	cFlag      uint8          // cFlag Carry flag
-	a          uint8          // a Register
-	x          uint8          // x Register
-	y          uint8          // y Register
-	sp         uint8          // sp Stack pointer
-	pc         uint16         // pc Program counter
-	op         uint8          // op Current opcode
-	ar         uint16         // ar Address register
-	ar2        uint16         // ar2 Address register 2
-	rmw        uint8          // rmw Code buffer for RMW instructions
-	rdyLow     bool           // rdyLow current RDY state
-	aecLow     bool           // aecLow current AEC state
-	opFlags    uint8          // opFlags is a uint8 value used to store operational flags for the CPU's current instruction state.
-	jammed     bool           // jammed is true after a JAM opcode, until RESET.
-	savedNext  func(cpu *CPU)
-	modeTable  []func(*CPU)
-	opTable    []func(*CPU)
+	reflect   *CPUReflect
+	next      func(cpu *CPU) // next is a function pointer that executes the next CPU instruction or operation during emulation.
+	nFlag     uint8          // nFlag Negative flag - Only the highest bit of the nFlag variable is used
+	zFlag     uint8          // zFlag Zero flag - The zFlag variable has the inverse meaning of the 6510 Z flag
+	vFlag     uint8          // vFlag Overflow flag
+	dFlag     uint8          // dFlag Decimal mode flag
+	iFlag     uint8          // iFlag Interrupt disable flag
+	cFlag     uint8          // cFlag Carry flag
+	a         uint8          // a Register
+	x         uint8          // x Register
+	y         uint8          // y Register
+	sp        uint8          // sp Stack pointer
+	pc        uint16         // pc Program counter
+	op        uint8          // op Current opcode
+	ar        uint16         // ar Address register
+	ar2       uint16         // ar2 Address register 2
+	rmw       uint8          // rmw Code buffer for RMW instructions
+	rdyLow    bool           // rdyLow current RDY state
+	aecLow    bool           // aecLow current AEC state
+	opFlags   uint8          // opFlags is a uint8 value used to store operational flags for the CPU's current instruction state.
+	jammed    bool           // jammed is true after a JAM opcode, until RESET.
+	savedNext func(cpu *CPU)
+	// Fixed-size arrays: the uint8 index (op) is provably in bounds, so the
+	// compiler elides bounds checks on the hottest dispatch in the emulator.
+	modeTable  [256]func(*CPU)
+	opTable    [256]func(*CPU)
 	interrupts *Interrupts
 	bus        *Bus
 	control    IControlUnit
@@ -119,8 +121,8 @@ func (cpu *CPU) Setup() error {
 	if err := cpu.control.Setup(); err != nil {
 		return err
 	}
-	cpu.opTable = cpu.control.CreateOpTable()
-	cpu.modeTable = cpu.control.CreateModeTable()
+	copy(cpu.opTable[:], cpu.control.CreateOpTable())
+	copy(cpu.modeTable[:], cpu.control.CreateModeTable())
 
 	cpu.instOpINI = cpu.control.GetOpINI()
 	cpu.instOpHalt = cpu.control.GetOpHalt()
