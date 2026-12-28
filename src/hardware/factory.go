@@ -25,6 +25,7 @@ import (
 	_ "github.com/markel1974/symphony/src/hardware/c64_ram_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/c64_roms_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/dynamic_throttle_rev1"
+	_ "github.com/markel1974/symphony/src/hardware/ferranti_ula_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/iec_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/media_drive_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/mos6510_rev1"

@@ -1,0 +1,571 @@
+package ferranti_ula_rev1
+
+import (
+	"testing"
+
+	"github.com/markel1974/symphony/src/references"
+)
+
+// ---------------------------------------------------------------------------
+// Test doubles
+// ---------------------------------------------------------------------------
+
+// fakeRam is a simple RAM device for tests.
+type fakeRam struct {
+	data [0x10000]uint8
+}
+
+func (r *fakeRam) Read(addr uint16) uint8 { return r.data[addr] }
+func (r *fakeRam) Write(addr uint16, value uint8) {
+	r.data[addr] = value
+}
+func (r *fakeRam) Size() int { return len(r.data) }
+
+// fakeRom returns a fixed byte pattern.
+type fakeRom struct{}
+
+func (r *fakeRom) Read(addr uint16) uint8 { return uint8(addr ^ 0x5A) }
+
+// fakeExtIO is a controllable external I/O device.
+type fakeExtIO struct {
+	reads  map[uint16]uint8
+	writes []uint16
+}
+
+func (e *fakeExtIO) IORead(port uint16) (uint8, bool) {
+	v, ok := e.reads[port]
+	return v, ok
+}
+func (e *fakeExtIO) IOWrite(port uint16, value uint8) bool {
+	e.writes = append(e.writes, port)
+	return true
+}
+
+// newTestULA creates a ULA with a RAM and ROM attached (no factory needed).
+func newTestULA() *ULA {
+	u := &ULA{
+		wTriggers:       NewWriteTriggers(),
+		boardIssue:      4,
+		earlyTiming:     false,
+		is128K:          false,
+		romCS:           true,
+		floatingBusByte: 0xFF,
+	}
+	for i := range u.keyRows {
+		u.keyRows[i] = 0x1F
+	}
+	u.timing = newTimingUnit()
+	u.contention = newContentionUnit()
+	u.ram = &fakeRam{}
+	u.rom = &fakeRom{}
+	u.rebuildRouting()
+	u.rebuildKeyScanLUT()
+	u.rebuildEarFeedbackLUT()
+	u.raster = newRasterBeam(u)
+	return u
+}
+
+// ---------------------------------------------------------------------------
+// TestFunctional gate: memory routing, ROMCS, ports, keyboard, audio
+// ---------------------------------------------------------------------------
+
+// TestFunctionalMemoryRouting verifies NZB dispatch across all 4 banks.
+func TestFunctionalMemoryRouting(t *testing.T) {
+	u := newTestULA()
+
+	// Bank 0 (ROM region): reads come from the ROM when romCS is true.
+	if got := u.Read(0x0000); got != 0x00^0x5A {
+		t.Errorf("ROM read $0000: got $%02X, want $%02X", got, 0x00^0x5A)
+	}
+	want3FFF := uint8(0xFF ^ 0x5A) // 0x3FFF low byte is 0xFF
+	if got := u.Read(0x3FFF); got != want3FFF {
+		t.Errorf("ROM read $3FFF: got $%02X, want $%02X", got, want3FFF)
+	}
+
+	// RAM region (banks 1..3): writes land in RAM, reads come back.
+	u.Write(0x4000, 0x42)
+	if got := u.Read(0x4000); got != 0x42 {
+		t.Errorf("RAM read $4000: got $%02X, want $0x42", got)
+	}
+	u.Write(0x8000, 0x99)
+	if got := u.Read(0x8000); got != 0x99 {
+		t.Errorf("RAM read $8000: got $%02X, want $0x99", got)
+	}
+
+	// Writes to the ROM region are ignored (ROM is read-only).
+	u.Write(0x1000, 0xAA)
+	want1000 := uint8(0x00 ^ 0x5A) // 0x1000 low byte is 0x00
+	if got := u.Read(0x1000); got != want1000 {
+		t.Errorf("ROM write leaked: got $%02X, want $%02X", got, want1000)
+	}
+
+	// Direct access behaves identically.
+	if got := u.ReadDirect(0x0001); got != 0x01^0x5A {
+		t.Errorf("ReadDirect $0001: got $%02X, want $%02X", got, 0x01^0x5A)
+	}
+	u.WriteDirect(0x5000, 0x77)
+	if got := u.ReadDirect(0x5000); got != 0x77 {
+		t.Errorf("WriteDirect $5000: got $%02X, want $0x77", got)
+	}
+}
+
+// TestFunctionalROMCS verifies ROM chip-select change detection and the
+// floating bus when the ROM is disabled.
+func TestFunctionalROMCS(t *testing.T) {
+	u := newTestULA()
+
+	// With romCS enabled (default) the ROM answers.
+	if got := u.Read(0x0000); got != 0x5A {
+		t.Errorf("ROM read with romCS=true: got $%02X, want $0x5A", got)
+	}
+
+	// Disabling the ROM turns bank 0 into the floating bus.
+	u.SetROMCS(false)
+	if got := u.Read(0x0000); got != 0xFF {
+		t.Errorf("floating read with romCS=false: got $%02X, want $0xFF", got)
+	}
+	if got := u.Read(0x3FFF); got != 0xFF {
+		t.Errorf("floating read $3FFF with romCS=false: got $%02X, want $0xFF", got)
+	}
+
+	// The floating bus value is configurable.
+	u.SetFloatingBusByte(0xC3)
+	if got := u.Read(0x0000); got != 0xC3 {
+		t.Errorf("floating read with custom byte: got $%02X, want $0xC3", got)
+	}
+
+	// Re-enabling the ROM restores the ROM reads (and the routing rebuild
+	// must not have broken the RAM path).
+	u.SetROMCS(true)
+	if got := u.Read(0x0000); got != 0x5A {
+		t.Errorf("ROM read after re-enable: got $%02X, want $0x5A", got)
+	}
+	u.Write(0x6000, 0x11)
+	if got := u.Read(0x6000); got != 0x11 {
+		t.Errorf("RAM read after routing rebuild: got $%02X, want $0x11", got)
+	}
+}
+
+// TestFunctional128KBanks verifies the 128K bank offset addressing.
+func TestFunctional128KBanks(t *testing.T) {
+	u := newTestULA()
+	u.Set128K(true)
+	if !u.Is128K() {
+		t.Fatal("Is128K() should be true after Set128K(true)")
+	}
+
+	u.SetBank(0)
+	u.Write(0x4000, 0xA0)
+	u.Write(0x4001, 0xA1)
+	if got := u.Read(0x4000); got != 0xA0 {
+		t.Errorf("bank0 $4000: got $%02X, want $0xA0", got)
+	}
+
+	u.SetBank(1)
+	// Bank 1 maps $4000 to physical $C000, which is zero-initialized.
+	if got := u.Read(0x4000); got != 0x00 {
+		t.Errorf("bank1 $4000 (fresh): got $%02X, want $0x00 (empty RAM at $C000)", got)
+	}
+	u.Write(0x4000, 0xB0)
+	if got := u.Read(0x4000); got != 0xB0 {
+		t.Errorf("bank1 $4000 after write: got $%02X, want $0xB0", got)
+	}
+
+	// Bank 1 data lands at $C000 in the physical RAM (bankOffset = (bank&1)<<15).
+	ram := u.ram.(*fakeRam)
+	if ram.data[0xC000] != 0xB0 {
+		t.Errorf("bank1 write leaked to wrong physical address: $C000=$%02X", ram.data[0xC000])
+	}
+
+	// Switching back to bank 0 sees the original data.
+	u.SetBank(0)
+	if got := u.Read(0x4000); got != 0xA0 {
+		t.Errorf("bank0 restore: got $%02X, want $0xA0", got)
+	}
+
+	// Addresses outside $4000-$7FFF are unaffected by the bank.
+	u.SetBank(1)
+	u.Write(0x8000, 0xC8)
+	if got := u.Read(0x8000); got != 0xC8 {
+		t.Errorf("$8000 unaffected by bank: got $%02X, want $0xC8", got)
+	}
+
+	// 48K mode: no bank switching, $4000-$7FFF always base RAM.
+	u.Set128K(false)
+	u.SetBank(0)
+	if got := u.Read(0x4000); got != 0xA0 {
+		t.Errorf("48K $4000: got $%02X, want $0xA0", got)
+	}
+}
+
+// TestFunctionalPortFE verifies port $FE read: keyboard matrix AND, EAR
+// feedback per board issue, and the always-high bits.
+func TestFunctionalPortFE(t *testing.T) {
+	u := newTestULA()
+
+	// Default state: no keys pressed, no EAR/MIC => 0xBF (0xA0 | 0x1F all rows released).
+	if got := u.ReadPort(0xFEFE); got != 0xBF {
+		t.Errorf("port $FE default: got $%02X, want $0xBF", got)
+	}
+
+	// Keyboard: pressing row 0 (all 5 bits low) must pull the low bits to 0.
+	u.SetKey(0, true)
+	if got := u.ReadPort(0xFEFE); got != 0xA0 {
+		// Row 0 selected (hi byte bit0 low) => row0=0x00 => 0xA0.
+		t.Errorf("port $FE row0 pressed: got $%02X, want $0xA0 (low bits pulled low)", got)
+	}
+
+	// Single key press via matrix: row 2 col 3.
+	u2 := newTestULA()
+	u2.SetMatrixKey(2, 3, true)
+	// Row 2 selected => hi byte bit2 low => e.g. $FB.
+	// keyRows[2] = 0x1F &^ 0x08 = 0x17 => result = 0xA0 | 0x17 = 0xB7.
+	if got := u2.ReadPort(0xFBF8); got != 0xB7 {
+		t.Errorf("port $FB row2col3: got $%02X, want $%02X", got, 0xB7)
+	}
+	// Row 3 selected: row 2 not selected => keyRows[3]=0x1F => 0xBF.
+	if got := u2.ReadPort(0xF7F8); got != 0xBF {
+		t.Errorf("port $F7 row3 (row2 not selected): got $%02X, want $0xBF", got)
+	}
+
+	// EAR feedback: Issue 4 (default) => ear OR tapeIn, mic-independent.
+	u3 := newTestULA()
+	u3.SetTapeIn(1)
+	if got := u3.ReadPort(0xFEFE); got&0x40 == 0 {
+		t.Errorf("Issue4 EAR from tapeIn: got $%02X, want bit6 set", got)
+	}
+	u3.SetTapeIn(0)
+	u3.earInput = 1
+	u3.rebuildEarFeedbackLUT()
+	if got := u3.ReadPort(0xFEFE); got&0x40 == 0 {
+		t.Errorf("Issue4 EAR from earInput: got $%02X, want bit6 set", got)
+	}
+	u3.earInput = 0
+	u3.rebuildEarFeedbackLUT()
+	if got := u3.ReadPort(0xFEFE); got&0x40 != 0 {
+		t.Errorf("Issue4 EAR quiet: got $%02X, want bit6 clear", got)
+	}
+
+	// Issue 2: EAR = ear AND mic.
+	u4 := newTestULA()
+	u4.SetBoardIssue(2)
+	u4.earInput = 1
+	u4.micInput = 1
+	u4.rebuildEarFeedbackLUT()
+	if got := u4.ReadPort(0xFEFE); got&0x40 == 0 {
+		t.Errorf("Issue2 EAR ear&&mic: got $%02X, want bit6 set", got)
+	}
+	u4.micInput = 0
+	u4.rebuildEarFeedbackLUT()
+	if got := u4.ReadPort(0xFEFE); got&0x40 != 0 {
+		t.Errorf("Issue2 EAR mic low: got $%02X, want bit6 clear", got)
+	}
+
+	// Issue 3 behaves like Issue 4.
+	u5 := newTestULA()
+	u5.SetBoardIssue(3)
+	u5.earInput = 1
+	u5.rebuildEarFeedbackLUT()
+	if got := u5.ReadPort(0xFEFE); got&0x40 == 0 {
+		t.Errorf("Issue3 EAR: got $%02X, want bit6 set", got)
+	}
+}
+
+// TestFunctionalPortWrite verifies $FE writes: border color, mic, ear.
+func TestFunctionalPortWrite(t *testing.T) {
+	u := newTestULA()
+
+	u.WritePort(0xFEFE, 0b00111011) // border=3, mic=1, ear=1 (bit4=1)
+	if u.borderColor != 3 {
+		t.Errorf("borderColor: got %d, want 3", u.borderColor)
+	}
+	if u.micInput != 1 {
+		t.Errorf("micInput: got %d, want 1", u.micInput)
+	}
+	if u.earInput != 1 {
+		t.Errorf("earInput: got %d, want 1", u.earInput)
+	}
+
+	u.WritePort(0xFEFE, 0b00110111) // border=7, mic=0, ear=1
+	if u.borderColor != 7 || u.micInput != 0 || u.earInput != 1 {
+		t.Errorf("second $FE write: border=%d mic=%d ear=%d", u.borderColor, u.micInput, u.earInput)
+	}
+
+	// In/Out are thin wrappers over ReadPort/WritePort.
+	u.Out(0xFEFE, 0x02)
+	if u.borderColor != 2 {
+		t.Errorf("Out $FE: borderColor=%d, want 2", u.borderColor)
+	}
+	if got := u.In(0xFEFE); got != 0xBF {
+		t.Errorf("In $FE: got $%02X, want $0xBF (no keys pressed)", got)
+	}
+}
+
+// TestFunctionalExternalIO verifies odd-port routing to external devices.
+func TestFunctionalExternalIO(t *testing.T) {
+	u := newTestULA()
+
+	// No external device: odd port reads the floating bus.
+	if got := u.ReadPort(0xFFFF); got != 0xFF {
+		t.Errorf("odd port floating: got $%02X, want $0xFF", got)
+	}
+
+	ext := &fakeExtIO{reads: map[uint16]uint8{0xF0FF: 0x7E}}
+	u.SetExternalIO(ext)
+
+	if got := u.ReadPort(0xF0FF); got != 0x7E {
+		t.Errorf("extIO read: got $%02X, want $0x7E", got)
+	}
+	// Unmapped port still falls back to the floating bus.
+	if got := u.ReadPort(0xF1FF); got != 0xFF {
+		t.Errorf("extIO unmapped: got $%02X, want $0xFF", got)
+	}
+	u.WritePort(0xF0FF, 0x42)
+	if len(ext.writes) != 1 || ext.writes[0] != 0xF0FF {
+		t.Errorf("extIO write not forwarded: %v", ext.writes)
+	}
+}
+
+// TestFunctionalWriteTriggers verifies write trigger dispatch.
+func TestFunctionalWriteTriggers(t *testing.T) {
+	u := newTestULA()
+
+	var fired uint8
+	u.SetWriteTrigger(0x4000, func(v uint8) { fired = v })
+
+	u.Write(0x4000, 0x55)
+	if fired != 0x55 {
+		t.Errorf("trigger not fired: got $%02X, want $0x55", fired)
+	}
+	u.Write(0x5000, 0x66) // different address: no trigger
+	if fired != 0x55 {
+		t.Errorf("trigger fired on wrong address")
+	}
+
+	u.RemoveRamTrigger(0x4000)
+	fired = 0x00
+	u.Write(0x4000, 0x77)
+	if fired != 0x00 {
+		t.Errorf("trigger still active after removal")
+	}
+}
+
+// TestFunctionalVideoLUTs verifies the VRAM address permutation LUTs
+// (design.md §4.3).
+func TestFunctionalVideoLUTs(t *testing.T) {
+	u := newTestULA()
+	r := u.raster
+
+	// Spot-check the permutation: (y=0, x=0) => 0x4000.
+	if got := r.vramBitmapAddr[0][0]; got != 0x4000 {
+		t.Errorf("vramBitmapAddr[0][0]: got $%04X, want $0x4000", got)
+	}
+	if got := r.vramAttrAddr[0][0]; got != 0x5800 {
+		t.Errorf("vramAttrAddr[0][0]: got $%04X, want $0x5800", got)
+	}
+
+	// (y=1, x=0): Y0 set => ((y&0x07)<<8) = bit 8.
+	if got := r.vramBitmapAddr[1][0]; got != 0x4100 {
+		t.Errorf("vramBitmapAddr[1][0]: got $%04X, want $0x4100", got)
+	}
+	// (y=0, x=1): col 1 => bit 0.
+	if got := r.vramBitmapAddr[0][1]; got != 0x4001 {
+		t.Errorf("vramBitmapAddr[0][1]: got $%04X, want $0x4001", got)
+	}
+	// (y=64, x=0): Y6 set => ((y&0xC0)<<5) = bit 11.
+	if got := r.vramBitmapAddr[64][0]; got != 0x4800 {
+		t.Errorf("vramBitmapAddr[64][0]: got $%04X, want $0x4800", got)
+	}
+	// (y=8, x=0): Y3 set => ((y&0x38)<<2) = bit 5.
+	if got := r.vramBitmapAddr[8][0]; got != 0x4020 {
+		t.Errorf("vramBitmapAddr[8][0]: got $%04X, want $0x4020", got)
+	}
+	// (y=32, x=5): attr linear layout => 0x5800 | (32>>3)<<5 | 5 = 0x5885.
+	if got := r.vramAttrAddr[32][5]; got != 0x5885 {
+		t.Errorf("vramAttrAddr[32][5]: got $%04X, want $0x5885", got)
+	}
+
+	// All addresses must stay inside their region.
+	for y := 0; y < videoHeight; y++ {
+		for x := 0; x < attrsPerLine; x++ {
+			b := r.vramBitmapAddr[y][x]
+			if b < 0x4000 || b >= 0x5800 {
+				t.Fatalf("bitmap addr out of region: y=%d x=%d addr=$%04X", y, x, b)
+			}
+			a := r.vramAttrAddr[y][x]
+			if a < 0x5800 || a > 0x5AFF {
+				t.Fatalf("attr addr out of region: y=%d x=%d addr=$%04X", y, x, a)
+			}
+		}
+	}
+
+	// Uniqueness: no two (y,x) map to the same bitmap address.
+	seen := make(map[uint16]bool, videoHeight*attrsPerLine)
+	for y := 0; y < videoHeight; y++ {
+		for x := 0; x < attrsPerLine; x++ {
+			b := r.vramBitmapAddr[y][x]
+			if seen[b] {
+				t.Fatalf("duplicate bitmap address $%04X at y=%d x=%d", b, y, x)
+			}
+			seen[b] = true
+		}
+	}
+}
+
+// TestFunctionalPalette verifies the 16-color palette and helpers
+// (design.md §4.3: bit0=blue, bit1=red, bit2=green, bit3=bright;
+// levels 0x00/0xD8/0xFF; black invariant under Bright).
+func TestFunctionalPalette(t *testing.T) {
+	u := newTestULA()
+	r := u.raster
+
+	// Black = 0x000000FF (RGBA bytes: R=0,G=0,B=0,A=0xFF).
+	if r.palette[0] != packRGBA(0, 0, 0, 0xFF) {
+		t.Errorf("palette black: got %08X", r.palette[0])
+	}
+	// Bright white = all channels 0xFF.
+	if r.palette[15] != packRGBA(0xFF, 0xFF, 0xFF, 0xFF) {
+		t.Errorf("palette bright white: got %08X", r.palette[15])
+	}
+	// Index 2 = red (bit1) => R=0xD8.
+	if r.palette[2] != packRGBA(0xD8, 0, 0, 0xFF) {
+		t.Errorf("palette red: got %08X", r.palette[2])
+	}
+	// Black with Bright set stays black.
+	if r.palette[8] != packRGBA(0, 0, 0, 0xFF) {
+		t.Errorf("palette bright black: got %08X", r.palette[8])
+	}
+
+	// paletteColor: index 1 (blue) => B=0xD8.
+	c := paletteColor(1)
+	if c != packRGBA(0, 0, 0xD8, 0xFF) {
+		t.Errorf("paletteColor(1): got %08X", c)
+	}
+	// paletteColor: index 9 (bright blue) => B=0xFF.
+	c = paletteColor(9)
+	if c != packRGBA(0, 0, 0xFF, 0xFF) {
+		t.Errorf("paletteColor(9): got %08X", c)
+	}
+
+	// Border helpers (design bit order: bit0=blue, bit1=red, bit2=green).
+	if borderR(2) != 0xD8 || borderR(1) != 0 || borderR(0) != 0 {
+		t.Errorf("borderR")
+	}
+	if borderG(4) != 0xD8 || borderG(2) != 0 || borderG(1) != 0 {
+		t.Errorf("borderG")
+	}
+	if borderB(1) != 0xD8 || borderB(2) != 0 || borderB(0) != 0 {
+		t.Errorf("borderB")
+	}
+}
+
+// TestFunctionalRenderLine verifies scanline rendering into the buffer.
+func TestFunctionalRenderLine(t *testing.T) {
+	u := newTestULA()
+	r := u.raster
+
+	// Render line 0 with a known pattern: attr = ink=red(2), paper=white(7),
+	// bitmap = 0b10101010. (design bit order: bit0=blue, bit1=red, bit2=green)
+	u.Write(0x5800, 0b00111010) // attr: ink=red(2) bits0..2, paper=white(7) bits3..5
+	ram := u.ram.(*fakeRam)
+	ram.data[0x4000] = 0b10101010 // bitmap for (0,0)
+
+	r.line = 0
+	r.RenderLine()
+
+	// Pixel 0 (bit 7 of bitmap = 1) => ink (red, level 0xD8).
+	off := 0
+	if r.scanlineBuf[off] != 0xD8 || r.scanlineBuf[off+1] != 0 || r.scanlineBuf[off+2] != 0 {
+		t.Errorf("pixel0: got R=%d G=%d B=%d, want R=0xD8", r.scanlineBuf[off], r.scanlineBuf[off+1], r.scanlineBuf[off+2])
+	}
+	// Pixel 1 (bit 6 = 0) => paper (white = 0xD8 on all channels).
+	// Each logical pixel occupies scale*4 = 16 bytes.
+	off = scale * 4
+	if r.scanlineBuf[off] != 0xD8 || r.scanlineBuf[off+1] != 0xD8 || r.scanlineBuf[off+2] != 0xD8 {
+		t.Errorf("pixel1: got R=%d G=%d B=%d, want white", r.scanlineBuf[off], r.scanlineBuf[off+1], r.scanlineBuf[off+2])
+	}
+
+	// Border area (after the 256 active pixels) must be the border color.
+	u.WritePort(0xFEFE, 0x01) // border = blue (bit0, design.md order)
+	r.line = 0
+	r.RenderLine()
+	borderOff := 256 * scale * 4
+	if r.scanlineBuf[borderOff] != 0 || r.scanlineBuf[borderOff+1] != 0 || r.scanlineBuf[borderOff+2] != 0xD8 {
+		t.Errorf("border: got R=%d G=%d B=%d, want blue", r.scanlineBuf[borderOff], r.scanlineBuf[borderOff+1], r.scanlineBuf[borderOff+2])
+	}
+}
+
+// TestFunctionalAudioDecimator verifies the decimator emits samples at the
+// expected rate and flushes chunks of 882 samples.
+func TestFunctionalAudioDecimator(t *testing.T) {
+	u := newTestULA()
+
+	// Silence: no samples should be pushed (level 0 => acc stays 0, but
+	// samples are still emitted as 0.0; the chunk flush is what matters).
+	for i := 0; i < 79*882; i++ {
+		u.Emulate()
+	}
+	if u.audioFill != 0 {
+		t.Errorf("audioFill after full chunk: %d, want 0 (flushed)", u.audioFill)
+	}
+	if u.tStateCount != uint32(79*882) {
+		t.Errorf("tStateCount: got %d, want %d", u.tStateCount, 79*882)
+	}
+
+	// Loud (ear+mic+tapeIn all high): every emitted sample must be ~1.0.
+	u2 := newTestULA()
+	u2.earInput = 1
+	u2.micInput = 1
+	u2.tapeIn = 1
+	for i := 0; i < 79*10; i++ {
+		u2.Emulate()
+	}
+	if u2.audioFill != 10 {
+		t.Errorf("loud samples: got %d, want 10", u2.audioFill)
+	}
+	for i := 0; i < u2.audioFill; i++ {
+		if s := u2.audioBuffer[i]; s < 0.99 {
+			t.Errorf("loud sample %d: got %f, want ~1.0", i, s)
+		}
+	}
+}
+
+// TestFunctionalLifecycle verifies the lifecycle methods and interface
+// compliance (TestLifecycle gate).
+func TestFunctionalLifecycle(t *testing.T) {
+	u := newTestULA()
+
+	// The concrete ULA must satisfy the public interface.
+	var _ references.IFerrantiULA = u
+
+	if err := u.Setup(); err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	if err := u.Connect(); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	if !u.EmulationRequired() {
+		t.Error("EmulationRequired should be true")
+	}
+
+	u.Reset()
+	if u.IsIRQActive() {
+		t.Error("IRQ should be inactive after Reset")
+	}
+	if u.IsCPUClockStopped() {
+		t.Error("clock should not be stopped in Fase 5")
+	}
+	if got := u.InterruptAcknowledge(0xFF); got != 0xFF {
+		t.Errorf("InterruptAcknowledge: got $%02X, want $0xFF", got)
+	}
+
+	u.WarmReset()
+	if u.tStateCount != 0 {
+		t.Errorf("WarmReset tStateCount: got %d, want 0", u.tStateCount)
+	}
+
+	// String() must mention the mode.
+	if s := u.String(); s == "" {
+		t.Error("String() empty")
+	}
+}
