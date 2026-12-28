@@ -39,7 +39,7 @@ const noXMatch = -1 << 30
 type SpritePhi2Access struct {
 	pending bool
 	sNum    uint8
-	bNum    int
+	bNum    uint8
 	aecLow  bool
 }
 
@@ -49,7 +49,7 @@ func NewSpritePhi2Access() *SpritePhi2Access {
 }
 
 // Update records a pending sprite phase-2 access with its sprite number, byte number, and AEC state.
-func (a *SpritePhi2Access) Update(sNum uint8, bNum int, aecLow bool) {
+func (a *SpritePhi2Access) Update(sNum uint8, bNum uint8, aecLow bool) {
 	a.pending = true
 	a.sNum = sNum
 	a.bNum = bNum
@@ -66,7 +66,7 @@ func (a *SpritePhi2Access) PendingAck() bool {
 }
 
 // Retrieve returns the stored sprite number, byte number, and AEC-low state for the pending phi2 access.
-func (a *SpritePhi2Access) Retrieve() (uint8, int, bool) {
+func (a *SpritePhi2Access) Retrieve() (uint8, uint8, bool) {
 	return a.sNum, a.bNum, a.aecLow
 }
 
@@ -77,24 +77,24 @@ type SpritesUnit struct {
 	memory             *MemoryUnit
 	collisions         *CollisionsUnit // collisions manages sprite collision detection within the SpritesUnit.
 	beam               *RasterBeam
-	sprites            [spritesNumber]*Sprite // sprites stores pointers to all Sprite instances managed by the SpritesUnit.
-	mXx                [spritesNumber]uint16  // VIC registers [m0x - m1x - m2x - m3x - m4x - m5x - m6x - m7x]
-	mXy                [spritesNumber]uint8   // VIC registers [m0y - m1y - m2y - m3y - m4y - m5y - m6y - m7y]
-	mXc                [spritesNumber]uint8   // VIC registers [m0c - m1c - m2c - m3c - m4c - m5c - m6c - m7c]
-	dmaFlags           uint8                  // dmaFlags represents the active Direct MemoryUnit Update (DMA) flags for sprite operations in the current cycle.
-	spriteFlags        uint8                  // spriteFlags represents the combined state of sprite display activity for the current line in the VIC-II system.
-	lineFlags          uint8                  // lineFlags: sprites pending for the X comparator (VICE sprite_pending_bits), set from the display check at pixel 4 of its cycle (58)
-	lineWidth          int                    // lineWidth: drawn pixels per line
-	xLimit             int                    // xLimit: sprites with X >= xLimit are never displayed (X comparator range)
-	currentSpriteFlags uint8                  // currentSpriteFlags represents the active display flags for sprites, updated based on their DMA state and counters.
-	yExpansion         uint8                  // 8 sprite y expansion FlipFlops
-	dmaStartedCycle55  uint8                  // sprites whose DMA turned on in cycle 55 Phi1 (keep yExpansion reset across cycle 55 Phi2)
-	mx8                uint8                  // VIC register
-	mmc                uint8                  // VIC register
-	mxe                uint8                  // VIC register
-	me                 uint8                  // Sprite Enabled
-	mye                uint8                  // VIC register
-	mdp                uint8                  // Sprite data priority
+	sprites            [spritesDataSize]*Sprite // sprites stores pointers to all Sprite instances managed by the SpritesUnit, indexed by the full sprite number (uint8).
+	mXx                [spritesDataSize]uint16    // VIC registers [m0x - m1x - m2x - m3x - m4x - m5x - m6x - m7x], indexed by the full sprite number (uint8)
+	mXy                [spritesDataSize]uint8     // VIC registers [m0y - m1y - m2y - m3y - m4y - m5y - m6y - m7y], indexed by the full sprite number (uint8)
+	mXc                [spritesDataSize]uint8     // VIC registers [m0c - m1c - m2c - m3c - m4c - m5c - m6c - m7c], indexed by the full sprite number (uint8)
+	dmaFlags           uint8                    // dmaFlags represents the active Direct MemoryUnit Update (DMA) flags for sprite operations in the current cycle.
+	spriteFlags        uint8                    // spriteFlags represents the combined state of sprite display activity for the current line in the VIC-II system.
+	lineFlags          uint8                    // lineFlags: sprites pending for the X comparator (VICE sprite_pending_bits), set from the display check at pixel 4 of its cycle (58)
+	lineWidth          int                      // lineWidth: drawn pixels per line
+	xLimit             int                      // xLimit: sprites with X >= xLimit are never displayed (X comparator range)
+	currentSpriteFlags uint8                    // currentSpriteFlags represents the active display flags for sprites, updated based on their DMA state and counters.
+	yExpansion         uint8                    // 8 sprite y expansion FlipFlops
+	dmaStartedCycle55  uint8                    // sprites whose DMA turned on in cycle 55 Phi1 (keep yExpansion reset across cycle 55 Phi2)
+	mx8                uint8                    // VIC register
+	mmc                uint8                    // VIC register
+	mxe                uint8                    // VIC register
+	me                 uint8                    // Sprite Enabled
+	mye                uint8                    // VIC register
+	mdp                uint8                    // Sprite data priority
 	mm0                uint8
 	mm1                uint8
 	spritesData        [spritesDataSize][]uint8
@@ -149,8 +149,8 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 	for i := range s.mXc {
 		s.mXc[i] = sourced(srcSprite0+uint8(i), 0)
 	}
-	for x := range s.sprites {
-		sprite := NewSprite(s, factory, "Sprite", x, surface, collisions, uint8(x), len(s.sprites))
+	for x := uint8(0); x < spritesNumber; x++ {
+		sprite := NewSprite(s, factory, "Sprite", int(x), surface, collisions, x, int(spritesNumber))
 		s.sprites[x] = sprite
 	}
 	for x := range s.spritesData {
@@ -194,7 +194,7 @@ func (sp *SpritesUnit) Internal() bool {
 // Reset reinitializes the SpritesUnit's internal state and configurations to its default settings.
 func (sp *SpritesUnit) Reset() {
 	m := uint8(0)
-	for x := range sp.sprites {
+	for x := uint8(0); x < spritesNumber; x++ {
 		sprite := sp.sprites[x]
 		sprite.Reset()
 		if sprite.IsActive() {
@@ -239,7 +239,7 @@ func (sp *SpritesUnit) Sprite(index int) *Sprite {
 	////if index < 0 || index >= 8 {
 	//	return nil
 	//}
-	return sp.sprites[uint8(index)&spritesMask]
+	return sp.sprites[uint8(index)]
 }
 
 // ReadMe returns the current value of the sprite enable flag stored in the 'me' field.
@@ -517,7 +517,7 @@ func (sp *SpritesUnit) WriteMXy7(data uint8) {
 // WriteMX8 updates the MSBs of X coordinates for sprite handling based on the given data.
 func (sp *SpritesUnit) WriteMX8(data uint8) { //MSBs of X coordinates
 	sp.mx8 = data
-	for i := range sp.mXx {
+	for i := uint8(0); i < spritesNumber; i++ {
 		if (data & bits.Uint8s[i]) != 0 {
 			sp.mXx[i] |= 0x100
 		} else {
@@ -589,7 +589,7 @@ func (sp *SpritesUnit) GetDMAFlag(b uint8) uint8 {
 
 // ActivateSprite sets the active sprite to the one specified by the index sNum.
 func (sp *SpritesUnit) ActivateSprite(sNum uint8) {
-	sp.active = sp.sprites[sNum&spritesMask]
+	sp.active = sp.sprites[sNum]
 }
 
 // ReadPtr reads a sprite pointer from memory and sets the active sprite's pointer to the calculated address.
@@ -600,7 +600,7 @@ func (sp *SpritesUnit) ReadPtr(base uint16) {
 }
 
 // ReadData reads a byte of data from memory using the calculated address and sets it within the active SpriteUnit state.
-func (sp *SpritesUnit) ReadData(bNum int) {
+func (sp *SpritesUnit) ReadData(bNum uint8) {
 	addrData := (sp.active.counter & dataCounterLastByte) | sp.active.ptr
 	data := sp.memory.ReadByte(addrData)
 	sp.active.SetData(bNum, data)
@@ -609,7 +609,7 @@ func (sp *SpritesUnit) ReadData(bNum int) {
 // Phase2AccessStart records the s-access of sprite sNum in φ2 of this cycle (byte
 // bNum, 0 or 2). φ2 comes after the CPU access, so it is completed by
 // Phase2PreviousComplete at the start of the next VIC.Emulate.
-func (sp *SpritesUnit) Phase2AccessStart(sNum uint8, bNum int, aecLow bool) {
+func (sp *SpritesUnit) Phase2AccessStart(sNum uint8, bNum uint8, aecLow bool) {
 	sp.phi2.Update(sNum, bNum, aecLow)
 }
 
@@ -626,7 +626,7 @@ func (sp *SpritesUnit) Phase2PreviousComplete(bus uint8) {
 		return
 	}
 	sNum, bNum, aecLow := sp.phi2.Retrieve()
-	sprite := sp.sprites[sNum&spritesMask]
+	sprite := sp.sprites[sNum]
 	if sp.dmaFlags&sprite.Mask() == 0 {
 		sprite.latch.SetData(bNum, bus)
 		return
@@ -641,14 +641,15 @@ func (sp *SpritesUnit) Phase2PreviousComplete(bus uint8) {
 // DMA: the VIC does its idle access and the data register takes its byte
 // (VICE vicii_fetch_idle).
 func (sp *SpritesUnit) IdleData(sNum uint8, data uint8) {
-	sp.sprites[sNum&spritesMask].latch.SetData(latchData1, data)
+	sp.sprites[sNum].latch.SetData(latchData1, data)
 }
 
 // UpdateDMA updates the Direct MemoryUnit Update (DMA) flags for sprites at the current raster line position.
 // It resets the counter-base for active sprites and handles vertical expansion mode and line-specific configurations.
 func (sp *SpritesUnit) UpdateDMA(rasterY uint16) {
 	rasterYLow := uint8(rasterY & 0xff)
-	for _, sprite := range sp.sprites {
+	for x := uint8(0); x < spritesNumber; x++ {
+		sprite := sp.sprites[x]
 		num := sprite.Number()
 		mask := sprite.Mask()
 		if ((sp.me & mask) != 0) && (rasterYLow == sp.mXy[num]) && ((sp.dmaFlags & mask) == 0) {
@@ -664,7 +665,8 @@ func (sp *SpritesUnit) UpdateDMA(rasterY uint16) {
 
 // TryIncrementCounterBase samples each sprite's Y-expansion flip-flop in cycle 15 for the 2-phase MC -> MCBASE update.
 func (sp *SpritesUnit) TryIncrementCounterBase() {
-	for _, sprite := range sp.sprites {
+	for x := uint8(0); x < spritesNumber; x++ {
+		sprite := sp.sprites[x]
 		mask := sprite.Mask()
 		if (sp.yExpansion & mask) != 0 {
 			sprite.IncrementCounterBase()
@@ -676,7 +678,8 @@ func (sp *SpritesUnit) TryIncrementCounterBase() {
 
 // CommitIncrementCounterBase completes the MC -> MCBASE update in cycle 16 (including sprite crunch) and clears DMA at MCBASE == 63.
 func (sp *SpritesUnit) CommitIncrementCounterBase() {
-	for _, sprite := range sp.sprites {
+	for x := uint8(0); x < spritesNumber; x++ {
+		sprite := sp.sprites[x]
 		mask := sprite.Mask()
 		var done bool
 		if (sp.yExpansion & mask) != 0 {
@@ -698,7 +701,8 @@ func (sp *SpritesUnit) CommitIncrementCounterBase() {
 // PrepareSpriteFlags updates the current sprite display flags based on DMA activity and the current raster line position.
 func (sp *SpritesUnit) PrepareSpriteFlags(rasterY uint16) {
 	rasterYLow := uint8(rasterY & 0xff)
-	for _, sprite := range sp.sprites {
+	for x := uint8(0); x < spritesNumber; x++ {
+		sprite := sp.sprites[x]
 		num := sprite.Number()
 		mask := sprite.Mask()
 		sprite.CommitCounterBase()
@@ -717,7 +721,8 @@ func (sp *SpritesUnit) PrepareSpriteFlags(rasterY uint16) {
 // It determines which sprites are currently active for display based on DMA and counter-status.
 func (sp *SpritesUnit) CommitSpriteFlags() {
 	sp.spriteFlags = sp.currentSpriteFlags
-	for _, sprite := range sp.sprites {
+	for x := uint8(0); x < spritesNumber; x++ {
+		sprite := sp.sprites[x]
 		mask := sprite.Mask()
 		if ((sp.currentSpriteFlags & mask) != 0) && ((sp.dmaFlags & mask) == 0) {
 			sp.currentSpriteFlags &= ^mask
@@ -853,6 +858,7 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 	}
 	set := sp.lineFlags | sp.spritesActive | dmaPtr | dmaData
 	for _, sNum := range sp.spritesData[set] {
+		sNum &= spritesMask
 		mask := uint8(1) << sNum
 		sprite := sp.sprites[sNum]
 		if sprite.DrawRange(x0, x1, colStart, xPos[sNum], sp.lineFlags&mask != 0, dmaPtr&mask != 0, dmaData&mask != 0, sp.latchMmc&mask != 0, sp.latchMxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.latchMdp&mask != 0) {

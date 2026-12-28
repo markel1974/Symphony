@@ -9,11 +9,26 @@ const (
 	// columnsMax defines the maximum number of columns used for graphical or text-based data buffers in the bgrState rendering.
 	// This constant represents the horizontal resolution in character units (40 columns).
 	columnsMax = 40
+	// lineIndexSize is the capacity of videoMatrix/colorLine: power of two >=
+	// columnsMax so the line index can be masked to a fixed-size array and the
+	// compiler elides the bounds checks on these buffers.
+	lineIndexSize = 64
+	lineIndexMask = lineIndexSize - 1
 	// rowsMax is the maximum number of rows used for video display handling and row counter operations in the bgrState logic.
 	// This constant represents the vertical resolution in character units (usually 8 pixel rows per character).
 	rowsMax = 7
 
 	memoryUnitSize = 1 << 8
+	// displayModeSize is the capacity of backgroundSequencer/graphicsColors: the
+	// 8 display modes (ECM<<2 | BMM<<1 | MCM). Power of two so the compiler can
+	// elide the bounds checks on the mode index (uint8) on these tables.
+	displayModeSize = 8
+	displayModeMask = displayModeSize - 1
+	// pixelValueSize is the capacity of the inner dimension of graphicsColors:
+	// pixel values 0-3 of the graphics shift register. Power of two so the
+	// compiler can elide the bounds check on px (uint8).
+	pixelValueSize = 4
+	pixelValueMask = pixelValueSize - 1
 )
 
 const (
@@ -48,8 +63,8 @@ type GraphicsUnit struct {
 	drawnEnd              int     // end (beam x) of the graphics pixels drawn on this line
 	lineIndex             int     // index in video matrix / color line
 	pendingFakeColor      int     // colorLine index of a Phi2 fake C-access awaiting the CPU's Phi2 bus byte (-1: none)
-	videoMatrix           []uint8 // Video matrix sprPresence
-	colorLine             []uint8 // Color line sprPresence
+	videoMatrix           [lineIndexSize]uint8 // Video matrix sprPresence
+	colorLine             [lineIndexSize]uint8 // Color line sprPresence
 	rowCounter            uint16  // Row counter
 	videoCounter          uint16  // Video counter
 	videoCounterLatch     uint16  // Video counter base
@@ -76,7 +91,7 @@ type GraphicsUnit struct {
 	gsr                   *GraphicsShiftRegister // pixel generator of the foreground graphics
 	column                *GraphicsColumn        // the column of this cycle, completed in φ2 (Phase2)
 	modeLatch             *GraphicsModeLatch     // display mode bits latched inside the cycle
-	backgroundSequencer   []func(int)
+	backgroundSequencer   [displayModeSize]func(int)
 	memoryRead            [memoryUnitSize]func(uint16)
 	textBuffer            *TextBuffer
 }
@@ -106,8 +121,8 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 		b1c:                   sourced(srcB1C, 0),
 		b2c:                   sourced(srcB2C, 0),
 		b3c:                   sourced(srcB3C, 0),
-		videoMatrix:           make([]uint8, columnsMax),
-		colorLine:             make([]uint8, columnsMax),
+		videoMatrix:           [lineIndexSize]uint8{},
+		colorLine:             [lineIndexSize]uint8{},
 		rowCounter:            rowsMax,
 		videoCounter:          0,
 		videoCounterLatch:     0,
@@ -128,7 +143,7 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 	gr.gsr = NewGraphicsShiftRegister()
 
 	// backgroundSequencer is a sequence of functions for rendering backgrounds based on the current display mode of GraphicsUnit.
-	gr.backgroundSequencer = []func(int){
+	gr.backgroundSequencer = [displayModeSize]func(int){
 		gr.drawBackgroundTextStandard,
 		gr.drawBackgroundTextMulticolor,
 		gr.drawBackgroundBitmapStandard,
@@ -272,7 +287,7 @@ func (gr *GraphicsUnit) GetYScroll() uint16 {
 
 // SetDisplayMode sets the current graphical display mode for the GraphicsUnit instance to the specified integer value.
 func (gr *GraphicsUnit) SetDisplayMode(displayMode uint8) {
-	gr.displayMode = displayMode
+	gr.displayMode = displayMode & displayModeMask
 }
 
 // SetBmm sets the bmm property of the GraphicsUnit object to the specified boolean value.
@@ -400,22 +415,22 @@ func (gr *GraphicsUnit) InhibitGraphics() bool {
 
 // FetchData reads a character code from the video matrix at a calculated address based on videoCounter and base offset.
 func (gr *GraphicsUnit) FetchData(base uint16) {
-	gr.videoMatrix[gr.lineIndex] = gr.memory.ReadByte((gr.videoCounter & 0x3ff) | base)
+	gr.videoMatrix[gr.lineIndex&lineIndexMask] = gr.memory.ReadByte((gr.videoCounter & 0x3ff) | base)
 }
 
 // FetchDataFake fills the video matrix with fake data when AEC is high, simulating CPU access to the address bus.
 func (gr *GraphicsUnit) FetchDataFake() {
-	gr.videoMatrix[gr.lineIndex] = 0xff
+	gr.videoMatrix[gr.lineIndex&lineIndexMask] = 0xff
 }
 
 // FetchColor reads color data from color RAM for the current video address and stores it in the active color line buffer.
 func (gr *GraphicsUnit) FetchColor(base uint16) {
-	gr.colorLine[gr.lineIndex] = gr.memory.readColorRam((gr.videoCounter & 0x3ff) | base)
+	gr.colorLine[gr.lineIndex&lineIndexMask] = gr.memory.readColorRam((gr.videoCounter & 0x3ff) | base)
 }
 
 // FetchColorFake schedules filling the color line buffer with the low nibble of the CPU's Phi2 data bus while AEC is high.
 func (gr *GraphicsUnit) FetchColorFake() {
-	gr.colorLine[gr.lineIndex] = 0x0f
+	gr.colorLine[gr.lineIndex&lineIndexMask] = 0x0f
 	gr.pendingFakeColor = gr.lineIndex
 }
 
@@ -424,7 +439,7 @@ func (gr *GraphicsUnit) FetchColorFake() {
 //go:nosplit
 func (gr *GraphicsUnit) CommitFakeColor() {
 	if gr.pendingFakeColor >= 0 {
-		gr.colorLine[gr.pendingFakeColor] = gr.memory.ReadCpuDataBus() & colorMax
+		gr.colorLine[gr.pendingFakeColor&lineIndexMask] = gr.memory.ReadCpuDataBus() & colorMax
 		gr.pendingFakeColor = -1
 	}
 }
@@ -444,7 +459,7 @@ func (gr *GraphicsUnit) DrawBackground() {
 	if gr.modeLatch.Cycle(gr.displayMode) {
 		gr.gsr.ClearMultiColorFlipFlop()
 	}
-	gr.backgroundSequencer[gr.displayMode](gr.baseOffset)
+	gr.backgroundSequencer[gr.displayMode&displayModeMask](gr.baseOffset)
 	gr.baseOffset += characterPixelWidth
 	if gr.baseOffset > gr.drawnEnd {
 		gr.drawnEnd = gr.baseOffset
@@ -528,18 +543,18 @@ func (gr *GraphicsUnit) readGraphics(rasterY uint16) {
 	case gr.addrBmm:
 		// BMM 1 -> 0 transition glitch (6569): both videoMatrix and videoCounter
 		// pull the NMOS address bus low (wired-AND) for one G-access, with CB13..11 from charBase.
-		addr = ((uint16(gr.videoMatrix[gr.lineIndex]) & gr.videoCounter & 0x03ff) << 3) | gr.memory.GetCharBase() | gr.rowCounter
+		addr = ((uint16(gr.videoMatrix[gr.lineIndex&lineIndexMask]) & gr.videoCounter & 0x03ff) << 3) | gr.memory.GetCharBase() | gr.rowCounter
 	default:
 		// Text Mode: address from video matrix character code, character base, and row counter.
-		addr = (uint16(gr.videoMatrix[gr.lineIndex]) << 3) | gr.memory.GetCharBase() | gr.rowCounter
+		addr = (uint16(gr.videoMatrix[gr.lineIndex&lineIndexMask]) << 3) | gr.memory.GetCharBase() | gr.rowCounter
 	}
 	if gr.addrEcm {
 		// Extended Color Mode (ECM): Mask the address to use only the lower 13 bits of the character ROM address.
 		addr &= 0xf9ff
 	}
-	rawGfx := gr.memory.ReadByte(addr)       // Operand the bgrState data (pixel data or character pattern).
-	charData := gr.videoMatrix[gr.lineIndex] // Get the character code from the video matrix.
-	colorData := gr.colorLine[gr.lineIndex]  // Get the color data from the color RAM.
+	rawGfx := gr.memory.ReadByte(addr)                            // Operand the bgrState data (pixel data or character pattern).
+	charData := gr.videoMatrix[gr.lineIndex&lineIndexMask]        // Get the character code from the video matrix.
+	colorData := gr.colorLine[gr.lineIndex&lineIndexMask]         // Get the color data from the color RAM.
 	if gr.verticalBorder {
 		gr.gfxData = 0
 	} else {
@@ -720,6 +735,8 @@ func (gr *GraphicsUnit) drawPixels(colStart, x0, x1 int) {
 			// foreground pixel: sprite-background collisions and priority
 			gr.collisions.SetForegroundAt(x)
 		}
+		mode &= displayModeMask
+		px &= pixelValueMask
 		gr.beam.Draw(x, gr.pixelColor(graphicsColors[mode][px]))
 	}
 }

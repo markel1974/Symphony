@@ -194,13 +194,13 @@ func NewSpritesUnitReflect(r *SpritesUnit) *SpritesUnitReflect {
 }
 
 // getMXx is the generated getter for the mXx.
-func (s *SpritesUnitReflect) getMXx() [spritesNumber]uint16 {
+func (s *SpritesUnitReflect) getMXx() [spritesDataSize]uint16 {
 	return s.ref.mXx
 }
 
 // setMXx is the generated setter for the mXx field.
-func (s *SpritesUnitReflect) setMXx(v [spritesNumber]uint16) error {
-	copy(s.ref.mXx[:], v[:])
+func (s *SpritesUnitReflect) setMXx(v [spritesDataSize]uint16) error {
+	copy(s.ref.mXx[:spritesNumber], v[:spritesNumber])
 	return nil
 }
 
@@ -222,13 +222,13 @@ func (s *SpritesUnitReflect) setMXxEntry(idx int, v uint16) error {
 }
 
 // getMXy is the generated getter for the mXy.
-func (s *SpritesUnitReflect) getMXy() [spritesNumber]uint8 {
+func (s *SpritesUnitReflect) getMXy() [spritesDataSize]uint8 {
 	return s.ref.mXy
 }
 
 // setMXy is the generated setter for the mXy field.
-func (s *SpritesUnitReflect) setMXy(v [spritesNumber]uint8) error {
-	copy(s.ref.mXy[:], v[:])
+func (s *SpritesUnitReflect) setMXy(v [spritesDataSize]uint8) error {
+	copy(s.ref.mXy[:spritesNumber], v[:spritesNumber])
 	return nil
 }
 
@@ -250,13 +250,13 @@ func (s *SpritesUnitReflect) setMXyEntry(idx int, v uint8) error {
 }
 
 // getMXc is the generated getter for the mXc.
-func (s *SpritesUnitReflect) getMXc() [spritesNumber]uint8 {
+func (s *SpritesUnitReflect) getMXc() [spritesDataSize]uint8 {
 	return s.ref.mXc
 }
 
 // setMXc is the generated setter for the mXc field.
-func (s *SpritesUnitReflect) setMXc(v [spritesNumber]uint8) error {
-	copy(s.ref.mXc[:], v[:])
+func (s *SpritesUnitReflect) setMXc(v [spritesDataSize]uint8) error {
+	copy(s.ref.mXc[:spritesNumber], v[:spritesNumber])
 	return nil
 }
 

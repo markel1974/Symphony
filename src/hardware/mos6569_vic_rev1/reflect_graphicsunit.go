@@ -289,12 +289,12 @@ func (s *GraphicsUnitReflect) setPendingFakeColor(v int) error {
 
 // getVideoMatrix is the generated getter for the videoMatrix.
 func (s *GraphicsUnitReflect) getVideoMatrix() []uint8 {
-	return s.ref.videoMatrix
+	return s.ref.videoMatrix[:columnsMax]
 }
 
 // setVideoMatrix is the generated setter for the videoMatrix field.
 func (s *GraphicsUnitReflect) setVideoMatrix(v []uint8) error {
-	copy(s.ref.videoMatrix, v)
+	copy(s.ref.videoMatrix[:columnsMax], v)
 	return nil
 }
 
@@ -317,12 +317,12 @@ func (s *GraphicsUnitReflect) setVideoMatrixEntry(idx int, v uint8) error {
 
 // getColorLine is the generated getter for the colorLine.
 func (s *GraphicsUnitReflect) getColorLine() []uint8 {
-	return s.ref.colorLine
+	return s.ref.colorLine[:columnsMax]
 }
 
 // setColorLine is the generated setter for the colorLine field.
 func (s *GraphicsUnitReflect) setColorLine(v []uint8) error {
-	copy(s.ref.colorLine, v)
+	copy(s.ref.colorLine[:columnsMax], v)
 	return nil
 }
 

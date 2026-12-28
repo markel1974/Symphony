@@ -15,7 +15,7 @@ const (
 
 // graphicsColors: color source of each pixel value (0-3) for every display
 // mode (index: ECM<<2 | BMM<<1 | MCM).
-var graphicsColors = [8][4]uint8{
+var graphicsColors = [displayModeSize][pixelValueSize]uint8{
 	{gColB0C, gColB0C, gColCBuf, gColCBuf},       // text standard
 	{gColB0C, gColB1C, gColB2C, gColCBufMC},      // text multicolor
 	{gColVBufL, gColVBufL, gColVBufH, gColVBufH}, // bitmap standard
