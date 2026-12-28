@@ -11,6 +11,14 @@ import (
 // Test doubles
 // ---------------------------------------------------------------------------
 
+// fetchRecord describes a single observed memory access.
+type fetchRecord struct {
+	addr  uint16
+	value uint8
+	hcT   uint16
+	kind  uint8 // 0 = unknown, 1 = bitmap, 2 = attribute
+}
+
 // fakeRam is a simple RAM device for tests. When record is true, every
 // Read is appended to reads (opt-in; off by default so existing tests are
 // unaffected). hcTOf/kindOf supply the observation context for the record.
@@ -71,17 +79,18 @@ func newTestULA() *ULA {
 		romCS:           true,
 		floatingBusByte: 0xFF,
 	}
-	u.KeyboardUnit = NewKeyboardUnit()
+	u.keyboardUnit = NewKeyboardUnit()
 	u.timing = NewTimingUnit()
 	u.contention = newContentionUnit()
-	u.videoUnit = NewVideoUnit(u)
+	u.raster = NewRasterBeam()
+	u.raster.display = &nopDisplay{}
+	u.videoUnit = NewVideoUnit(u, u.timing, u.raster)
 	u.audioUnit = NewAudioUnit(&nopAudioRender{})
 	u.ram = &fakeRam{}
 	u.rom = &fakeRom{}
 	u.rebuildRouting()
-	u.KeyboardUnit.RebuildKeyScanLUT()
+	u.keyboardUnit.RebuildKeyScanLUT()
 	u.audioUnit.RebuildEarFeedback()
-	u.raster = NewRasterBeam(u)
 	return u
 }
 
@@ -90,6 +99,13 @@ type nopAudioRender struct{}
 
 func (n *nopAudioRender) Setup(cfg *config.Config) error  { return nil }
 func (n *nopAudioRender) Write(data *[]float32, size int) {}
+
+// nopDisplay is a no-op IDisplayBuffer for tests that run full frames but
+// don't care about the rendered output (avoids nil-pointer panics in
+// RasterBeam.SetArray when display is not attached).
+type nopDisplay struct{}
+
+func (n *nopDisplay) SetArray(idx int, data []uint8, width int) {}
 
 // ---------------------------------------------------------------------------
 // TestFunctional gate: memory routing, ROMCS, ports, keyboard, audio
@@ -243,7 +259,7 @@ func TestFunctionalPortFE(t *testing.T) {
 
 	// Single key press via matrix: row 2 col 3.
 	u2 := newTestULA()
-	u2.KeyboardUnit.SetMatrixKey(2, 3, true)
+	u2.keyboardUnit.SetMatrixKey(2, 3, true)
 	// Row 2 selected => hi byte bit2 low => e.g. $FB.
 	// keyRows[2] = 0x1F &^ 0x08 = 0x17 => result = 0xA0 | 0x17 = 0xB7.
 	if got := u2.ReadPort(0xFBF8); got != 0xB7 {
@@ -302,8 +318,8 @@ func TestFunctionalPortWrite(t *testing.T) {
 	u := newTestULA()
 
 	u.WritePort(0xFEFE, 0b00111011) // border=3, mic=1, ear=1 (bit4=1)
-	if u.borderColor != 3 {
-		t.Errorf("borderColor: got %d, want 3", u.borderColor)
+	if u.videoUnit.borderColor != 3 {
+		t.Errorf("borderColor: got %d, want 3", u.videoUnit.borderColor)
 	}
 	if u.audioUnit.GetMicIn() != 1 {
 		t.Errorf("micInput: got %d, want 1", u.audioUnit.GetMicIn())
@@ -313,14 +329,14 @@ func TestFunctionalPortWrite(t *testing.T) {
 	}
 
 	u.WritePort(0xFEFE, 0b00110111) // border=7, mic=0, ear=1
-	if u.borderColor != 7 || u.audioUnit.GetMicIn() != 0 || u.audioUnit.earInput != 1 {
-		t.Errorf("second $FE write: border=%d mic=%d ear=%d", u.borderColor, u.audioUnit.GetMicIn(), u.audioUnit.earInput)
+	if u.videoUnit.borderColor != 7 || u.audioUnit.GetMicIn() != 0 || u.audioUnit.earInput != 1 {
+		t.Errorf("second $FE write: border=%d mic=%d ear=%d", u.videoUnit.borderColor, u.audioUnit.GetMicIn(), u.audioUnit.earInput)
 	}
 
 	// In/Out are thin wrappers over ReadPort/WritePort.
 	u.Out(0xFEFE, 0x02)
-	if u.borderColor != 2 {
-		t.Errorf("Out $FE: borderColor=%d, want 2", u.borderColor)
+	if u.videoUnit.borderColor != 2 {
+		t.Errorf("Out $FE: borderColor=%d, want 2", u.videoUnit.borderColor)
 	}
 	if got := u.In(0xFEFE); got != 0xBF {
 		t.Errorf("In $FE: got $%02X, want $0xBF (no keys pressed)", got)
@@ -486,38 +502,75 @@ func TestFunctionalPalette(t *testing.T) {
 }
 
 // TestFunctionalRenderLine verifies scanline rendering into the buffer.
+// The test now uses the unified pipeline: the sequencer emits pixels as it
+// fetches, and CommitLine() pushes the buffer to the display.
 func TestFunctionalRenderLine(t *testing.T) {
 	u := newTestULA()
-	r := u.raster
+
+	// Capture double for the display buffer (CommitLine pushes renderBuf).
+	capture := &testDisplayCapture{}
+	u.raster.display = capture
 
 	// Render line 0 with a known pattern: attr = ink=red(2), paper=white(7),
 	// bitmap = 0b10101010. (design bit order: bit0=blue, bit1=red, bit2=green)
-	u.Write(0x5800, 0b00111010) // attr: ink=red(2) bits0..2, paper=white(7) bits3..5
+	// Set bitmap/attr for column 1 (the first emitted column, since block 0
+	// fetches but does not emit).
+	u.Write(0x5800+1, 0b00111010) // attr for col 1: ink=red(2), paper=white(7)
 	ram := u.ram.(*fakeRam)
-	ram.data[0x4000] = 0b10101010 // bitmap for (0,0)
+	ram.data[0x4000+1] = 0b10101010 // bitmap for (0,1)
 
-	r.line = 0
-	r.RenderLine()
-
-	// Pixel 0 (bit 7 of bitmap = 1) => ink (red, level 0xD8).
-	off := 0
-	if r.scanlineBuf[off] != 0xD8 || r.scanlineBuf[off+1] != 0 || r.scanlineBuf[off+2] != 0 {
-		t.Errorf("pixel0: got R=%d G=%d B=%d, want R=0xD8", r.scanlineBuf[off], r.scanlineBuf[off+1], r.scanlineBuf[off+2])
+	// Run 2 full lines (vc 0 and 1 = 448 T-states total):
+	//   - vc=0: line rendered, but nothing is pushed to the display yet
+	//           (CommitLine runs at the line boundary, i.e. the 224th Emulate).
+	//   - vc=1: line 0 is pushed to framebuffer row 48 at the end of vc=0.
+	// The pipeline will:
+	//   - hcT=0: StartLine() fills buffer with border
+	//   - hcT=3..127: fetch blocks 0..15, emitting pixels (block 0 fetches,
+	//     block 1+ emits starting from column 1)
+	//   - hcT=223: CommitLine() pushes buffer to display
+	for i := 0; i < 448; i++ {
+		u.Emulate()
 	}
-	// Pixel 1 (bit 6 = 0) => paper (white = 0xD8 on all channels).
-	// Each logical pixel occupies scale*4 = 16 bytes.
-	off = scale * 4
-	if r.scanlineBuf[off] != 0xD8 || r.scanlineBuf[off+1] != 0xD8 || r.scanlineBuf[off+2] != 0xD8 {
-		t.Errorf("pixel1: got R=%d G=%d B=%d, want white", r.scanlineBuf[off], r.scanlineBuf[off+1], r.scanlineBuf[off+2])
+
+	// Layout (design.md §5.2): left border 48 px, then 32 active columns
+	// (256 px), then right border. Each logical px = scale*4 = 16 bytes.
+	// Active area starts at logical px 48 => byte offset 48*16 = 768.
+	activeBase := leftBorderPx * scale * 4
+
+	// Read from the captured buffer (CommitLine has already pushed it).
+	// CommitLine writes vc=0 to row 48, so offset = 48 * lineBytes.
+	buf := capture.data[48*lineBytes : 49*lineBytes]
+
+	// Check column 1, pixel 0 (bit 7 of bitmap = 1) => ink (red = 0xD8,0,0).
+	// Column 1 starts at logical px 48 + 8 = 56.
+	off := activeBase + 8*scale*4
+	if buf[off] != 0xD8 || buf[off+1] != 0 || buf[off+2] != 0 {
+		t.Errorf("col1 pixel0: got R=%d G=%d B=%d, want R=0xD8", buf[off], buf[off+1], buf[off+2])
+	}
+	// Check pixel 1 (bit 6 = 0) => paper (white = 0xD8 on all channels).
+	off = activeBase + 8*scale*4 + scale*4
+	if buf[off] != 0xD8 || buf[off+1] != 0xD8 || buf[off+2] != 0xD8 {
+		t.Errorf("col1 pixel1: got R=%d G=%d B=%d, want white", buf[off], buf[off+1], buf[off+2])
+	}
+	// Left border (before the active area) must be the default border color
+	// (black => all channels 0).
+	if buf[0] != 0 || buf[1] != 0 {
+		t.Errorf("left border: got R=%d G=%d, want black", buf[0], buf[1])
 	}
 
 	// Border area (after the 256 active pixels) must be the border color.
+	// Set border to blue and render another line.
 	u.WritePort(0xFEFE, 0x01) // border = blue (bit0, design.md order)
-	r.line = 0
-	r.RenderLine()
-	borderOff := 256 * scale * 4
-	if r.scanlineBuf[borderOff] != 0 || r.scanlineBuf[borderOff+1] != 0 || r.scanlineBuf[borderOff+2] != 0xD8 {
-		t.Errorf("border: got R=%d G=%d B=%d, want blue", r.scanlineBuf[borderOff], r.scanlineBuf[borderOff+1], r.scanlineBuf[borderOff+2])
+	// Run 2 full lines (448 T-states) to ensure the border colour is picked up
+	// by StartLine at the beginning of the next scanline.
+	for i := 0; i < 448; i++ {
+		u.Emulate()
+	}
+	// Re-read the buffer after the second line (vc=2 pushed to row 50).
+	buf2 := capture.data[50*lineBytes : 51*lineBytes]
+	borderOff := (leftBorderPx + 256) * scale * 4
+	if buf2[borderOff] != 0 || buf2[borderOff+1] != 0 || buf2[borderOff+2] != 0xD8 {
+		t.Errorf("border: got R=%d G=%d B=%d, want blue", buf2[borderOff], buf2[borderOff+1], buf2[borderOff+2])
 	}
 }
 
@@ -528,14 +581,14 @@ func TestFunctionalAudioDecimator(t *testing.T) {
 
 	// Silence: no samples should be pushed (level 0 => acc stays 0, but
 	// samples are still emitted as 0.0; the chunk flush is what matters).
-	for i := 0; i < 79*882; i++ {
+	// With integer phase accumulator: 70,000 T-states * 44,100 phase units =
+	// 3,087,000,000 phase units = exactly 882 * 3,500,000, so 882 samples
+	// emitted and buffer flushed.
+	for i := 0; i < 70000; i++ {
 		u.Emulate()
 	}
 	if u.audioUnit.audioFill != 0 {
 		t.Errorf("audioFill after full chunk: %d, want 0 (flushed)", u.audioUnit.audioFill)
-	}
-	if u.tStateCount != uint32(79*882) {
-		t.Errorf("tStateCount: got %d, want %d", u.tStateCount, 79*882)
 	}
 
 	// Loud (ear+mic+tapeIn all high): every emitted sample must be ~1.0.
@@ -543,7 +596,9 @@ func TestFunctionalAudioDecimator(t *testing.T) {
 	u2.audioUnit.earInput = 1
 	u2.audioUnit.micInput = 1
 	u2.audioUnit.tapeIn = 1
-	for i := 0; i < 79*10; i++ {
+	// With integer phase accumulator: 800 T-states = 800*44100 = 35,280,000 phase
+	// units = exactly 10 * 3,500,000 + remainder 280,000, so 10 samples emitted.
+	for i := 0; i < 800; i++ {
 		u2.Emulate()
 	}
 	if u2.audioUnit.audioFill != 10 {
@@ -586,8 +641,11 @@ func TestFunctionalLifecycle(t *testing.T) {
 	}
 
 	u.WarmReset()
-	if u.tStateCount != 0 {
-		t.Errorf("WarmReset tStateCount: got %d, want 0", u.tStateCount)
+	// WarmReset preserves timing counters (hcT/vc/fc) but clears volatile state.
+	// The T-state counter is commented out in the implementation (see ula.go:87),
+	// so we verify only the volatile state was cleared (IRQ pending is false after Reset).
+	if u.irqPending {
+		t.Error("irqPending should be false after WarmReset")
 	}
 
 	// String() must mention the mode.

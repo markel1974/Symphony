@@ -33,8 +33,8 @@ func TestTimingCounters(t *testing.T) {
 	if u.timing.fc != 1 {
 		t.Errorf("fc after 1 frame: %d, want 1", u.timing.fc)
 	}
-	if u.frameCount != 1 {
-		t.Errorf("frameCount: %d, want 1", u.frameCount)
+	if u.timing.frameCount != 1 {
+		t.Errorf("frameCount: %d, want 1", u.timing.frameCount)
 	}
 }
 
@@ -332,8 +332,8 @@ func TestTimingFlash(t *testing.T) {
 		}
 	}
 	// After 16 frames, frameCount=16 => phase 1 => flashActive true.
-	if !u.flashActive {
-		t.Errorf("flashActive after 16 frames: %v, want true", u.flashActive)
+	if !u.videoUnit.flashActive {
+		t.Errorf("flashActive after 16 frames: %v, want true", u.videoUnit.flashActive)
 	}
 
 	// Frames 16..31: phase 1 covers frames 16-31, but frameCount is now 32.
@@ -343,7 +343,7 @@ func TestTimingFlash(t *testing.T) {
 			u.Emulate()
 		}
 	}
-	if u.flashActive {
+	if u.videoUnit.flashActive {
 		t.Error("flashActive after 32 frames: want false (phase 0, frameCount=32)")
 	}
 
@@ -356,7 +356,7 @@ func TestTimingFlash(t *testing.T) {
 			u.Emulate()
 		}
 	}
-	if !u.flashActive {
+	if !u.videoUnit.flashActive {
 		t.Error("flashActive after 48 frames: want true (phase 1, frameCount=48)")
 	}
 }

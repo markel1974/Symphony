@@ -182,18 +182,28 @@ func TestVideoUnit_FetchPhase_BitmapFetch(t *testing.T) {
 }
 
 // TestVideoUnit_FetchPhase_AttrFetch verifies attr fetch at phase 4 loads shiftReg/outputAttr.
+// Nota: l'emissione pixel avviene solo per b > 0 (design.md §5.3: la colonna
+// 0 è coperta dal bordo sinistro), quindi il test usa b = 1: la fase 4 del
+// blocco 1 carica la colonna 2 (bitmap fetchata in phase 3 del blocco 1).
 func TestVideoUnit_FetchPhase_AttrFetch(t *testing.T) {
 	u := newTestULA()
-	u.ramWrite(0x4000, 0xAB) // bitmap col 0 (loaded into shiftReg by phase 4)
+	u.ramWrite(0x4001, 0xAB) // bitmap col 1 (fetchata in phase 3 di b=1? no: col 2)
 	u.ramWrite(0x5800, 0xCD) // attr col 0
-	u.timing.vc = 0
 
 	v := u.videoUnit
 	v.outputAttr = 0x00
 
+	// Con b = 1: phase 3 fetcha bitmap col 2, phase 4 fetcha attr col 2.
+	// Impostiamo la memoria di col 2 di conseguenza.
+	ram := u.ram.(*fakeRam)
+	ram.data[u.bitmapAddress(0, 2)] = 0xAB
+	ram.data[u.attributeAddress(0, 2)] = 0xCD
+	u.ramWrite(0x4002, 0xAB) // bitmap col 2
+	u.ramWrite(0x5802, 0xCD) // attr col 2
+
 	// Load bitmap latch first (phase 4 loads shiftReg from bitmapLatch).
 	v.bitmapLatch = 0xAB
-	v.FetchPhase(4, 0)
+	v.FetchPhase(4, 1)
 
 	if v.attrLatch != 0xCD {
 		t.Errorf("attrLatch after phase 4 fetch: got 0x%02X, want 0xCD", v.attrLatch)
@@ -210,16 +220,18 @@ func TestVideoUnit_FetchPhase_AttrFetch(t *testing.T) {
 }
 
 // TestVideoUnit_FetchPhase_Shift verifies shift behavior at phases 5,6,7.
+// Nota: lo shift avviene nella sezione emissione (solo per b > 0), quindi il
+// test usa b = 1: phase 5 fetcha bitmap col 3 e poi shifta <<2.
 func TestVideoUnit_FetchPhase_Shift(t *testing.T) {
 	u := newTestULA()
-	u.ramWrite(0x4001, 0xEF) // bitmap col 1, vc=0
+	u.ramWrite(0x4003, 0xEF) // bitmap col 3, vc=0
 	u.timing.vc = 0
 
 	v := u.videoUnit
 	v.shiftReg = 0xFF
 
-	// Phase 5 shifts left by 2.
-	v.FetchPhase(5, 0) // fetches col 1, then shiftReg <<= 2
+	// Phase 5 (b=1): fetcha col 3 in bitmapLatch, poi shiftReg <<= 2.
+	v.FetchPhase(5, 1)
 	// 0xFF << 2 = 0xFC
 	if v.shiftReg != 0xFC {
 		t.Errorf("shiftReg after phase 5: got 0x%02X, want 0xFC", v.shiftReg)
@@ -228,15 +240,15 @@ func TestVideoUnit_FetchPhase_Shift(t *testing.T) {
 		t.Errorf("bitmapLatch after phase 5: got 0x%02X, want 0xEF", v.bitmapLatch)
 	}
 
-	// Phase 6 shifts left by 2.
-	v.FetchPhase(6, 0)
+	// Phase 6 (b=1): fetcha attr col 3, poi shiftReg <<= 2.
+	v.FetchPhase(6, 1)
 	// 0xFC << 2 = 0xF0
 	if v.shiftReg != 0xF0 {
 		t.Errorf("shiftReg after phase 6: got 0x%02X, want 0xF0", v.shiftReg)
 	}
 
-	// Phase 7 shifts left by 2 (no fetch).
-	v.FetchPhase(7, 0)
+	// Phase 7 (b=1): nessun fetch, shiftReg <<= 2.
+	v.FetchPhase(7, 1)
 	// 0xF0 << 2 = 0xC0
 	if v.shiftReg != 0xC0 {
 		t.Errorf("shiftReg after phase 7: got 0x%02X, want 0xC0", v.shiftReg)

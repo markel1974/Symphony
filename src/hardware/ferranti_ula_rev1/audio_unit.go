@@ -2,6 +2,17 @@ package ferranti_ula_rev1
 
 import "github.com/markel1974/symphony/src/references"
 
+// Decimator constants for the exact 3.5 MHz -> 44.1 kHz conversion:
+// per T-state the phase accumulator gains 44100; when it reaches 3500000
+// one sample is emitted and the threshold is subtracted. 3500000/44100 =
+// 79.365... T-states per sample, so the mean output rate is exactly
+// 44100 Hz with zero numeric drift (integer-only).
+const (
+	audioPhaseInc = 44100
+	audioPhaseMax = 3500000
+)
+
+// AudioUnit manages beeper audio state, tape and port input levels, EAR feedback, and sample rendering.
 type AudioUnit struct {
 	player references.IAudioRender
 
@@ -13,9 +24,11 @@ type AudioUnit struct {
 	// the actual level is recomputed in Emulate() from (ear, mic, tapeIn).
 	audioDAC [8]float32
 	// audioAcc accumulates the decimated fractional residue.
-	audioAcc     float32
-	audioCount   int
-	audioFracAcc float32 // fractional accumulator for 79/80 T-state alternation
+	audioAcc   float32
+	audioCount int
+	// audioPhaseAcc is the integer phase accumulator driving the exact
+	// 3.5 MHz -> 44.1 kHz decimation (see AccumulateAudio).
+	audioPhaseAcc uint32
 	// audioBuffer holds up to one output chunk (882 samples = 20 ms @44.1k).
 	audioBuffer [882]float32
 	audioFill   int
@@ -23,12 +36,14 @@ type AudioUnit struct {
 	earFeedbackLUT [3][256][2]uint8
 }
 
+// NewAudioUnit creates an AudioUnit that writes rendered audio to the provided player.
 func NewAudioUnit(player references.IAudioRender) *AudioUnit {
 	return &AudioUnit{
 		player: player,
 	}
 }
 
+// Reset clears audio inputs, rebuilds feedback and DAC state, and clears pending audio accumulation.
 func (u *AudioUnit) Reset() {
 	u.micInput = 0
 	u.earInput = 0
@@ -37,7 +52,7 @@ func (u *AudioUnit) Reset() {
 	u.updateAudioDAC()
 	u.audioAcc = 0
 	u.audioCount = 0
-	u.audioFracAcc = 0
+	u.audioPhaseAcc = 0
 	u.audioFill = 0
 }
 
@@ -128,14 +143,15 @@ func (u *AudioUnit) updateAudioDAC() {
 	}
 }
 
-// AccumulateAudio performs the fractional decimation of the T-rate square
-// wave into 44.1 kHz samples (box-averaging). Every 882 samples (20 ms) a
-// chunk is pushed to IAudioRender.Write.
+// AccumulateAudio performs the decimation of the T-rate square wave into
+// 44.1 kHz samples (box-averaging). Every 882 samples (20 ms) a chunk is
+// pushed to IAudioRender.Write.
 //
-// The 3.5 MHz / 44.1 kHz ratio is ~79.365, not an integer. We use a
-// fractional accumulator: the threshold alternates between 79 and 80
-// T-states so that the average matches 79.365 exactly, giving ~44100
-// samples/sec instead of ~44304.
+// The 3.5 MHz / 44.1 kHz ratio is ~79.365, not an integer. We use an
+// integer phase accumulator: +44100 per T-state, and on reaching 3500000 a
+// sample is emitted and 3500000 is subtracted. This yields an exact mean
+// frequency (79 or 80 T-states per sample in the correct ratio) with no
+// floating-point drift.
 func (u *AudioUnit) AccumulateAudio() {
 	// Current DAC level for this T-state.
 	level := u.audioDAC[0]
@@ -151,22 +167,14 @@ func (u *AudioUnit) AccumulateAudio() {
 
 	u.audioAcc += level
 	u.audioCount++
-	// Fractional decimation: threshold = 79 + fracAcc (0 or 1).
-	// When fracAcc == 1, we need 80 T-states; otherwise 79.
-	threshold := 79 + int(u.audioFracAcc)
-	if u.audioCount >= threshold {
+	// Integer phase accumulation: the sample window ends when the phase reaches 3500000 (79.365... T-states of the 3.5 MHz clock).
+	u.audioPhaseAcc += audioPhaseInc
+	if u.audioPhaseAcc >= audioPhaseMax {
+		u.audioPhaseAcc -= audioPhaseMax
 		u.audioBuffer[u.audioFill] = u.audioAcc / float32(u.audioCount)
 		u.audioFill++
 		u.audioAcc = 0
 		u.audioCount = 0
-		// Update fractional accumulator: 79.365... => every 200 samples,
-		// 73 need 79 T-states and 127 need 80 (or equivalently: 36.5% of
-		// samples use the longer window). Simple approach: accumulate
-		// the fractional part (0.365) and toggle when it exceeds 1.
-		u.audioFracAcc += 0.365
-		if u.audioFracAcc >= 1.0 {
-			u.audioFracAcc -= 1.0
-		}
 		if u.audioFill >= 882 {
 			u.flushAudio()
 		}

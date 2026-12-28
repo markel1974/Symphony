@@ -2,7 +2,7 @@
 //
 // Verifies the stall path added in Fase 7:
 //   - contended Read/Write/In queue the stall (design.md §5.4)
-//   - stall countdown freezes hcT/vc/fc but /INT still runs (design.md §5.5)
+//   - stall countdown runs the ULA (audio, /INT, hcT/vc/fc advance) while CPU is stopped (design.md §5.5)
 //   - IsCPUClockStopped() reports the real stall state
 //   - socket.CPUStall() is notified on state edges
 

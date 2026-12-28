@@ -74,23 +74,20 @@ type ULA struct {
 	// FloatingBusByte: open-bus value returned by undriven reads.
 	floatingBusByte uint8
 
-	// Port state (written via $FE)
-	borderColor uint8 // 3-bit border color
-
 	// Video (see raster_beam.go)
 	raster       *RasterBeam
 	videoUnit    *VideoUnit // Fetch sequencer 8-T-state (design.md §5.3)
 	audioUnit    *AudioUnit
-	KeyboardUnit *KeyboardUnit
+	keyboardUnit *KeyboardUnit
 
 	// T-state counter (used by timing in Fase 6)
-	tStateCount uint32
-	frameCount  uint32
+	//tStateCount uint32
+	//frameCount uint32
 
 	// Fase 6: timing and contention engines
-	timing      *TimingUnit
-	contention  *ContentionUnit
-	flashActive bool // true when the flash bit inverts (frame >= 16)
+	timing     *TimingUnit
+	contention *ContentionUnit
+
 	// vBlankPending is set when the /INT pulse starts; the socket's
 	// VBlank() fires once per frame at the vc wrap.
 	vBlankPending bool
@@ -116,9 +113,10 @@ func NewULA(parent references.IComponent, factory references.IComponentFactory, 
 	// Fase 6: timing and contention engines
 	ula.timing = NewTimingUnit()
 	ula.contention = newContentionUnit()
-	ula.videoUnit = NewVideoUnit(ula)
+	ula.videoUnit = NewVideoUnit(ula, ula.timing, ula.raster)
 	ula.audioUnit = NewAudioUnit(player)
-	ula.KeyboardUnit = NewKeyboardUnit()
+	ula.keyboardUnit = NewKeyboardUnit()
+	ula.raster = NewRasterBeam()
 
 	ula.BaseComponent.Register(factory, parent, Identifier(), instance, ula, references.IdIFerrantiULA(ula, label, instance))
 	return ula
@@ -140,9 +138,9 @@ func (u *ULA) String() string {
 // Setup initializes the ULA.
 func (u *ULA) Setup() error {
 	u.rebuildRouting()
-	u.KeyboardUnit.RebuildKeyScanLUT()
+	u.keyboardUnit.RebuildKeyScanLUT()
 	u.audioUnit.RebuildEarFeedback()
-	u.raster = NewRasterBeam(u)
+
 	log.Printf("[ULA] Setup complete: %s", u.String())
 	return nil
 }
@@ -171,27 +169,20 @@ func (u *ULA) EmulationRequired() bool {
 // Reset performs a cold reset: keyboard released, port state cleared,
 // interrupts inactive, timing counters realigned at origin (design.md §4.4).
 func (u *ULA) Reset() {
-	u.KeyboardUnit.Reset()
-
-	u.borderColor = 0
+	u.keyboardUnit.Reset()
 	u.audioUnit.Reset()
 	u.irqPending = false
-	u.tStateCount = 0
-	u.frameCount = 0
-	u.flashActive = false
-	// Timing: realign vc/hcT/fc at origin and clear stalls.
-	u.timing.reset()
+	// Timing: realign vc/hcT/fc at origin and clear stalls (notify socket if CPU was stalled).
+	u.timing.resetWithStallClear(u.socket)
 	u.timing.frameCount = 0
+
 	u.contention.updateRow(0)
 	if u.socket != nil {
 		u.socket.IRQClear()
 	}
-	if u.raster != nil {
-		u.raster.Reset()
-	}
-	if u.videoUnit != nil {
-		u.videoUnit.Reset()
-	}
+	u.raster.Reset()
+	u.videoUnit.Reset()
+
 }
 
 // SetTapeIn sets the tape input level and updates audio and EAR feedback state.
@@ -201,19 +192,19 @@ func (u *ULA) SetTapeIn(value uint8) {
 
 // SetKeyRow updates a keyboard row with the given active-low 5-bit value.
 func (u *ULA) SetKeyRow(row uint8, value uint8) {
-	u.KeyboardUnit.SetKeyRow(row, value)
+	u.keyboardUnit.SetKeyRow(row, value)
 }
 
 // SetKey sets the keyboard row selected by keyIndex to pressed or released.
 func (u *ULA) SetKey(keyIndex uint8, pressed bool) {
-	u.KeyboardUnit.SetKey(keyIndex, pressed)
+	u.keyboardUnit.SetKey(keyIndex, pressed)
 }
 
 // WarmReset performs a warm reset (keeps configuration and timing counters
 // in place, clears volatile state and pending stalls — design.md §9.2).
 func (u *ULA) WarmReset() {
 	u.irqPending = false
-	u.timing.warmReset()
+	u.timing.warmResetWithStallClear(u.socket)
 	if u.raster != nil {
 		u.raster.Reset()
 	}
@@ -317,17 +308,21 @@ func (u *ULA) GetBank() uint8 {
 // bitmapAddress calcola l'indirizzo VRAM per il byte bitmap della colonna specificata.
 // formula: 0x4000 | ((y&0xC0)<<5) | ((y&0x07)<<8) | ((y&0x38)<<2) | col
 func (u *ULA) bitmapAddress(y uint16, col uint16) uint16 {
-	return 0x4000 |
-		((y & 0xC0) << 5) |
-		((y & 0x07) << 8) |
-		((y & 0x38) << 2) |
-		col
+	return 0x4000 | ((y & 0xC0) << 5) | ((y & 0x07) << 8) | ((y & 0x38) << 2) | col
 }
 
 // attributeAddress calcola l'indirizzo VRAM per il byte attributi della colonna specificata.
 // formula: 0x5800 | ((y>>3)<<5) | col
 func (u *ULA) attributeAddress(y uint16, col uint16) uint16 {
 	return 0x5800 | ((y >> 3) << 5) | col
+}
+
+func (u *ULA) ReadDirectBitmap(y uint16, col uint16) uint8 {
+	return u.ReadDirect(u.bitmapAddress(y, col))
+}
+
+func (u *ULA) ReadDirectAttribute(y uint16, col uint16) uint8 {
+	return u.ReadDirect(u.attributeAddress(y, col))
 }
 
 // ReadDirect performs an uncached read bypassing contention (used by the
@@ -426,7 +421,7 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 		}
 		result |= u.audioUnit.GetEarFeedback(issueIdx-2, hi)
 		// Keyboard matrix: AND of selected rows.
-		result |= u.KeyboardUnit.GetKeyScanLUT(hi)
+		result |= u.keyboardUnit.GetKeyScanLUT(hi)
 		return result
 	}
 	// Odd port: external IO first, floating bus otherwise.
@@ -446,11 +441,8 @@ func (u *ULA) WritePort(port uint16, value uint8) {
 	lo := uint8(port)
 	if lo&1 == 0 {
 		// Even port ($FE): border color + mic + ear.
-		u.borderColor = value & 0x07
+		u.videoUnit.SetBorderColor(value)
 		u.audioUnit.SetMicEarIn(value)
-		//u.micInput = (value >> 3) & 1
-		//u.earInput = (value >> 4) & 1
-		//u.updateAudioDAC()
 		return
 	}
 	// Odd port: external IO first.
@@ -542,7 +534,7 @@ func (u *ULA) SetExternalIO(extIO references.IFerrantiULAExternalIO) {
 // clock is gated by IsCPUClockStopped() in the board master loop.
 func (u *ULA) Emulate() {
 	t := u.timing
-	u.tStateCount++
+	//u.tStateCount++
 
 	// 1. stall countdown --------------------------------------------
 	// The stall countdown runs first: a stall queued by the previous T-state
@@ -585,6 +577,12 @@ func (u *ULA) Emulate() {
 	// attributi VRAM nei T-state corretti. Solo per linee visibili (vc < 192).
 	// La finestra di fetch è hcT = 0..127: b = hcT>>3 vale 0..15 e il
 	// sequencer scarta b >= 16 (coda hcT 128..131, bordo e HSync non fetch).
+	// StartLine riempie il buffer con il bordo: va fatto per TUTTE le righe
+	// (bordo incluso, vc >= visibleLines), altrimenti CommitLine pusha il
+	// residuo della riga precedente.
+	if t.hcT == 0 {
+		u.videoUnit.StartLine()
+	}
 	if t.vc < visibleLines {
 		b := t.hcT >> 3    // Blocco corrente
 		phase := t.hcT & 7 // Fase nel microciclo (0..7)
@@ -598,16 +596,20 @@ func (u *ULA) Emulate() {
 	t.hcT++
 	if t.hcT >= hcMax {
 		t.hcT = 0
+		// Fine riga: committa il buffer (righe attive E bordo). Il mapping
+		// vc→riga framebuffer vive in CommitLine, che legge t.vc prima
+		// dell'incremento.
+		u.videoUnit.CommitLine()
 		t.vc++
 		if t.vc >= vcMax {
 			t.vc = 0
 			t.fc = (t.fc + 1) & 31
 			t.frameCount++
-			u.frameCount = t.frameCount
+			//u.frameCount = t.frameCount
 			// Flash inverts every 16 frames (design.md §5):
 			// frames 0-15 => phase 0 (inactive), 16-31 => phase 1
 			// (active), 32-47 => phase 0, ...
-			u.flashActive = ((t.frameCount / flashPeriod) % 2) == 1
+			u.videoUnit.SetFlashActive(((t.frameCount / flashPeriod) % 2) == 1)
 			// VBlank notification once per frame.
 			if u.vBlankPending {
 				u.vBlankPending = false
@@ -615,6 +617,8 @@ func (u *ULA) Emulate() {
 					u.socket.VBlank()
 				}
 			}
+			// Nuovo frame: il contatore di riga del raster riparte da 0.
+			u.raster.StartFrame()
 		}
 		// Per-line state: contention rows follow vc.
 		u.contention.updateRow(t.vc)

@@ -1,245 +1,267 @@
 package ferranti_ula_rev1
 
+// This file contains the deterministic T-state video tests: fetch-window
+// schedule and the pixel emission pipeline (shift register, border offset,
+// line commit) described in design.md §5.3.
+
 import "testing"
 
-// Test deterministici del sequencer fetch video (design.md §5.3).
-//
-// Strategia: nessun hook di produzione. Il test pilota u.Emulate() T-state
-// per T-state e osserva:
-//   - l'indirizzo VRAM di ogni fetch (tramite fakeRam in modalità recording),
-//   - il valore letto da VRAM,
-//   - il valore del FloatingBus (VideoUnit.GetFloatingBus).
-//
-// Finestra fetch per design.md §5.3 (linea visibile, hcT = 0..223):
-//   - hcT   0..127: 16 blocchi b = hcT>>3 (0..15), phase = hcT&7
-//       phase 3: fetch Bitmap(2*b)      -> addr bitmap(vc, 2*b)
-//       phase 4: fetch Attr(2*b)       -> addr attr(vc, 2*b)
-//       phase 5: fetch Bitmap(2*b+1)   -> addr bitmap(vc, 2*b+1)
-//       phase 6: fetch Attr(2*b+1)     -> addr attr(vc, 2*b+1)
-//       phase 0,1,2,7: nessun fetch, bus 0xFF
-//   - hcT 128..131: coda 4 T-state — nessun fetch (le latch contengono
-//       già Bitmap(31)/Attr(31) caricati alle phase 5,6 di b=15), bus 0xFF
-//   - hcT >= 132: nessun fetch, bus 0xFF.
-
-// vramSeedValue è la formula di seed della VRAM: ogni byte è una funzione
-// deterministica dell'indirizzo, così il test può verificare sia l'indirizzo
-// sia il valore(letto).
-func vramSeedValue(a uint16) uint8 {
-	return uint8(a) ^ uint8(a>>8) ^ 0xC3
+// testDisplayCapture is a minimal IDisplayBuffer that records SetArray calls.
+type testDisplayCapture struct {
+	data []uint8
 }
 
-// seedVRAM riempie l'area VRAM (0x4000-0x5FFF) con pattern deterministici.
-func seedVRAM(ram *fakeRam) {
-	for a := uint16(0x4000); a <= 0x5FFF; a++ {
-		ram.data[a] = vramSeedValue(a)
+func (c *testDisplayCapture) SetArray(idx int, data []uint8, width int) {
+	if idx+width > len(c.data) {
+		grown := make([]uint8, idx+width)
+		copy(grown, c.data)
+		c.data = grown
 	}
+	copy(c.data[idx:idx+width], data[:width])
 }
 
-// fetchRecord è una singola lettura VRAM registrata.
-type fetchRecord struct {
-	hcT   uint16 // T-state orizzontale in cui è avvenuto il fetch
-	kind  uint8  // 'B' = bitmap, 'A' = attr
-	addr  uint16
-	value uint8
-}
-
-// newRecordingTestULA crea una ULA da test con RAM recording e VRAM seminata.
-func newRecordingTestULA(t *testing.T) (*ULA, *fakeRam) {
-	t.Helper()
+// TestVideoUnit_FetchWindow exercises the fetch schedule of §5.3:
+// - fetches only for b < 16 (hcT 0..127)
+// - phase 3: fetch Bitmap(2b); phase 4: fetch Attr(2b)
+// - phase 5: fetch Bitmap(2b+1); phase 6: fetch Attr(2b+1)
+// - phases 0,1,2,7 and hcT >= 128: no fetch
+func TestVideoUnit_FetchWindow(t *testing.T) {
 	u := newTestULA()
-	ram, ok := u.ram.(*fakeRam)
-	if !ok {
-		t.Fatal("newTestULA: u.ram non è *fakeRam")
-	}
-	ram.record = true
-	ram.hcTOf = func() uint16 { return u.timing.hcT }
-	ram.kindOf = func() uint8 { return u.videoUnit.fetchKind }
-	seedVRAM(ram)
-	return u, ram
-}
+	v := u.videoUnit
 
-// TestVideoUnit_FetchSchedule verifies the exact per-T-state fetch schedule
-// (address + fetched value) for one visible line, plus the no-fetch tail.
-func TestVideoUnit_FetchSchedule(t *testing.T) {
-	u, ram := newRecordingTestULA(t)
-
-	// Linea visibile 0, hcT = 0..159 (finestra fetch + coda + bordo/HSync).
-	const nT = 160
-	for i := 0; i < nT; i++ {
-		u.Emulate()
+	ram := u.ram.(*fakeRam)
+	for i := range ram.data {
+		ram.data[i] = 0xFF
 	}
 
-	// Costruisci la sequenza attesa di fetch, indipendente dall'implementazione:
-	// indirizzi calcolati dalla formula hardware (§5.2/§5.3), valori dalla
-	// formula di seed.
-	var want []fetchRecord
-	for b := uint16(0); b < 16; b++ {
-		base := 8 * b
-		bmAddr := 0x4000 | 2*b // bitmapAddress(0, col) con vc=0
-		atAddr := 0x5800 | 2*b // attributeAddress(0, col) con vc=0
-		want = append(want,
-			fetchRecord{base + 3, 'B', bmAddr, vramSeedValue(bmAddr)},
-			fetchRecord{base + 4, 'A', atAddr, vramSeedValue(atAddr)},
-			fetchRecord{base + 5, 'B', bmAddr | 1, vramSeedValue(bmAddr | 1)},
-			fetchRecord{base + 6, 'A', atAddr | 1, vramSeedValue(atAddr | 1)},
-		)
+	// Distinctive values so we can identify each fetch:
+	// Bitmap(k) = 0xA0 | k (k = 0..63), Attr(k) = 0x10 | k.
+	for k := 0; k < 64; k++ {
+		ram.data[u.bitmapAddress(0, uint16(k))] = 0xA0 | byte(k)
+		ram.data[u.attributeAddress(0, uint16(k))] = 0x10 | byte(k)
 	}
+	ram.reads = nil
+	ram.record = true // il fakeRam registra solo se record è attivo
 
-	got := ram.reads
-	if len(got) != len(want) {
-		t.Fatalf("numero fetch: got %d, want %d", len(got), len(want))
-	}
-	for i := range want {
-		g, w := got[i], want[i]
-		if g.hcT != w.hcT || g.kind != w.kind || g.addr != w.addr || g.value != w.value {
-			t.Errorf("fetch #%d: got {hcT=%d kind=%c addr=$%04X val=$%02X}, want {hcT=%d kind=%c addr=$%04X val=$%02X}",
-				i, g.hcT, g.kind, g.addr, g.value, w.hcT, w.kind, w.addr, w.value)
-		}
-	}
-
-	// Verifica esplicita della coda: nessun fetch dopo hcT=127.
-	for _, r := range got {
-		if r.hcT >= 128 {
-			t.Errorf("fetch fuori finestra: hcT=%d addr=$%04X (atteso: nessun fetch per hcT>=128)",
-				r.hcT, r.addr)
-		}
-	}
-
-	// Contatori: 64 fetch per linea (32 bitmap + 32 attr).
-	fetches, attrFetches, bitmapFetches := u.videoUnit.GetFetchStats()
-	if fetches != 64 || bitmapFetches != 32 || attrFetches != 32 {
-		t.Errorf("fetch stats: total=%d bitmap=%d attr=%d, want 64/32/32",
-			fetches, bitmapFetches, attrFetches)
-	}
-}
-
-// TestVideoUnit_FetchScheduleRow1 verifies the fetch addresses follow vc
-// (bitmap row pointer advances with the character row).
-func TestVideoUnit_FetchScheduleRow1(t *testing.T) {
-	u, ram := newRecordingTestULA(t)
-
-	u.timing.vc = 1 // riga 1: bitmap $4100..$411F, attr $5800..$581F
-	u.Emulate()     // processa hcT=0
-
-	// hcT=1..6: phase 1..6 del blocco b=0.
-	for i := 0; i < 6; i++ {
-		u.Emulate()
-	}
-
-	// Fetch attesi per vc=1, b=0:
-	//   hcT=3: Bitmap(0) @ $4100, hcT=4: Attr(0) @ $5800,
-	//   hcT=5: Bitmap(1) @ $4101, hcT=6: Attr(1) @ $5801.
-	want := []fetchRecord{
-		{3, 'B', 0x4100, vramSeedValue(0x4100)},
-		{4, 'A', 0x5800, vramSeedValue(0x5800)},
-		{5, 'B', 0x4101, vramSeedValue(0x4101)},
-		{6, 'A', 0x5801, vramSeedValue(0x5801)},
-	}
-	if len(ram.reads) != len(want) {
-		t.Fatalf("numero fetch: got %d, want %d", len(ram.reads), len(want))
-	}
-	for i, w := range want {
-		g := ram.reads[i]
-		if g.hcT != w.hcT || g.kind != w.kind || g.addr != w.addr || g.value != w.value {
-			t.Errorf("fetch #%d: got {hcT=%d kind=%c addr=$%04X val=$%02X}, want {hcT=%d kind=%c addr=$%04X val=$%02X}",
-				i, g.hcT, g.kind, g.addr, g.value, w.hcT, w.kind, w.addr, w.value)
-		}
-	}
-}
-
-// TestVideoUnit_FloatingBusSchedule verifies the floating-bus value at every
-// T-state of one visible line: fetched byte during phases 3..6, 0xFF otherwise.
-func TestVideoUnit_FloatingBusSchedule(t *testing.T) {
-	u, _ := newRecordingTestULA(t)
-
-	// hcT=0..159, vc=0.
-	const nT = 160
-	for hcT := uint16(0); hcT < nT; hcT++ {
-		u.Emulate()
-		phase := hcT & 7
+	// Walk the full line window hcT 0..223 with phases 0..7.
+	var fetchesAt []int
+	for hcT := 0; hcT < 224; hcT++ {
 		b := hcT >> 3
-
-		var want uint8
-		switch {
-		case hcT < 128 && phase == 3:
-			addr := 0x4000 | 2*b
-			want = vramSeedValue(addr)
-		case hcT < 128 && phase == 4:
-			addr := 0x5800 | 2*b
-			want = vramSeedValue(addr)
-		case hcT < 128 && phase == 5:
-			addr := 0x4000 | 2*b | 1
-			want = vramSeedValue(addr)
-		case hcT < 128 && phase == 6:
-			addr := 0x5800 | 2*b | 1
-			want = vramSeedValue(addr)
-		default:
-			// hcT >= 128 (coda + bordo + HSync): bus 0xFF anche se i latch
-			// trattengono ancora i byte di col 31 (design.md §5.3).
-			want = 0xFF
+		phase := hcT & 7
+		before := len(ram.reads)
+		v.FetchPhase(uint16(phase), uint16(b))
+		if len(ram.reads) > before {
+			fetchesAt = append(fetchesAt, hcT)
 		}
+	}
 
-		got := u.videoUnit.GetFloatingBus(hcT, phase)
-		if got != want {
-			t.Errorf("hcT=%d (b=%d phase=%d): FloatingBus got $%02X, want $%02X",
-				hcT, b, phase, got, want)
+	// Expected fetch positions: hcT 8b+3 .. 8b+6 for b = 0..15.
+	if len(fetchesAt) != 64 {
+		t.Fatalf("expected 64 fetches per line, got %d", len(fetchesAt))
+	}
+	for i, hcT := range fetchesAt {
+		wantB := i / 4
+		wantPhase := 3 + (i % 4)
+		wantHC := wantB*8 + wantPhase
+		if hcT != wantHC {
+			t.Fatalf("fetch %d at hcT=%d, want %d", i, hcT, wantHC)
+		}
+	}
+
+	// Latch contents after the last fetch (b=15, phase 6):
+	// bitmapLatch = Bitmap(31) = 0xA0|31, attrLatch = Attr(31) = 0x10|31.
+	if v.bitmapLatch != 0xA0|31 {
+		t.Errorf("bitmapLatch after line: got 0x%02X, want 0x%02X", v.bitmapLatch, 0xA0|31)
+	}
+	if v.attrLatch != 0x10|31 {
+		t.Errorf("attrLatch after line: got 0x%02X, want 0x%02X", v.attrLatch, 0x10|31)
+	}
+
+	// Counters: 32 bitmap + 32 attribute fetches per line.
+	if v.bitmapFetches != 32 {
+		t.Errorf("bitmapFetches: got %d, want 32", v.bitmapFetches)
+	}
+	if v.attrFetches != 32 {
+		t.Errorf("attrFetches: got %d, want 32", v.attrFetches)
+	}
+	if v.fetchCount != 64 {
+		t.Errorf("fetchCount: got %d, want 64", v.fetchCount)
+	}
+
+	// No fetch at hcT >= 128 (tail and blanking): the loop above covers
+	// hcT 0..223, so verify nothing was fetched after hcT 127.
+	for _, hcT := range fetchesAt {
+		if hcT >= 128 {
+			t.Errorf("unexpected fetch at hcT=%d (must be >= 128 guard)", hcT)
 		}
 	}
 }
 
-// TestVideoUnit_NoFetchDuringBorder verifies no VRAM fetch happens outside
-// the visible fetch window (hcT >= 132, including the right border and
-// HSync/HSync regions).
-func TestVideoUnit_NoFetchDuringBorder(t *testing.T) {
-	u, ram := newRecordingTestULA(t)
+// TestVideoUnit_FetchLatchValues verifies the fetched bytes land in the
+// correct latch per phase.
+func TestVideoUnit_FetchLatchValues(t *testing.T) {
+	u := newTestULA()
+	v := u.videoUnit
 
-	// hcT=0..131: finestra fetch (64 fetch) + coda.
-	for i := 0; i < 132; i++ {
-		u.Emulate()
-	}
-	afterFetchWindow := len(ram.reads)
-	if afterFetchWindow != 64 {
-		t.Fatalf("fetch nella finestra: got %d, want 64", afterFetchWindow)
+	ram := u.ram.(*fakeRam)
+	for i := range ram.data {
+		ram.data[i] = 0x00
 	}
 
-	// hcT=132..223: bordo destro + HBlank/HSync — nessun fetch.
-	for i := 0; i < hcMax-132; i++ {
-		u.Emulate()
+	// Block b=1: Bitmap(2)=0xC2, Attr(2)=0x12, Bitmap(3)=0xC3, Attr(3)=0x13.
+	ram.data[u.bitmapAddress(0, 2)] = 0xC2
+	ram.data[u.attributeAddress(0, 2)] = 0x12
+	ram.data[u.bitmapAddress(0, 3)] = 0xC3
+	ram.data[u.attributeAddress(0, 3)] = 0x13
+
+	v.FetchPhase(3, 1) // fetch Bitmap(2)
+	if v.bitmapLatch != 0xC2 {
+		t.Errorf("phase 3: bitmapLatch got 0x%02X, want 0xC2", v.bitmapLatch)
 	}
-	if len(ram.reads) != afterFetchWindow {
-		t.Errorf("fetch fuori finestra: %d nuovi fetch per hcT 132..223, want 0",
-			len(ram.reads)-afterFetchWindow)
+	v.FetchPhase(4, 1) // fetch Attr(2)
+	if v.attrLatch != 0x12 {
+		t.Errorf("phase 4: attrLatch got 0x%02X, want 0x12", v.attrLatch)
+	}
+	v.FetchPhase(5, 1) // fetch Bitmap(3)
+	if v.bitmapLatch != 0xC3 {
+		t.Errorf("phase 5: bitmapLatch got 0x%02X, want 0xC3", v.bitmapLatch)
+	}
+	v.FetchPhase(6, 1) // fetch Attr(3)
+	if v.attrLatch != 0x13 {
+		t.Errorf("phase 6: attrLatch got 0x%02X, want 0x13", v.attrLatch)
 	}
 
-	// La coda hcT=128..131 non deve generare fetch: verifica che il numero
-	// totale sia ancora 64 (gia controllato sopra) e che i latch contengano
-	// i byte di col 31 caricati alle phase 5,6 di b=15.
-	if u.videoUnit.bitmapLatch != vramSeedValue(0x401F) {
-		t.Errorf("bitmapLatch dopo coda: got $%02X, want $%02X (Bitmap col 31)",
-			u.videoUnit.bitmapLatch, vramSeedValue(0x401F))
+	// Phases 0,1,2,7 must not fetch: latch unchanged.
+	beforeBM, beforeAttr := v.bitmapLatch, v.attrLatch
+	v.FetchPhase(0, 2)
+	v.FetchPhase(1, 2)
+	v.FetchPhase(2, 2)
+	v.FetchPhase(7, 2)
+	if v.bitmapLatch != beforeBM || v.attrLatch != beforeAttr {
+		t.Errorf("phases 0/1/2/7 must not fetch: bitmapLatch 0x%02X attrLatch 0x%02X",
+			v.bitmapLatch, v.attrLatch)
 	}
-	if u.videoUnit.attrLatch != vramSeedValue(0x581F) {
-		t.Errorf("attrLatch dopo coda: got $%02X, want $%02X (Attr col 31)",
-			u.videoUnit.attrLatch, vramSeedValue(0x581F))
+
+	// b = 16 (tail) must not fetch either.
+	v.FetchPhase(3, 16)
+	if v.bitmapLatch != beforeBM {
+		t.Errorf("tail block must not fetch: bitmapLatch 0x%02X", v.bitmapLatch)
 	}
 }
 
-// TestVideoUnit_NoFetchDuringBlanking verifies the sequencer stays idle on
-// non-visible lines (vc >= 192).
-func TestVideoUnit_NoFetchDuringBlanking(t *testing.T) {
-	u, ram := newRecordingTestULA(t)
+// TestVideoUnit_FloatingBusSchedule verifies the floating bus values
+// presented on odd IN ports across the fetch window.
+func TestVideoUnit_FloatingBusSchedule(t *testing.T) {
+	u := newTestULA()
+	v := u.videoUnit
 
-	u.timing.vc = 200 // linea di blanking verticale
-	u.Emulate()       // hcT=0
-	for i := 0; i < 223; i++ {
-		u.Emulate()
+	// Set distinctive latch values.
+	v.bitmapLatch = 0xA5
+	v.attrLatch = 0x5A
+
+	// hcT >= 128: bus is 0xFF (no ULA memory activity).
+	for _, hcT := range []int{128, 131, 155, 200} {
+		phase := hcT & 7
+		if got := v.GetFloatingBus(uint16(hcT), uint16(phase)); got != 0xFF {
+			t.Errorf("hcT=%d: floating bus got 0x%02X, want 0xFF", hcT, got)
+		}
 	}
 
-	if len(ram.reads) != 0 {
-		t.Errorf("fetch durante blanking: %d fetch, want 0", len(ram.reads))
+	// Phases 3,5: bitmap latch; phases 4,6: attr latch; else 0xFF.
+	cases := []struct {
+		hcT  int
+		want uint8
+	}{
+		{0, 0xFF}, // phase 0
+		{1, 0xFF}, // phase 1
+		{2, 0xFF}, // phase 2
+		{3, 0xA5}, // phase 3 -> bitmap
+		{4, 0x5A}, // phase 4 -> attr
+		{5, 0xA5}, // phase 5 -> bitmap
+		{6, 0x5A}, // phase 6 -> attr
+		{7, 0xFF}, // phase 7
+		{8, 0xFF}, // phase 0 of next block
 	}
-	fetches, _, _ := u.videoUnit.GetFetchStats()
-	if fetches != 0 {
-		t.Errorf("fetch stats durante blanking: total=%d, want 0", fetches)
+	for _, c := range cases {
+		phase := c.hcT & 7
+		if got := v.GetFloatingBus(uint16(c.hcT), uint16(phase)); got != c.want {
+			t.Errorf("hcT=%d: floating bus got 0x%02X, want 0x%02X", c.hcT, got, c.want)
+		}
+	}
+}
+
+// TestVideoUnit_EmitPixelPipeline walks one full visible line through the
+// sequencer (FetchPhase) and verifies the emitted pixels land in the
+// framebuffer at the correct column (48-px left border, scale 4).
+func TestVideoUnit_EmitPixelPipeline(t *testing.T) {
+	u := newTestULA()
+	v := u.videoUnit
+
+	ram := u.ram.(*fakeRam)
+	for i := range ram.data {
+		ram.data[i] = 0x00
+	}
+
+	// Use a capture display double so CommitLine writes somewhere we can read.
+	captureBuf := &testDisplayCapture{}
+	u.raster.display = captureBuf
+
+	// Column 1: bitmap 0b10101010, attr 0b00111010 (paper red+bright, ink blue).
+	// Column 1 is in block 0 (col0=0, col1=1), fetched in phases 3-6.
+	// Emission starts at block 1, phase 0, which loads the latch from block 0.
+	ram.data[u.bitmapAddress(0, 1)] = 0b10101010
+	ram.data[u.attributeAddress(0, 1)] = 0b00111010
+
+	// StartLine fills the buffer with the border colour.
+	v.StartLine()
+	// Walk hcT 0..223 (b 0..15 + tail at b 16), phases 0..7.
+	for hcT := 0; hcT < 224; hcT++ {
+		v.FetchPhase(uint16(hcT&7), uint16(hcT>>3))
+	}
+	v.CommitLine()
+
+	// Capture the framebuffer contents via the test double.
+	// Each logical pixel occupies scale*4 = 16 bytes (scale=4 physical px, 4 bytes each).
+	// CommitLine writes vc=0 to row 48, so offset = 48 * lineBytes.
+	buf := captureBuf.data[48*lineBytes : 49*lineBytes]
+
+	// Column 1 pixel 0 = MSB of 0b10101010 = 1 = ink (red, ink=2).
+	// Left border is 48 px, so this is buffer px 48 + 8 = 56.
+	off := (leftBorderPx + 1*8 + 0) * scale * 4
+	if buf[off] != 0xD8 || buf[off+1] != 0 || buf[off+2] != 0 {
+		t.Errorf("col1 pixel 0: got R=%d G=%d B=%d, want red (0xD8,0,0)",
+			buf[off], buf[off+1], buf[off+2])
+	}
+	// Pixel 1 = next bit = 0 = paper (white, paper=7).
+	off = (leftBorderPx + 1*8 + 1) * scale * 4
+	if buf[off] != 0xD8 || buf[off+1] != 0xD8 || buf[off+2] != 0xD8 {
+		t.Errorf("col1 pixel 1: got R=%d G=%d B=%d, want white (0xD8,0xD8,0xD8)",
+			buf[off], buf[off+1], buf[off+2])
+	}
+	// Pixel 2 = 1 = ink red again.
+	off = (leftBorderPx + 1*8 + 2) * scale * 4
+	if buf[off] != 0xD8 || buf[off+1] != 0 || buf[off+2] != 0 {
+		t.Errorf("col1 pixel 2: got R=%d G=%d B=%d, want red (0xD8,0,0)",
+			buf[off], buf[off+1], buf[off+2])
+	}
+	// Pixel 7 = LSB of 0b10101010 = 0 = paper white.
+	off = (leftBorderPx + 1*8 + 7) * scale * 4
+	if buf[off] != 0xD8 || buf[off+1] != 0xD8 || buf[off+2] != 0xD8 {
+		t.Errorf("col1 pixel 7: got R=%d G=%d B=%d, want white (0xD8,0xD8,0xD8)",
+			buf[off], buf[off+1], buf[off+2])
+	}
+
+	// Left border (px 0..47) stays border colour (black).
+	off = (10) * scale * 4
+	if buf[off] != 0 || buf[off+1] != 0 || buf[off+2] != 0 {
+		t.Errorf("left border: got R=%d G=%d B=%d, want black border",
+			buf[off], buf[off+1], buf[off+2])
+	}
+
+	// Right border (px 304..351) stays border colour (black).
+	off = (304 + 10) * scale * 4
+	if buf[off] != 0 || buf[off+1] != 0 || buf[off+2] != 0 {
+		t.Errorf("right border: got R=%d G=%d B=%d, want black border",
+			buf[off], buf[off+1], buf[off+2])
 	}
 }

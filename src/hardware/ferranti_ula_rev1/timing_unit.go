@@ -28,6 +28,8 @@
 
 package ferranti_ula_rev1
 
+import "github.com/markel1974/symphony/src/references"
+
 // ---------------------------------------------------------------------------
 // Frame constants (design.md §5.1)
 // ---------------------------------------------------------------------------
@@ -52,10 +54,9 @@ const (
 // It is embedded into ULA by pointer for phase 6; the design.md §6 split
 // into a separate internal component is a later refinement.
 type TimingUnit struct {
-	hcT uint16 // 0..223: T-state within scanline
-	vc  uint16 // 0..311: scanline within frame
-	fc  uint8  // 0..31: attribute-frame counter
-
+	hcT          uint16 // 0..223: T-state within scanline
+	vc           uint16 // 0..311: scanline within frame
+	fc           uint8  // 0..31: attribute-frame counter
 	frameCount   uint32 // frames since Reset (flash inversion clock)
 	earlyTiming  bool   // false = Late (default), true = Early profile
 	intActive    bool   // true while /INT is asserted (LOW on the socket)
@@ -83,6 +84,10 @@ func (t *TimingUnit) reset() {
 	t.cpuStalled = false
 }
 
+func (t *TimingUnit) GetVC() uint16 {
+	return t.vc
+}
+
 // warmReset keeps vc/hcT/fc in place but clears the stall state
 // (design.md §9.2: WarmReset "mantiene vc, hcT, fc invariati ma azzera
 // cpuStallRemaining").
@@ -90,6 +95,24 @@ func (t *TimingUnit) warmReset() {
 	t.stallRemain = 0
 	t.stallPending = false
 	t.cpuStalled = false
+}
+
+// resetWithStallClear clears the stall state and notifies the socket if the
+// CPU was previously stalled (so the master loop resumes the CPU clock).
+func (t *TimingUnit) resetWithStallClear(socket references.IFerrantiULASocket) {
+	if socket != nil && t.cpuStalled {
+		socket.CPUStall(false)
+	}
+	t.reset()
+}
+
+// warmResetWithStallClear clears the stall state (keeping counters in place)
+// and notifies the socket if the CPU was previously stalled.
+func (t *TimingUnit) warmResetWithStallClear(socket references.IFerrantiULASocket) {
+	if socket != nil && t.cpuStalled {
+		socket.CPUStall(false)
+	}
+	t.warmReset()
 }
 
 // ---------------------------------------------------------------------------
@@ -110,8 +133,8 @@ func (t *TimingUnit) requestStall(n uint8) {
 
 // stallStep consumes one T-state of the pending stall and reports whether
 // the CPU clock must remain stopped this T-state. The countdown only starts
-// when a stall is pending; while stalled the hcT/vc/fc counters are frozen
-// (handled in ULA.Emulate).
+// when a stall is pending; the ULA keeps running (audio, /INT, and hcT/vc/fc
+// counters advance) during the stall (design.md §5.5).
 //
 // The CPU is stalled for exactly n T-states: the T-state where stallRemain
 // transitions from 1 to 0 is still a stall T-state (the CPU resumes on the

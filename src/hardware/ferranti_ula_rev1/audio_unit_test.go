@@ -130,30 +130,57 @@ func TestAudioUnit_Getters(t *testing.T) {
 }
 
 // TestAudioUnit_AccumulateAudio_Basic verifies basic audio accumulation.
+// The integer phase accumulator emits the first sample after 80 T-states
+// (79*44100 = 3483900 < 3500000; 80*44100 = 3528000 >= 3500000).
 func TestAudioUnit_AccumulateAudio_Basic(t *testing.T) {
 	a := NewAudioUnit(nil)
 	a.earInput = 1 // level = 0.33
 	a.audioAcc = 0
 	a.audioCount = 0
 	a.audioFill = 0
+	a.audioPhaseAcc = 0
 
-	// Accumulate 79 T-states (one sample).
+	// 79 T-states: phase = 3483900 < 3500000, no sample yet.
 	for i := 0; i < 79; i++ {
 		a.AccumulateAudio()
 	}
+	if a.audioFill != 0 {
+		t.Errorf("audioFill after 79 T-states: got %d, want 0 (phase below threshold)", a.audioFill)
+	}
 
-	// Should have one sample in buffer.
+	// 80th T-state: phase = 3528000 >= 3500000, one sample emitted.
+	a.AccumulateAudio()
 	if a.audioFill != 1 {
-		t.Errorf("audioFill after 79 T-states: got %d, want 1", a.audioFill)
+		t.Errorf("audioFill after 80 T-states: got %d, want 1", a.audioFill)
 	}
 	if a.audioCount != 0 {
-		t.Errorf("audioCount after 79 T-states: got %d, want 0 (reset)", a.audioCount)
+		t.Errorf("audioCount after 80 T-states: got %d, want 0 (reset)", a.audioCount)
 	}
 
-	// Sample should be approximately 0.33 (box-averaged).
+	// Sample should be approximately 0.33 (box-averaged over 80 T-states).
 	sample := a.audioBuffer[0]
 	if sample < 0.3 || sample > 0.36 {
 		t.Errorf("sample value: got %.3f, want ~0.33", sample)
+	}
+}
+
+// TestAudioUnit_AccumulateAudio_ExactRate verifies the integer phase
+// accumulator produces exactly the right mean sample rate: 5000 T-states
+// inject 5000*44100 = 220500000 phase units = exactly 63 * 3500000, so
+// exactly 63 samples are emitted (63/5000 * 3.5MHz = 44100 Hz exactly).
+func TestAudioUnit_AccumulateAudio_ExactRate(t *testing.T) {
+	a := NewAudioUnit(nil)
+	a.audioFill = 0
+	a.audioPhaseAcc = 0
+
+	for i := 0; i < 5000; i++ {
+		a.AccumulateAudio()
+	}
+	if a.audioFill != 63 {
+		t.Errorf("samples after 5000 T-states: got %d, want 63 (exact 44100 Hz)", a.audioFill)
+	}
+	if a.audioPhaseAcc != 0 {
+		t.Errorf("phase accumulator not exactly drained: got %d, want 0", a.audioPhaseAcc)
 	}
 }
 
@@ -162,9 +189,10 @@ func TestAudioUnit_AccumulateAudio_Flush(t *testing.T) {
 	a := NewAudioUnit(&nopAudioRender{})
 	a.earInput = 1
 	a.audioFill = 881 // one sample away from flush
+	a.audioPhaseAcc = 0
 
-	// Accumulate 79 T-states to trigger flush.
-	for i := 0; i < 79; i++ {
+	// Accumulate 80 T-states: the first sample brings fill to 882 -> flush.
+	for i := 0; i < 80; i++ {
 		a.AccumulateAudio()
 	}
 
@@ -183,8 +211,8 @@ func TestAudioUnit_AccumulateAudio_MultipleInputs(t *testing.T) {
 	a.micInput = 1
 	a.tapeIn = 0
 
-	// Accumulate 79 T-states.
-	for i := 0; i < 79; i++ {
+	// Accumulate 80 T-states (first sample window).
+	for i := 0; i < 80; i++ {
 		a.AccumulateAudio()
 	}
 
@@ -205,6 +233,7 @@ func TestAudioUnit_Reset(t *testing.T) {
 	a.audioFill = 100
 	a.audioCount = 50
 	a.audioAcc = 1.23
+	a.audioPhaseAcc = 12345
 
 	// Reset.
 	a.Reset()
@@ -215,5 +244,8 @@ func TestAudioUnit_Reset(t *testing.T) {
 	}
 	if a.audioFill != 0 || a.audioCount != 0 || a.audioAcc != 0 {
 		t.Errorf("audio state not cleared after Reset")
+	}
+	if a.audioPhaseAcc != 0 {
+		t.Errorf("phase accumulator not cleared after Reset: got %d", a.audioPhaseAcc)
 	}
 }
