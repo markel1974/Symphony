@@ -111,12 +111,12 @@ func (s *SIDReflect) setLabel(v string) error {
 
 // getRegisters is the generated getter for the registers.
 func (s *SIDReflect) getRegisters() []uint8 {
-	return s.ref.registers
+	return s.ref.registers[:]
 }
 
 // setRegisters is the generated setter for the registers field.
 func (s *SIDReflect) setRegisters(v []uint8) error {
-	copy(s.ref.registers, v)
+	copy(s.ref.registers[:], v)
 	return nil
 }
 

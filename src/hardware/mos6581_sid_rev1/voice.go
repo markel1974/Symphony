@@ -74,9 +74,9 @@ type Voice struct {
 	sync         uint8  // Hard sync bit (CR bit 1): when set on this voice, modBy's overflow resets this voice's counter
 	noiseLFSR    uint32
 	mute         bool
-	waveForm     []func() uint16
-	waveFormTest []func() uint16
-	eg           []func()
+	waveForm     [16]func() uint16
+	waveFormTest [16]func() uint16
+	eg           [16]func()
 }
 
 // NewVoice creates and initializes a new Voice instance with the specified number and default parameters.
@@ -321,12 +321,12 @@ func (v *Voice) ComputeCount() {
 // ComputeEnvelopeGenerators evaluates and progresses the envelope generators based on the current state.
 // On real MOS 6581 hardware, the TEST bit only controls the oscillator/LFSR and never freezes the ADSR envelope.
 func (v *Voice) ComputeEnvelopeGenerators() {
-	v.eg[v.egState]()
+	v.eg[v.egState&0xf]()
 }
 
 // ComputeWaveForm generates and returns a waveform value based on the current wave index and test mode of the voice.
 func (v *Voice) ComputeWaveForm() uint16 {
-	idx := v.wave
+	idx := v.wave & 0xf
 	if v.test != 0 {
 		return v.waveFormTest[idx]()
 	}
@@ -334,8 +334,8 @@ func (v *Voice) ComputeWaveForm() uint16 {
 }
 
 // buildEnvelopeGenerator constructs the envelope generator functions and initializes them for attack, decay, release, and idle states.
-func (v *Voice) buildEnvelopeGenerator() []func() {
-	eg := make([]func(), 0xf)
+func (v *Voice) buildEnvelopeGenerator() [16]func() {
+	var eg [16]func()
 	defaultFn := func() {}
 	for x := range eg {
 		eg[x] = defaultFn
@@ -384,9 +384,9 @@ func (v *Voice) buildEnvelopeGenerator() []func() {
 	return eg
 }
 
-// buildWaveFormTest initializes and returns a slice of functions used to generate different waveform test patterns for a voice.
-func (v *Voice) buildWaveFormTest() []func() uint16 {
-	waveFormTest := make([]func() uint16, 0xf+1)
+// buildWaveFormTest initializes and returns an array of functions used to generate different waveform test patterns for a voice.
+func (v *Voice) buildWaveFormTest() [16]func() uint16 {
+	var waveFormTest [16]func() uint16
 	zeroFn := func() uint16 {
 		return 0x0000
 	}
@@ -406,9 +406,9 @@ func (v *Voice) buildWaveFormTest() []func() uint16 {
 	return waveFormTest
 }
 
-// buildWaveForm initializes and returns a slice of waveform generator functions for different wave types.
-func (v *Voice) buildWaveForm() []func() uint16 {
-	waveForm := make([]func() uint16, 0xf+1)
+// buildWaveForm initializes and returns an array of waveform generator functions for different wave types.
+func (v *Voice) buildWaveForm() [16]func() uint16 {
+	var waveForm [16]func() uint16
 	defaultFn := func() uint16 {
 		return 0x0000
 	}

@@ -61,7 +61,7 @@ type ReadFn func(reg uint8) uint8
 type SID struct {
 	*component.BaseComponent
 	label                     string
-	registers                 []uint8
+	registers                 [RegisterCount]uint8
 	cfg                       *config.Config
 	reflect                   *SIDReflect
 	player                    references.IAudioRender
@@ -95,7 +95,7 @@ type SID struct {
 func NewSID(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *SID {
 	s := &SID{
 		BaseComponent:   component.NewBaseComponent(),
-		registers:       make([]uint8, RegisterCount),
+		registers:       [RegisterCount]uint8{},
 		sampleBuf:       make([]uint8, SampleBufSize),
 		rastersPerFrame: SampleBufHalfSize,
 		cyclesPerRaster: palCyclesPerRaster,
@@ -237,24 +237,24 @@ func (sid *SID) Update() {
 
 // ReadRegister reads the value of a specified SID register, catching up audio/oscillator/envelope state first on OSC3/ENV3 reads.
 func (sid *SID) ReadRegister(addr uint16) uint8 {
-	reg := uint8(addr & RegisterSize)
+	reg := addr & RegisterSize
 	if reg == osc3 || reg == env3 {
 		sid.catchUp()
 	}
-	return sid.reads[reg](reg)
+	return sid.reads[reg](uint8(reg))
 }
 
 // WriteRegister catches up audio synthesis to the current cycle with the prior state before applying the register write.
 func (sid *SID) WriteRegister(addr uint16, data uint8) {
 	sid.catchUp()
-	reg := uint8(addr & RegisterSize)
+	reg := addr & RegisterSize
 	sid.busValue = data
 	sid.busWriteCycle = sid.lastCycle
 	sid.busValid = true
 	if reg <= modeVol {
 		sid.registers[reg] = data
 	}
-	sid.writes[reg](reg, data)
+	sid.writes[reg](uint8(reg), data)
 }
 
 // SetPotX sets the value of the POTX (paddle) register to control the position of the X-axis paddle input.
@@ -341,7 +341,7 @@ func (sid *SID) ReadDefault(_ uint8) uint8 {
 
 // readPot returns the current value of the read-only POTX/POTY registers ($19-$1A).
 func (sid *SID) readPot(reg uint8) uint8 {
-	return sid.registers[reg]
+	return sid.registers[reg&0x1f]
 }
 
 // WriteDefault is a default writing handler for SID registers that performs no operation when invoked.

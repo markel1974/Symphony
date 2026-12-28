@@ -14,7 +14,7 @@ type Voices struct {
 	*component.BaseComponent
 	reflect     *VoicesReflect
 	voiceNumber int
-	voices      []*Voice // Code for 3 voices
+	voices      [voiceNumber]*Voice // Fixed array for 3 voices (bounds-check elimination)
 }
 
 var _voicesJoin = [][]uint8{
@@ -31,7 +31,6 @@ func NewVoices(parent references.IComponent, factory references.IComponentFactor
 	}
 	vs.BaseComponent.Register(factory, parent, "voices", instance, vs, references.IdInternalComponent(label, instance, "Voices"))
 	vs.reflect = NewVoicesReflect(vs)
-	vs.voices = make([]*Voice, voiceNumber)
 	for idx := range vs.voices {
 		v := NewVoice(vs, factory, label, idx)
 		vs.voices[idx] = v
@@ -39,8 +38,8 @@ func NewVoices(parent references.IComponent, factory references.IComponentFactor
 	for idx, v := range vs.voices {
 		if idx < len(_voicesJoin) {
 			join := _voicesJoin[idx]
-			modBy := vs.voices[join[0]]
-			modTo := vs.voices[join[1]]
+			modBy := vs.voices[int(join[0])%voiceNumber]
+			modTo := vs.voices[int(join[1])%voiceNumber]
 			v.JoinVoice(modBy, modTo)
 		}
 	}
