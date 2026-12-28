@@ -20,9 +20,10 @@ const (
 	paletteSize         = 1 << 8
 	standardIndexSize   = 1 << 8
 	multicolorIndexSize = 1 << 8
-	// pixelsMask is the mask of the pixel buffer: power of two, so the pixel
-	// index can be masked and the compiler elides the bounds check on it.
-	pixelsMask = (1 << 10) - 1 // 1023: scanline pixels for PAL/NTSC
+	// pixelsMax/pixelsMask: capacity of the pixel buffer (power of two), so
+	// the pixel index can be masked and the compiler elides the bounds check.
+	pixelsMax  = (1 << 10) - 1 // 1023: scanline pixels for PAL/NTSC
+	pixelsMask = pixelsMax
 	// colorRegSize/colorRegMask: capacity of cregs (color sources), power of
 	// two so the register index can be masked and the bounds check elided.
 	colorRegSize = 1 << 5
@@ -84,7 +85,9 @@ type RasterBeam struct {
 	// Color resolution stage: the pixels of the line as generated (color
 	// source in the high nibble), the color registers as seen by the stage,
 	// and the pixels already resolved into scanline ([0, resolved)).
-	pixels             []uint8
+	// pixels is a fixed-size array on heap so the compiler can elide bounds
+	// checks when indexed with pixelsMask.
+	pixels             *[pixelsMax + 1]uint8
 	cregs              [colorRegSize]uint8
 	resolved           int
 	drawnEnd           int // end of the pixels generated so far on the line
@@ -117,7 +120,7 @@ func NewBeam(parent references.IComponent, factory references.IComponentFactory,
 		lineOffsetRGBA:     0,
 		displayBufferArray: displayBuffer.SetArray,
 		scanline:           &scanline,
-		pixels:             make([]uint8, int(scanlineSize)/RGBABytesPerPixel),
+		pixels:             new([pixelsMax + 1]uint8),
 		columnStart:        -1,
 	}
 	for idx := range s.colorsRGBA {

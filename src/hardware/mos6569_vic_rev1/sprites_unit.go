@@ -9,7 +9,7 @@ import (
 const (
 	spritesNumber   = uint8(8)
 	spritesDataSize = 1 << spritesNumber
-	spritesMask     = spritesNumber - 1
+	//spritesMask     = spritesNumber - 1
 )
 
 // bitSprite0 to bitSprite7 represent bitmask values for individual sprite identifiers.
@@ -77,9 +77,9 @@ type SpritesUnit struct {
 	collisions         *CollisionsUnit // collisions manages sprite collision detection within the SpritesUnit.
 	beam               *RasterBeam
 	sprites            [spritesDataSize]*Sprite // sprites stores pointers to all Sprite instances managed by the SpritesUnit, indexed by the full sprite number (uint8).
-	mXx                [spritesDataSize]uint16    // VIC registers [m0x - m1x - m2x - m3x - m4x - m5x - m6x - m7x], indexed by the full sprite number (uint8)
-	mXy                [spritesDataSize]uint8     // VIC registers [m0y - m1y - m2y - m3y - m4y - m5y - m6y - m7y], indexed by the full sprite number (uint8)
-	mXc                [spritesDataSize]uint8     // VIC registers [m0c - m1c - m2c - m3c - m4c - m5c - m6c - m7c], indexed by the full sprite number (uint8)
+	mXx                [spritesDataSize]uint16  // VIC registers [m0x - m1x - m2x - m3x - m4x - m5x - m6x - m7x], indexed by the full sprite number (uint8)
+	mXy                [spritesDataSize]uint8   // VIC registers [m0y - m1y - m2y - m3y - m4y - m5y - m6y - m7y], indexed by the full sprite number (uint8)
+	mXc                [spritesDataSize]uint8   // VIC registers [m0c - m1c - m2c - m3c - m4c - m5c - m6c - m7c], indexed by the full sprite number (uint8)
 	dmaFlags           uint8                    // dmaFlags represents the active Direct MemoryUnit Update (DMA) flags for sprite operations in the current cycle.
 	spriteFlags        uint8                    // spriteFlags represents the combined state of sprite display activity for the current line in the VIC-II system.
 	lineFlags          uint8                    // lineFlags: sprites pending for the X comparator (VICE sprite_pending_bits), set from the display check at pixel 4 of its cycle (58)
@@ -153,13 +153,13 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		s.sprites[x] = sprite
 	}
 	for x := range s.spritesData {
-		var sprite []uint8 = nil
+		var data []uint8 = nil
 		for sNum, sBit := uint8(0), uint8(1); sNum < spritesNumber; sNum, sBit = sNum+1, sBit<<1 {
 			if uint8(x)&sBit != 0 {
-				sprite = append(sprite, sNum)
+				data = append(data, sNum)
 			}
 		}
-		s.spritesData[x] = sprite
+		s.spritesData[x] = data
 	}
 	return s
 }
@@ -857,7 +857,7 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 	}
 	set := sp.lineFlags | sp.spritesActive | dmaPtr | dmaData
 	for _, sNum := range sp.spritesData[set] {
-		sNum &= spritesMask
+		//sNum &= spritesMask
 		mask := uint8(1) << sNum
 		sprite := sp.sprites[sNum]
 		if sprite.DrawRange(x0, x1, colStart, xPos[sNum], sp.lineFlags&mask != 0, dmaPtr&mask != 0, dmaData&mask != 0, sp.latchMmc&mask != 0, sp.latchMxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.latchMdp&mask != 0) {

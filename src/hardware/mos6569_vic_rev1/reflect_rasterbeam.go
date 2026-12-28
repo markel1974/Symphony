@@ -95,12 +95,12 @@ func (s *RasterBeamReflect) setLineOffsetRGBA(v int) error {
 
 // getPixels is the generated getter for the pixels.
 func (s *RasterBeamReflect) getPixels() []uint8 {
-	return s.ref.pixels
+	return s.ref.pixels[:]
 }
 
 // setPixels is the generated setter for the pixels field.
 func (s *RasterBeamReflect) setPixels(v []uint8) error {
-	copy(s.ref.pixels, v)
+	copy(s.ref.pixels[:], v)
 	return nil
 }
 
