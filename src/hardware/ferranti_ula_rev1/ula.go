@@ -141,7 +141,7 @@ func (u *ULA) String() string {
 func (u *ULA) Setup() error {
 	u.rebuildRouting()
 	u.KeyboardUnit.RebuildKeyScanLUT()
-	u.audioUnit.RebuildEarFeedbackLUT()
+	u.audioUnit.RebuildEarFeedback()
 	u.raster = NewRasterBeam(u)
 	log.Printf("[ULA] Setup complete: %s", u.String())
 	return nil
@@ -424,7 +424,7 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 		} else if issueIdx > 4 {
 			issueIdx = 4
 		}
-		result |= u.audioUnit.GetEarFeedbackLUT(issueIdx-2, hi)
+		result |= u.audioUnit.GetEarFeedback(issueIdx-2, hi)
 		// Keyboard matrix: AND of selected rows.
 		result |= u.KeyboardUnit.GetKeyScanLUT(hi)
 		return result
@@ -435,7 +435,10 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 			return v
 		}
 	}
-	return u.floatingBusByte
+	// Floating bus: sequencer-driven value for current T-state (design.md §5.3).
+	// Phase is hcT & 7; GetFloatingBus returns the VRAM byte just fetched
+	// during the fetch window (hcT 0..127), or 0xFF in tail/border/HSync.
+	return u.videoUnit.GetFloatingBus(u.timing.hcT, u.timing.hcT&7)
 }
 
 // WritePort writes a byte to I/O ports.
@@ -483,7 +486,7 @@ func (u *ULA) InterruptAcknowledge(vector uint16) uint8 {
 // not be clocked).
 func (u *ULA) IsCPUClockStopped() bool {
 	t := u.timing
-	return t.stallPending || t.stallRemain > 0
+	return t.stallPending || t.stallRemain > 0 || t.cpuStalled
 }
 
 // IsIRQActive reports whether an interrupt is currently asserted.
@@ -500,7 +503,7 @@ func (u *ULA) SetFloatingBusByte(value uint8) {
 // EAR feedback behaviour.
 func (u *ULA) SetBoardIssue(issue uint8) {
 	u.boardIssue = issue
-	u.audioUnit.RebuildEarFeedbackLUT()
+	u.audioUnit.RebuildEarFeedback()
 }
 
 // SetEarlyTiming selects Early (true) or Late (false) /INT generation.

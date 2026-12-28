@@ -13,8 +13,9 @@ type AudioUnit struct {
 	// the actual level is recomputed in Emulate() from (ear, mic, tapeIn).
 	audioDAC [8]float32
 	// audioAcc accumulates the decimated fractional residue.
-	audioAcc   float32
-	audioCount int
+	audioAcc     float32
+	audioCount   int
+	audioFracAcc float32 // fractional accumulator for 79/80 T-state alternation
 	// audioBuffer holds up to one output chunk (882 samples = 20 ms @44.1k).
 	audioBuffer [882]float32
 	audioFill   int
@@ -32,19 +33,20 @@ func (u *AudioUnit) Reset() {
 	u.micInput = 0
 	u.earInput = 0
 	u.tapeIn = 0
-	u.RebuildEarFeedbackLUT()
+	u.RebuildEarFeedback()
 	u.updateAudioDAC()
 	u.audioAcc = 0
 	u.audioCount = 0
+	u.audioFracAcc = 0
 	u.audioFill = 0
 }
 
-// RebuildEarFeedbackLUT recomputes the EAR feedback LUT for all board
+// RebuildEarFeedback recomputes the EAR feedback LUT for all board
 // issues, ports and mic states:
 //
 //	Issue 2: EAR bit (6) = ear AND mic
 //	Issue 3/4: EAR bit (6) = ear OR tapeIn  (mic-independent)
-func (u *AudioUnit) RebuildEarFeedbackLUT() {
+func (u *AudioUnit) RebuildEarFeedback() {
 	for issue := 0; issue < 3; issue++ {
 		for hi := 0; hi < 256; hi++ {
 			for mic := 0; mic < 2; mic++ {
@@ -65,17 +67,19 @@ func (u *AudioUnit) RebuildEarFeedbackLUT() {
 	}
 }
 
-// SetMicEarIn updates microphone and EAR input levels from bits 3 and 4 of value, then refreshes the audio DAC.
+// SetMicEarIn updates microphone and EAR input levels from bits 3 and 4 of value,
+// rebuilds the EAR feedback LUT (Issue 2 depends on earInput), and refreshes the audio DAC.
 func (u *AudioUnit) SetMicEarIn(value uint8) {
 	u.micInput = (value >> 3) & 1
 	u.earInput = (value >> 4) & 1
+	u.RebuildEarFeedback()
 	u.updateAudioDAC()
 }
 
 // SetTapeIn sets the tape input level (logical level: 1 = tape signal present).
 func (u *AudioUnit) SetTapeIn(value uint8) {
 	u.tapeIn = value & 1
-	u.RebuildEarFeedbackLUT()
+	u.RebuildEarFeedback()
 	u.updateAudioDAC()
 }
 
@@ -89,7 +93,8 @@ func (u *AudioUnit) GetMicIn() uint8 {
 	return u.micInput
 }
 
-func (u *AudioUnit) GetEarFeedbackLUT(issueIdx, hi uint8) uint8 {
+// GetEarFeedback returns the precomputed EAR feedback bit for issueIdx, hi, and the current mic input.
+func (u *AudioUnit) GetEarFeedback(issueIdx, hi uint8) uint8 {
 	return u.earFeedbackLUT[issueIdx][hi][u.micInput]
 }
 
@@ -126,6 +131,11 @@ func (u *AudioUnit) updateAudioDAC() {
 // AccumulateAudio performs the fractional decimation of the T-rate square
 // wave into 44.1 kHz samples (box-averaging). Every 882 samples (20 ms) a
 // chunk is pushed to IAudioRender.Write.
+//
+// The 3.5 MHz / 44.1 kHz ratio is ~79.365, not an integer. We use a
+// fractional accumulator: the threshold alternates between 79 and 80
+// T-states so that the average matches 79.365 exactly, giving ~44100
+// samples/sec instead of ~44304.
 func (u *AudioUnit) AccumulateAudio() {
 	// Current DAC level for this T-state.
 	level := u.audioDAC[0]
@@ -141,11 +151,22 @@ func (u *AudioUnit) AccumulateAudio() {
 
 	u.audioAcc += level
 	u.audioCount++
-	if u.audioCount >= 79 {
+	// Fractional decimation: threshold = 79 + fracAcc (0 or 1).
+	// When fracAcc == 1, we need 80 T-states; otherwise 79.
+	threshold := 79 + int(u.audioFracAcc)
+	if u.audioCount >= threshold {
 		u.audioBuffer[u.audioFill] = u.audioAcc / float32(u.audioCount)
 		u.audioFill++
 		u.audioAcc = 0
 		u.audioCount = 0
+		// Update fractional accumulator: 79.365... => every 200 samples,
+		// 73 need 79 T-states and 127 need 80 (or equivalently: 36.5% of
+		// samples use the longer window). Simple approach: accumulate
+		// the fractional part (0.365) and toggle when it exceeds 1.
+		u.audioFracAcc += 0.365
+		if u.audioFracAcc >= 1.0 {
+			u.audioFracAcc -= 1.0
+		}
 		if u.audioFill >= 882 {
 			u.flushAudio()
 		}

@@ -67,19 +67,19 @@ func TestAudioUnit_EarFeedbackLUT_Issue2(t *testing.T) {
 	a := NewAudioUnit(nil)
 	a.earInput = 1
 	a.tapeIn = 0
-	a.RebuildEarFeedbackLUT()
+	a.RebuildEarFeedback()
 
 	// Issue 2: EAR bit set only if ear AND mic.
 	// mic=0: no EAR bit.
-	if a.GetEarFeedbackLUT(0, 0x00) != 0x00 {
-		t.Errorf("Issue2 ear=1 mic=0: got 0x%02X, want 0x00", a.GetEarFeedbackLUT(0, 0x00))
+	if a.GetEarFeedback(0, 0x00) != 0x00 {
+		t.Errorf("Issue2 ear=1 mic=0: got 0x%02X, want 0x00", a.GetEarFeedback(0, 0x00))
 	}
 
 	// mic=1: EAR bit set.
 	a.micInput = 1
-	a.RebuildEarFeedbackLUT()
-	if a.GetEarFeedbackLUT(0, 0x00) != 0x40 {
-		t.Errorf("Issue2 ear=1 mic=1: got 0x%02X, want 0x40", a.GetEarFeedbackLUT(0, 0x00))
+	a.RebuildEarFeedback()
+	if a.GetEarFeedback(0, 0x00) != 0x40 {
+		t.Errorf("Issue2 ear=1 mic=1: got 0x%02X, want 0x40", a.GetEarFeedback(0, 0x00))
 	}
 }
 
@@ -91,25 +91,25 @@ func TestAudioUnit_EarFeedbackLUT_Issue34(t *testing.T) {
 	// ear=1, tape=0: EAR bit set.
 	a.earInput = 1
 	a.tapeIn = 0
-	a.RebuildEarFeedbackLUT()
-	if a.GetEarFeedbackLUT(1, 0x00) != 0x40 {
-		t.Errorf("Issue3 ear=1 tape=0: got 0x%02X, want 0x40", a.GetEarFeedbackLUT(1, 0x00))
+	a.RebuildEarFeedback()
+	if a.GetEarFeedback(1, 0x00) != 0x40 {
+		t.Errorf("Issue3 ear=1 tape=0: got 0x%02X, want 0x40", a.GetEarFeedback(1, 0x00))
 	}
 
 	// ear=0, tape=1: EAR bit set.
 	a.earInput = 0
 	a.tapeIn = 1
-	a.RebuildEarFeedbackLUT()
-	if a.GetEarFeedbackLUT(1, 0x00) != 0x40 {
-		t.Errorf("Issue3 ear=0 tape=1: got 0x%02X, want 0x40", a.GetEarFeedbackLUT(1, 0x00))
+	a.RebuildEarFeedback()
+	if a.GetEarFeedback(1, 0x00) != 0x40 {
+		t.Errorf("Issue3 ear=0 tape=1: got 0x%02X, want 0x40", a.GetEarFeedback(1, 0x00))
 	}
 
 	// ear=0, tape=0: no EAR bit.
 	a.earInput = 0
 	a.tapeIn = 0
-	a.RebuildEarFeedbackLUT()
-	if a.GetEarFeedbackLUT(1, 0x00) != 0x00 {
-		t.Errorf("Issue3 ear=0 tape=0: got 0x%02X, want 0x00", a.GetEarFeedbackLUT(1, 0x00))
+	a.RebuildEarFeedback()
+	if a.GetEarFeedback(1, 0x00) != 0x00 {
+		t.Errorf("Issue3 ear=0 tape=0: got 0x%02X, want 0x00", a.GetEarFeedback(1, 0x00))
 	}
 }
 

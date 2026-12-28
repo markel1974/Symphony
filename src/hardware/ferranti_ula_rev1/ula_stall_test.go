@@ -183,6 +183,9 @@ func TestStallCountdownKeepsCountersRunning(t *testing.T) {
 	if u.timing.stallRemain != 0 {
 		t.Fatalf("expected stallRemain=0 after full countdown, got %d", u.timing.stallRemain)
 	}
+	// cpuStalled reflects the previous T-state; after the stall exhausts,
+	// one more Emulate() is needed to observe cpuStalled=false.
+	u.Emulate()
 	if u.IsCPUClockStopped() {
 		t.Fatalf("expected IsCPUClockStopped() false after stall exhausted")
 	}

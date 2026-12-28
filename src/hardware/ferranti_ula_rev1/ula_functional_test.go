@@ -80,7 +80,7 @@ func newTestULA() *ULA {
 	u.rom = &fakeRom{}
 	u.rebuildRouting()
 	u.KeyboardUnit.RebuildKeyScanLUT()
-	u.audioUnit.RebuildEarFeedbackLUT()
+	u.audioUnit.RebuildEarFeedback()
 	u.raster = NewRasterBeam(u)
 	return u
 }
@@ -262,12 +262,12 @@ func TestFunctionalPortFE(t *testing.T) {
 	}
 	u3.SetTapeIn(0)
 	u3.audioUnit.earInput = 1
-	u3.audioUnit.RebuildEarFeedbackLUT()
+	u3.audioUnit.RebuildEarFeedback()
 	if got := u3.ReadPort(0xFEFE); got&0x40 == 0 {
 		t.Errorf("Issue4 EAR from earInput: got $%02X, want bit6 set", got)
 	}
 	u3.audioUnit.earInput = 0
-	u3.audioUnit.RebuildEarFeedbackLUT()
+	u3.audioUnit.RebuildEarFeedback()
 	if got := u3.ReadPort(0xFEFE); got&0x40 != 0 {
 		t.Errorf("Issue4 EAR quiet: got $%02X, want bit6 clear", got)
 	}
@@ -277,12 +277,12 @@ func TestFunctionalPortFE(t *testing.T) {
 	u4.SetBoardIssue(2)
 	u4.audioUnit.earInput = 1
 	u4.audioUnit.micInput = 1
-	u4.audioUnit.RebuildEarFeedbackLUT()
+	u4.audioUnit.RebuildEarFeedback()
 	if got := u4.ReadPort(0xFEFE); got&0x40 == 0 {
 		t.Errorf("Issue2 EAR ear&&mic: got $%02X, want bit6 set", got)
 	}
 	u4.audioUnit.micInput = 0
-	u4.audioUnit.RebuildEarFeedbackLUT()
+	u4.audioUnit.RebuildEarFeedback()
 	if got := u4.ReadPort(0xFEFE); got&0x40 != 0 {
 		t.Errorf("Issue2 EAR mic low: got $%02X, want bit6 clear", got)
 	}
@@ -291,7 +291,7 @@ func TestFunctionalPortFE(t *testing.T) {
 	u5 := newTestULA()
 	u5.SetBoardIssue(3)
 	u5.audioUnit.earInput = 1
-	u5.audioUnit.RebuildEarFeedbackLUT()
+	u5.audioUnit.RebuildEarFeedback()
 	if got := u5.ReadPort(0xFEFE); got&0x40 == 0 {
 		t.Errorf("Issue3 EAR: got $%02X, want bit6 set", got)
 	}
