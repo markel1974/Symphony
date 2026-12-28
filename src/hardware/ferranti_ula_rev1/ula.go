@@ -74,27 +74,13 @@ type ULA struct {
 	// earFeedbackLUT[issue][port>>8][mic] — precomputed per board issue:
 	//   Issue 2: bit 6 set when ear AND mic.
 	//   Issue 3/4: bit 6 set when ear OR tapeIn (mic-independent).
-	earFeedbackLUT [3][256][2]uint8
+	//earFeedbackLUT [3][256][2]uint8
 
 	// FloatingBusByte: open-bus value returned by undriven reads.
 	floatingBusByte uint8
 
 	// Port state (written via $FE)
 	borderColor uint8 // 3-bit border color
-
-	//micInput    uint8 // microphone input level (bit 3 of $FE write)
-	//earInput    uint8 // ear input level (bit 4 of $FE write)
-	//tapeIn      uint8 // tape input level (SetTapeIn)
-
-	// Audio: 1-bit beeper, 4-level DAC. audioDAC is kept for inspection;
-	// the actual level is recomputed in Emulate() from (ear, mic, tapeIn).
-	//audioDAC [8]float32
-	// audioAcc accumulates the decimated fractional residue.
-	//audioAcc   float32
-	//audioCount int
-	// audioBuffer holds up to one output chunk (882 samples = 20 ms @44.1k).
-	//audioBuffer [882]float32
-	//audioFill   int
 
 	// Video (see raster_beam.go)
 	raster    *RasterBeam
@@ -438,8 +424,7 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 		} else if issueIdx > 4 {
 			issueIdx = 4
 		}
-		micInput := u.audioUnit.GetMicIn()
-		result |= u.earFeedbackLUT[issueIdx-2][hi][micInput]
+		result |= u.audioUnit.GetEarFeedbackLUT(issueIdx-2, hi)
 		// Keyboard matrix: AND of selected rows.
 		result |= u.keyScanLUT[hi]
 		return result

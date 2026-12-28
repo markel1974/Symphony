@@ -89,6 +89,10 @@ func (u *AudioUnit) GetMicIn() uint8 {
 	return u.micInput
 }
 
+func (u *AudioUnit) GetEarFeedbackLUT(issueIdx, hi uint8) uint8 {
+	return u.earFeedbackLUT[issueIdx][hi][u.micInput]
+}
+
 // UpdateAudioDAC recomputes the DAC level from (ear, mic, tapeIn) and
 // pushes any pending audio chunk to the renderer.
 func (u *AudioUnit) updateAudioDAC() {

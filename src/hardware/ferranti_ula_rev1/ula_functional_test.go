@@ -3,6 +3,7 @@ package ferranti_ula_rev1
 import (
 	"testing"
 
+	"github.com/markel1974/symphony/src/config"
 	"github.com/markel1974/symphony/src/references"
 )
 
@@ -76,14 +77,21 @@ func newTestULA() *ULA {
 	u.timing = NewTimingUnit()
 	u.contention = newContentionUnit()
 	u.videoUnit = NewVideoUnit(u)
+	u.audioUnit = NewAudioUnit(&nopAudioRender{})
 	u.ram = &fakeRam{}
 	u.rom = &fakeRom{}
 	u.rebuildRouting()
 	u.rebuildKeyScanLUT()
-	u.rebuildEarFeedbackLUT()
+	u.audioUnit.RebuildEarFeedbackLUT()
 	u.raster = NewRasterBeam(u)
 	return u
 }
+
+// nopAudioRender is a no-op IAudioRender for tests (no player attached).
+type nopAudioRender struct{}
+
+func (n *nopAudioRender) Setup(cfg *config.Config) error  { return nil }
+func (n *nopAudioRender) Write(data *[]float32, size int) {}
 
 // ---------------------------------------------------------------------------
 // TestFunctional gate: memory routing, ROMCS, ports, keyboard, audio
@@ -255,13 +263,13 @@ func TestFunctionalPortFE(t *testing.T) {
 		t.Errorf("Issue4 EAR from tapeIn: got $%02X, want bit6 set", got)
 	}
 	u3.SetTapeIn(0)
-	u3.earInput = 1
-	u3.rebuildEarFeedbackLUT()
+	u3.audioUnit.earInput = 1
+	u3.audioUnit.RebuildEarFeedbackLUT()
 	if got := u3.ReadPort(0xFEFE); got&0x40 == 0 {
 		t.Errorf("Issue4 EAR from earInput: got $%02X, want bit6 set", got)
 	}
-	u3.earInput = 0
-	u3.rebuildEarFeedbackLUT()
+	u3.audioUnit.earInput = 0
+	u3.audioUnit.RebuildEarFeedbackLUT()
 	if got := u3.ReadPort(0xFEFE); got&0x40 != 0 {
 		t.Errorf("Issue4 EAR quiet: got $%02X, want bit6 clear", got)
 	}
@@ -269,14 +277,14 @@ func TestFunctionalPortFE(t *testing.T) {
 	// Issue 2: EAR = ear AND mic.
 	u4 := newTestULA()
 	u4.SetBoardIssue(2)
-	u4.earInput = 1
-	u4.micInput = 1
-	u4.rebuildEarFeedbackLUT()
+	u4.audioUnit.earInput = 1
+	u4.audioUnit.micInput = 1
+	u4.audioUnit.RebuildEarFeedbackLUT()
 	if got := u4.ReadPort(0xFEFE); got&0x40 == 0 {
 		t.Errorf("Issue2 EAR ear&&mic: got $%02X, want bit6 set", got)
 	}
-	u4.micInput = 0
-	u4.rebuildEarFeedbackLUT()
+	u4.audioUnit.micInput = 0
+	u4.audioUnit.RebuildEarFeedbackLUT()
 	if got := u4.ReadPort(0xFEFE); got&0x40 != 0 {
 		t.Errorf("Issue2 EAR mic low: got $%02X, want bit6 clear", got)
 	}
@@ -284,8 +292,8 @@ func TestFunctionalPortFE(t *testing.T) {
 	// Issue 3 behaves like Issue 4.
 	u5 := newTestULA()
 	u5.SetBoardIssue(3)
-	u5.earInput = 1
-	u5.rebuildEarFeedbackLUT()
+	u5.audioUnit.earInput = 1
+	u5.audioUnit.RebuildEarFeedbackLUT()
 	if got := u5.ReadPort(0xFEFE); got&0x40 == 0 {
 		t.Errorf("Issue3 EAR: got $%02X, want bit6 set", got)
 	}
@@ -299,16 +307,16 @@ func TestFunctionalPortWrite(t *testing.T) {
 	if u.borderColor != 3 {
 		t.Errorf("borderColor: got %d, want 3", u.borderColor)
 	}
-	if u.micInput != 1 {
-		t.Errorf("micInput: got %d, want 1", u.micInput)
+	if u.audioUnit.GetMicIn() != 1 {
+		t.Errorf("micInput: got %d, want 1", u.audioUnit.GetMicIn())
 	}
-	if u.earInput != 1 {
-		t.Errorf("earInput: got %d, want 1", u.earInput)
+	if u.audioUnit.earInput != 1 {
+		t.Errorf("earInput: got %d, want 1", u.audioUnit.earInput)
 	}
 
 	u.WritePort(0xFEFE, 0b00110111) // border=7, mic=0, ear=1
-	if u.borderColor != 7 || u.micInput != 0 || u.earInput != 1 {
-		t.Errorf("second $FE write: border=%d mic=%d ear=%d", u.borderColor, u.micInput, u.earInput)
+	if u.borderColor != 7 || u.audioUnit.GetMicIn() != 0 || u.audioUnit.earInput != 1 {
+		t.Errorf("second $FE write: border=%d mic=%d ear=%d", u.borderColor, u.audioUnit.GetMicIn(), u.audioUnit.earInput)
 	}
 
 	// In/Out are thin wrappers over ReadPort/WritePort.
@@ -525,8 +533,8 @@ func TestFunctionalAudioDecimator(t *testing.T) {
 	for i := 0; i < 79*882; i++ {
 		u.Emulate()
 	}
-	if u.audioFill != 0 {
-		t.Errorf("audioFill after full chunk: %d, want 0 (flushed)", u.audioFill)
+	if u.audioUnit.audioFill != 0 {
+		t.Errorf("audioFill after full chunk: %d, want 0 (flushed)", u.audioUnit.audioFill)
 	}
 	if u.tStateCount != uint32(79*882) {
 		t.Errorf("tStateCount: got %d, want %d", u.tStateCount, 79*882)
@@ -534,17 +542,17 @@ func TestFunctionalAudioDecimator(t *testing.T) {
 
 	// Loud (ear+mic+tapeIn all high): every emitted sample must be ~1.0.
 	u2 := newTestULA()
-	u2.earInput = 1
-	u2.micInput = 1
-	u2.tapeIn = 1
+	u2.audioUnit.earInput = 1
+	u2.audioUnit.micInput = 1
+	u2.audioUnit.tapeIn = 1
 	for i := 0; i < 79*10; i++ {
 		u2.Emulate()
 	}
-	if u2.audioFill != 10 {
-		t.Errorf("loud samples: got %d, want 10", u2.audioFill)
+	if u2.audioUnit.audioFill != 10 {
+		t.Errorf("loud samples: got %d, want 10", u2.audioUnit.audioFill)
 	}
-	for i := 0; i < u2.audioFill; i++ {
-		if s := u2.audioBuffer[i]; s < 0.99 {
+	for i := 0; i < u2.audioUnit.audioFill; i++ {
+		if s := u2.audioUnit.audioBuffer[i]; s < 0.99 {
 			t.Errorf("loud sample %d: got %f, want ~1.0", i, s)
 		}
 	}
