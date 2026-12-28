@@ -266,13 +266,13 @@ func (m *CIA) ReadSDR() uint8 {
 
 // ReadRegister reads the value of the specified register from the CIA based on the provided address.
 func (m *CIA) ReadRegister(addr uint16) uint8 {
-	reg := addr & 0x0f
+	reg := uint8(addr & 0x0f) // Cast to uint8 ensures range [0,15], compiler can prove < RegisterCount
 	return m.reads[reg]()
 }
 
 // WriteRegister writes data to the specified address within the CIA, updating registers or triggering system operations.
 func (m *CIA) WriteRegister(addr uint16, data uint8) {
-	reg := addr & 0x0f
+	reg := uint8(addr & 0x0f) // Cast to uint8 ensures range [0,15], compiler can prove < RegisterCount
 	m.writes[reg](data)
 }
 
