@@ -2,7 +2,8 @@ package mos6569
 
 // SequencerPhi1 drives the φ1 half of each VIC-II clock cycle (before the CPU φ2 bus window).
 type SequencerPhi1 struct {
-	data []*SequencerData
+	data  []*SequencerData
+	first *SequencerData
 }
 
 // NewSequencerPhi1Pal constructs the 63-cycle PAL φ1 circular sequencer.
@@ -38,7 +39,7 @@ func NewSequencerPhi1Pal(vic *VIC, borderFirstCycle uint8) *SequencerPhi1 {
 	seq.add(vic.phi1Sprite1DMAPhase2)
 	seq.add(vic.phi1Sprite2DMAPhase1)
 	seq.add(vic.phi1Sprite2DMAPhase2AndTeardownFinal)
-	finalizeSequencerRing(seq.data, borderFirstCycle)
+	finalizeSequencerRing(seq.data, seq.first, borderFirstCycle)
 	return seq
 }
 
@@ -78,18 +79,23 @@ func NewSequencerPhi1Ntsc(vic *VIC, borderFirstCycle uint8) *SequencerPhi1 {
 	seq.add(vic.phi1Sprite1DMAPhase2)
 	seq.add(vic.phi1Sprite2DMAPhase1)
 	seq.add(vic.phi1Sprite2DMAPhase2AndTeardownFinal)
-	finalizeSequencerRing(seq.data, borderFirstCycle)
+	finalizeSequencerRing(seq.data, seq.first, borderFirstCycle)
 	return seq
 }
 
 // add appends a new sequencer node wrapping fn to the φ1 sequence.
-func (seq *SequencerPhi1) add(fn func()) {
-	seq.data = append(seq.data, NewSequencerData(fn))
+func (seq *SequencerPhi1) add(fn func()) *SequencerData {
+	node := NewSequencerData(fn)
+	seq.data = append(seq.data, node)
+	if len(seq.data) == 1 {
+		seq.first = node
+	}
+	return node
 }
 
 // Start returns the first cycle node (cycle 1) of the φ1 sequencer.
 func (seq *SequencerPhi1) Start() *SequencerData {
-	return seq.data[0]
+	return seq.first
 }
 
 // Len returns the number of cycles per scan-line in the φ1 sequencer.

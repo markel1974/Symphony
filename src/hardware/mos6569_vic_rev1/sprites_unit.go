@@ -9,7 +9,7 @@ import (
 const (
 	spritesNumber   = uint8(8)
 	spritesDataSize = 1 << spritesNumber
-	//spritesMask     = spritesNumber - 1
+	spritesMask     = spritesNumber - 1
 )
 
 // bitSprite0 to bitSprite7 represent bitmask values for individual sprite identifiers.
@@ -857,7 +857,7 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 	}
 	set := sp.lineFlags | sp.spritesActive | dmaPtr | dmaData
 	for _, sNum := range sp.spritesData[set] {
-		//sNum &= spritesMask
+		sNum &= spritesMask
 		mask := uint8(1) << sNum
 		sprite := sp.sprites[sNum]
 		if sprite.DrawRange(x0, x1, colStart, xPos[sNum], sp.lineFlags&mask != 0, dmaPtr&mask != 0, dmaData&mask != 0, sp.latchMmc&mask != 0, sp.latchMxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.latchMdp&mask != 0) {

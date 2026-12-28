@@ -14,7 +14,7 @@ const (
 // (the three s-accesses of the line). The sprite shift register is loaded
 // from it in the cycle of the second and third s-access.
 type SpriteLatch struct {
-	data [1 << 8]int
+	data [1 << 8]uint8
 }
 
 // NewSpriteLatch creates a SpriteLatch with zeroed registers.
@@ -31,7 +31,7 @@ func (l *SpriteLatch) Reset() {
 
 // SetData stores the byte of s-access bNum (0-2).
 func (l *SpriteLatch) SetData(bNum uint8, data uint8) {
-	l.data[bNum] = int(data)
+	l.data[bNum] = data
 }
 
 // GetData returns the 24 bits of the registers, aligned with the MSB at bit 31.

@@ -96,9 +96,9 @@ func (vic *VIC) snapshot() *TraceSnapshot {
 		st.Exhausted = sp.sr.Empty()
 		st.ReloadingInCycle = sp.isHalted()
 		st.DataCounter = sp.Counter()
-		st.Data0 = sp.latch.data[latchData0]
-		st.Data1 = sp.latch.data[latchData1]
-		st.Data2 = sp.latch.data[latchData2]
+		st.Data0 = int(sp.latch.data[latchData0])
+		st.Data1 = int(sp.latch.data[latchData1])
+		st.Data2 = int(sp.latch.data[latchData2])
 	}
 	return s
 }

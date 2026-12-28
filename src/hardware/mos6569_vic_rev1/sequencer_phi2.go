@@ -6,8 +6,9 @@ package mos6569
 // VIC.Emulate call (immediately after cycle k's CPU φ2 window), followed by
 // the cycle k -> k+1 boundary transition.
 type SequencerPhi2 struct {
-	boot *SequencerData
-	data []*SequencerData
+	boot  *SequencerData
+	data  []*SequencerData
+	first *SequencerData
 }
 
 // NewSequencerPhi2Pal constructs the 63-cycle PAL φ2 circular sequencer.
@@ -94,14 +95,18 @@ func NewSequencerPhi2Ntsc(vic *VIC, borderFirstCycle uint8) *SequencerPhi2 {
 }
 
 func (seq *SequencerPhi2) add(fn func()) {
-	seq.data = append(seq.data, NewSequencerData(fn))
+	node := NewSequencerData(fn)
+	seq.data = append(seq.data, node)
+	if len(seq.data) == 1 {
+		seq.first = node
+	}
 }
 
 func (seq *SequencerPhi2) finalize(vic *VIC, borderFirstCycle uint8) {
-	finalizeSequencerRing(seq.data, borderFirstCycle)
+	finalizeSequencerRing(seq.data, seq.first, borderFirstCycle)
 	seq.boot = &SequencerData{
 		fn:          vic.phi2Boot,
-		next:        seq.data[0],
+		next:        seq.first,
 		cycle:       0,
 		cycleBorder: 0xff,
 	}

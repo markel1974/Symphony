@@ -16,20 +16,25 @@ func NewSequencerData(fn func()) *SequencerData {
 }
 
 // finalizeSequencerRing links nodes into a circular ring and pre-calculates 1-based cycle and border column indices.
-func finalizeSequencerRing(data []*SequencerData, borderFirstCycle uint8) {
-	last := len(data) - 1
-	for idx := 0; idx < len(data); idx++ {
-		data[idx].cycleBorder = 0xff
-		data[idx].cycle = uint8(idx) + 1
-		if data[idx].cycle >= borderFirstCycle {
-			data[idx].cycleBorder = data[idx].cycle - borderFirstCycle
-		}
-		if idx == last {
-			data[idx].next = data[0]
-		} else {
-			data[idx].next = data[idx+1]
-		}
+func finalizeSequencerRing(data []*SequencerData, first *SequencerData, borderFirstCycle uint8) {
+	first.cycleBorder = 0xff
+	first.cycle = 1
+	if 1 >= borderFirstCycle {
+		first.cycleBorder = 1 - borderFirstCycle
 	}
+	prev := first
+	for idx := 1; idx < len(data); idx++ {
+		seq := data[idx]
+		prev.next = seq
+		seq.next = first
+		seq.cycleBorder = 0xff
+		seq.cycle = uint8(idx) + 1
+		if seq.cycle >= borderFirstCycle {
+			seq.cycleBorder = seq.cycle - borderFirstCycle
+		}
+		prev = seq
+	}
+	prev.next = first
 }
 
 // Sequencer coordinates the complementary φ1 and φ2 cycle sequencers and holds raster timing geometry.
