@@ -19,14 +19,10 @@ package ferranti_ula_rev1
 type ContentionMode uint8
 
 const (
-	// ModeOddHigh: odd port in the contended region — no contention.
-	ModeOddHigh ContentionMode = 0
-	// ModeEvenHigh: even port in the contended region — full contention.
-	ModeEvenHigh ContentionMode = 1
-	// ModeOddLow: odd port outside the contended region — no contention.
-	ModeOddLow ContentionMode = 2
-	// ModeEvenLow: even port outside the contended region — no contention.
-	ModeEvenLow ContentionMode = 3
+	ModeOddHigh  ContentionMode = 0 // ModeOddHigh: odd port in the contended region — no contention.
+	ModeEvenHigh ContentionMode = 1 // ModeEvenHigh: even port in the contended region — full contention.
+	ModeOddLow   ContentionMode = 2 // ModeOddLow: odd port outside the contended region — no contention.
+	ModeEvenLow  ContentionMode = 3 // ModeEvenLow: even port outside the contended region — no contention.
 )
 
 // ContentionUnit owns the delay tables and the per-line row pointers.
@@ -95,8 +91,12 @@ func (c *ContentionUnit) MemDelay(hcT uint16) uint8 {
 }
 
 // IODelay returns the I/O contention delay for the given mode and hcT on
-// the current scanline.
-func (c *ContentionUnit) IODelay(mode ContentionMode, hcT uint16) uint8 {
+// the current scanline. Returns 0 during vertical blank (vc >= visibleLines).
+func (c *ContentionUnit) IODelay(mode ContentionMode, vc uint16, hcT uint16) uint8 {
+	// No I/O contention during vertical blank
+	if vc >= visibleLines {
+		return 0
+	}
 	return c.ioDelay[mode][hcT]
 }
 

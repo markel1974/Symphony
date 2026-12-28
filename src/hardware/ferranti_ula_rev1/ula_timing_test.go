@@ -253,17 +253,17 @@ func TestContentionIOMode(t *testing.T) {
 func TestContentionIODelay(t *testing.T) {
 	c := newContentionUnit()
 
-	// EvenHigh contends on hcT 0..127.
+	// EvenHigh contends on hcT 0..127 in visible area.
 	for hcT := uint16(0); hcT < 128; hcT++ {
 		want := uint8(6 - (hcT & 7))
-		if got := c.IODelay(ModeEvenHigh, hcT); got != want {
+		if got := c.IODelay(ModeEvenHigh, 100, hcT); got != want {
 			t.Errorf("EvenHigh hcT=%d: %d, want %d", hcT, got, want)
 		}
 	}
 	// Other modes never contend.
 	for _, m := range []ContentionMode{ModeOddHigh, ModeEvenLow, ModeOddLow} {
 		for hcT := uint16(0); hcT < hcMax; hcT++ {
-			if got := c.IODelay(m, hcT); got != 0 {
+			if got := c.IODelay(m, 100, hcT); got != 0 {
 				t.Errorf("mode %d hcT=%d: %d, want 0", m, hcT, got)
 			}
 		}

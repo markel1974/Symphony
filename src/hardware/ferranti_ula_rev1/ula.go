@@ -7,6 +7,21 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
+// itoa is a tiny local integer-to-string helper.
+func itoa(v int) string {
+	if v == 0 {
+		return "0"
+	}
+	var buf [4]byte
+	i := len(buf)
+	for v > 0 {
+		i--
+		buf[i] = byte('0' + v%10)
+		v /= 10
+	}
+	return string(buf[i:])
+}
+
 // ULA implements the Ferranti ULA (6C001E-7) emulator.
 //
 // Architecture: Paradigma PLA + NZB.
@@ -15,7 +30,7 @@ import (
 //     when the configuration (ROMCS, 128K mode) changes — no branch inside
 //     the hot path.
 //   - Contention: contended RAM reads are detected by the raster engine
-//     (see video.go); the contention loop itself lives in the T-state
+//     (see raster_beam.go); the contention loop itself lives in the T-state
 //     machine (Fase 6).
 //   - 128K mode: bank switching is driven by the Z80 bus (Fase 7); the
 //     ULA exposes SetBank and reports the active bank to the RAM driver.
@@ -34,6 +49,12 @@ type ULA struct {
 	// NZB routing tables (rebuilt only on configuration change)
 	memRead  [4]func(uint16) uint8
 	memWrite [4]func(uint16, uint8)
+
+	// readHook, when non-nil, observes every memory read performed through
+	// Read/ReadDirect (addr, value). Nil by default: production leaves it
+	// untouched; tests install it to record VRAM fetches (the video
+	// sequencer tags kind via VideoUnit.SetReadKind).
+	readHook func(addr uint16, value uint8)
 	// memWriteHasTriggers is set when any write path may dispatch to
 	// registered write triggers (checked once per write, outside the loop).
 	memWriteHasTriggers bool
@@ -60,22 +81,25 @@ type ULA struct {
 
 	// Port state (written via $FE)
 	borderColor uint8 // 3-bit border color
-	micInput    uint8 // microphone input level (bit 3 of $FE write)
-	earInput    uint8 // ear input level (bit 4 of $FE write)
-	tapeIn      uint8 // tape input level (SetTapeIn)
+
+	//micInput    uint8 // microphone input level (bit 3 of $FE write)
+	//earInput    uint8 // ear input level (bit 4 of $FE write)
+	//tapeIn      uint8 // tape input level (SetTapeIn)
 
 	// Audio: 1-bit beeper, 4-level DAC. audioDAC is kept for inspection;
 	// the actual level is recomputed in Emulate() from (ear, mic, tapeIn).
-	audioDAC [8]float32
+	//audioDAC [8]float32
 	// audioAcc accumulates the decimated fractional residue.
-	audioAcc   float32
-	audioCount int
+	//audioAcc   float32
+	//audioCount int
 	// audioBuffer holds up to one output chunk (882 samples = 20 ms @44.1k).
-	audioBuffer [882]float32
-	audioFill   int
+	//audioBuffer [882]float32
+	//audioFill   int
 
-	// Video (see video.go)
-	raster *rasterBeam
+	// Video (see raster_beam.go)
+	raster    *RasterBeam
+	videoUnit *VideoUnit // Fetch sequencer 8-T-state (design.md §5.3)
+	audioUnit *AudioUnit
 
 	// T-state counter (used by timing in Fase 6)
 	tStateCount uint32
@@ -110,9 +134,13 @@ func NewULA(parent references.IComponent, factory references.IComponentFactory, 
 		ula.keyRows[i] = 0x1F
 	}
 
+	player := ula.GetFactory().GetIAudioRender()
+
 	// Fase 6: timing and contention engines
-	ula.timing = newTimingUnit()
+	ula.timing = NewTimingUnit()
 	ula.contention = newContentionUnit()
+	ula.videoUnit = NewVideoUnit(ula)
+	ula.audioUnit = NewAudioUnit(player)
 
 	ula.BaseComponent.Register(factory, parent, Identifier(), instance, ula, references.IdIFerrantiULA(ula, label, instance))
 	return ula
@@ -131,27 +159,12 @@ func (u *ULA) String() string {
 	return "Ferranti ULA 6C001E-7 (" + mode + " " + timing + ", Issue " + itoa(int(u.boardIssue)) + ")"
 }
 
-// itoa is a tiny local integer-to-string helper.
-func itoa(v int) string {
-	if v == 0 {
-		return "0"
-	}
-	var buf [4]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	return string(buf[i:])
-}
-
 // Setup initializes the ULA.
 func (u *ULA) Setup() error {
 	u.rebuildRouting()
 	u.rebuildKeyScanLUT()
-	u.rebuildEarFeedbackLUT()
-	u.raster = newRasterBeam(u)
+	u.audioUnit.RebuildEarFeedbackLUT()
+	u.raster = NewRasterBeam(u)
 	log.Printf("[ULA] Setup complete: %s", u.String())
 	return nil
 }
@@ -185,14 +198,7 @@ func (u *ULA) Reset() {
 	}
 	u.rebuildKeyScanLUT()
 	u.borderColor = 0
-	u.micInput = 0
-	u.earInput = 0
-	u.tapeIn = 0
-	u.rebuildEarFeedbackLUT()
-	u.updateAudioDAC()
-	u.audioAcc = 0
-	u.audioCount = 0
-	u.audioFill = 0
+	u.audioUnit.Reset()
 	u.irqPending = false
 	u.tStateCount = 0
 	u.frameCount = 0
@@ -207,6 +213,14 @@ func (u *ULA) Reset() {
 	if u.raster != nil {
 		u.raster.Reset()
 	}
+	if u.videoUnit != nil {
+		u.videoUnit.Reset()
+	}
+}
+
+// SetTapeIn sets the tape input level and updates audio and EAR feedback state.
+func (u *ULA) SetTapeIn(value uint8) {
+	u.audioUnit.SetTapeIn(value)
 }
 
 // WarmReset performs a warm reset (keeps configuration and timing counters
@@ -216,6 +230,9 @@ func (u *ULA) WarmReset() {
 	u.timing.warmReset()
 	if u.raster != nil {
 		u.raster.Reset()
+	}
+	if u.videoUnit != nil {
+		u.videoUnit.Reset()
 	}
 }
 
@@ -311,10 +328,30 @@ func (u *ULA) GetBank() uint8 {
 	return u.currentBank & 1
 }
 
+// bitmapAddress calcola l'indirizzo VRAM per il byte bitmap della colonna specificata.
+// formula: 0x4000 | ((y&0xC0)<<5) | ((y&0x07)<<8) | ((y&0x38)<<2) | col
+func (u *ULA) bitmapAddress(y uint16, col uint16) uint16 {
+	return 0x4000 |
+		((y & 0xC0) << 5) |
+		((y & 0x07) << 8) |
+		((y & 0x38) << 2) |
+		col
+}
+
+// attributeAddress calcola l'indirizzo VRAM per il byte attributi della colonna specificata.
+// formula: 0x5800 | ((y>>3)<<5) | col
+func (u *ULA) attributeAddress(y uint16, col uint16) uint16 {
+	return 0x5800 | ((y >> 3) << 5) | col
+}
+
 // ReadDirect performs an uncached read bypassing contention (used by the
 // Z80 bus in Fase 7 for direct memory access).
 func (u *ULA) ReadDirect(addr uint16) uint8 {
-	return u.memRead[addr>>14](addr)
+	v := u.memRead[addr>>14](addr)
+	if u.readHook != nil {
+		u.readHook(addr, v)
+	}
+	return v
 }
 
 // WriteDirect performs an uncached write bypassing contention.
@@ -324,24 +361,43 @@ func (u *ULA) WriteDirect(addr uint16, value uint8) {
 
 // Read performs a memory read through the ULA routing tables, requesting
 // the memory contention stall for the current T-state (design.md §5.4).
+// Contention applies only to the $4000-$7FFF RAM region: in 128K mode the
+// physical bank behind that window may be either bank (depending on the
+// paging model the board implements), so the contention decision is based on
+// the physical RAM location actually accessed, not on the bank selector.
 // ReadDirect bypasses contention and is used by the Z80 bus for direct
 // memory access.
 func (u *ULA) Read(addr uint16) uint8 {
-	// Contention stall request: hcT/vc are frozen while a stall is pending,
-	// so the current values are stable across the access.
-	u.timing.requestStall(u.contention.MemDelay(u.timing.hcT))
-	return u.memRead[addr>>14](addr)
+	u.requestMemContention(addr)
+	v := u.memRead[addr>>14](addr)
+	if u.readHook != nil {
+		u.readHook(addr, v)
+	}
+	return v
 }
 
 // Write performs a memory write through the ULA routing tables (with
 // contention stall), then dispatches any registered write triggers for the
 // address. WriteDirect bypasses contention.
 func (u *ULA) Write(addr uint16, value uint8) {
-	u.timing.requestStall(u.contention.MemDelay(u.timing.hcT))
+	u.requestMemContention(addr)
 	u.memWrite[addr>>14](addr, value)
 	if u.memWriteHasTriggers && u.wTriggers.Len() > 0 {
 		u.wTriggers.Exec(addr, value)
 	}
+}
+
+// requestMemContention queues the memory contention stall for the given
+// access. Contention applies to the $4000-$7FFF window only: the ULA steals
+// T-states while it fetches video from the RAM bank mapped there. The
+// decision uses the physical address routed through the dispatch tables
+// (ramRead/ramWrite) so the current bank mapping is the single source of
+// truth; no separate bank-model inference is made here.
+func (u *ULA) requestMemContention(addr uint16) {
+	if (addr & 0xC000) != 0x4000 {
+		return // ROM, I/O, or $8000+ : never contended.
+	}
+	u.timing.requestStall(u.contention.MemDelay(u.timing.hcT))
 }
 
 // SetWriteTrigger registers a write callback for the given address.
@@ -382,7 +438,8 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 		} else if issueIdx > 4 {
 			issueIdx = 4
 		}
-		result |= u.earFeedbackLUT[issueIdx-2][hi][u.micInput]
+		micInput := u.audioUnit.GetMicIn()
+		result |= u.earFeedbackLUT[issueIdx-2][hi][micInput]
 		// Keyboard matrix: AND of selected rows.
 		result |= u.keyScanLUT[hi]
 		return result
@@ -402,9 +459,10 @@ func (u *ULA) WritePort(port uint16, value uint8) {
 	if lo&1 == 0 {
 		// Even port ($FE): border color + mic + ear.
 		u.borderColor = value & 0x07
-		u.micInput = (value >> 3) & 1
-		u.earInput = (value >> 4) & 1
-		u.updateAudioDAC()
+		u.audioUnit.SetMicEarIn(value)
+		//u.micInput = (value >> 3) & 1
+		//u.earInput = (value >> 4) & 1
+		//u.updateAudioDAC()
 		return
 	}
 	// Odd port: external IO first.
@@ -419,14 +477,14 @@ func (u *ULA) WritePort(port uint16, value uint8) {
 // In reads a byte from an I/O port (Z80 IN instruction path), with I/O
 // contention on even ports in the $4000-$7FFF range (design.md §5.4).
 func (u *ULA) In(port uint16) uint8 {
-	u.timing.requestStall(u.contention.IODelay(PortMode(port), u.timing.hcT))
+	u.timing.requestStall(u.contention.IODelay(PortMode(port), u.timing.vc, u.timing.hcT))
 	return u.ReadPort(port)
 }
 
 // Out writes a byte to an I/O port (Z80 OUT instruction path), with the
 // same I/O contention rules as In.
 func (u *ULA) Out(port uint16, value uint8) {
-	u.timing.requestStall(u.contention.IODelay(PortMode(port), u.timing.hcT))
+	u.timing.requestStall(u.contention.IODelay(PortMode(port), u.timing.vc, u.timing.hcT))
 	u.WritePort(port, value)
 }
 
@@ -508,44 +566,6 @@ func (u *ULA) rebuildKeyScanLUT() {
 	}
 }
 
-// rebuildEarFeedbackLUT recomputes the EAR feedback LUT for all board
-// issues, ports and mic states:
-//
-//	Issue 2: EAR bit (6) = ear AND mic
-//	Issue 3/4: EAR bit (6) = ear OR tapeIn  (mic-independent)
-func (u *ULA) rebuildEarFeedbackLUT() {
-	for issue := 0; issue < 3; issue++ {
-		for hi := 0; hi < 256; hi++ {
-			for mic := 0; mic < 2; mic++ {
-				var earBit uint8
-				switch issue {
-				case 0: // Issue 2
-					if u.earInput == 1 && mic == 1 {
-						earBit = 0x40
-					}
-				default: // Issue 3 / 4
-					if u.earInput == 1 || u.tapeIn == 1 {
-						earBit = 0x40
-					}
-				}
-				u.earFeedbackLUT[issue][hi][mic] = earBit
-			}
-		}
-	}
-}
-
-// SetTapeIn sets the tape input level (logical level: 1 = tape signal present).
-func (u *ULA) SetTapeIn(value uint8) {
-	u.tapeIn = value & 1
-	u.rebuildEarFeedbackLUT()
-	u.updateAudioDAC()
-}
-
-// GetTapeIn returns the current tape input level.
-func (u *ULA) GetTapeIn() uint8 {
-	return u.tapeIn
-}
-
 // SetFloatingBusByte sets the value returned by undriven reads.
 func (u *ULA) SetFloatingBusByte(value uint8) {
 	u.floatingBusByte = value
@@ -555,12 +575,13 @@ func (u *ULA) SetFloatingBusByte(value uint8) {
 // EAR feedback behaviour.
 func (u *ULA) SetBoardIssue(issue uint8) {
 	u.boardIssue = issue
-	u.rebuildEarFeedbackLUT()
+	u.audioUnit.RebuildEarFeedbackLUT()
 }
 
 // SetEarlyTiming selects Early (true) or Late (false) /INT generation.
 func (u *ULA) SetEarlyTiming(early bool) {
 	u.earlyTiming = early
+	u.timing.earlyTiming = early
 }
 
 // SetRAM connects the RAM device.
@@ -576,40 +597,6 @@ func (u *ULA) SetROM(rom references.IFerrantiULARom) {
 // SetExternalIO connects the external I/O device (DivIDE, Multiface, ...).
 func (u *ULA) SetExternalIO(extIO references.IFerrantiULAExternalIO) {
 	u.extIO = extIO
-}
-
-// ---------------------------------------------------------------------------
-// Beeper audio (1-bit DAC, 4 levels)
-// ---------------------------------------------------------------------------
-
-// updateAudioDAC recomputes the DAC level from (ear, mic, tapeIn) and
-// pushes any pending audio chunk to the renderer.
-func (u *ULA) updateAudioDAC() {
-	idx := 0
-	if u.earInput == 1 {
-		idx |= 1
-	}
-	if u.micInput == 1 {
-		idx |= 2
-	}
-	if u.tapeIn == 1 {
-		idx |= 4
-	}
-	// 4-level DAC mapping (per design.md §4.7):
-	//   none high:    0.0 (silence)
-	//   one high:     +0.33
-	//   two high:     +0.66
-	//   three high:   +1.0
-	switch idx {
-	case 0:
-		u.audioDAC[0] = 0.0
-	case 1, 2, 4:
-		u.audioDAC[idx&7] = 0.33
-	case 3, 5, 6:
-		u.audioDAC[idx&7] = 0.66
-	default:
-		u.audioDAC[7] = 1.0
-	}
 }
 
 // Emulate advances the ULA by one T-state (3.5 MHz clock).
@@ -665,10 +652,19 @@ func (u *ULA) Emulate() {
 		}
 	}
 
-	// 4. NZB slot dispatch: Fase 7 hook (currLinePhases) ------------
+	// 4. NZB slot dispatch: video fetch sequencer -------------------
+	// La pipeline fetch 8-T-state (design.md §5.3) acquisisce bitmap e
+	// attributi VRAM nei T-state corretti. Solo per linee visibili (vc < 192).
+	// La finestra di fetch è hcT = 0..127: b = hcT>>3 vale 0..15 e il
+	// sequencer scarta b >= 16 (coda hcT 128..131, bordo e HSync non fetch).
+	if t.vc < visibleLines {
+		b := t.hcT >> 3    // Blocco corrente
+		phase := t.hcT & 7 // Fase nel microciclo (0..7)
+		u.videoUnit.FetchPhase(phase, b)
+	}
 
 	// 5. audio accumulate -------------------------------------------
-	u.accumulateAudio()
+	u.audioUnit.AccumulateAudio()
 
 	// 6. counter advance (never frozen — ULA keeps running) ---------
 	t.hcT++
@@ -695,47 +691,4 @@ func (u *ULA) Emulate() {
 		// Per-line state: contention rows follow vc.
 		u.contention.updateRow(t.vc)
 	}
-}
-
-// accumulateAudio performs the fractional decimation of the T-rate square
-// wave into 44.1 kHz samples (box-averaging). Every 882 samples (20 ms) a
-// chunk is pushed to IAudioRender.Write.
-func (u *ULA) accumulateAudio() {
-	// Current DAC level for this T-state.
-	level := u.audioDAC[0]
-	if u.earInput == 1 {
-		level += 0.33
-	}
-	if u.micInput == 1 {
-		level += 0.33
-	}
-	if u.tapeIn == 1 {
-		level += 0.34
-	}
-
-	u.audioAcc += level
-	u.audioCount++
-	if u.audioCount >= 79 {
-		u.audioBuffer[u.audioFill] = u.audioAcc / float32(u.audioCount)
-		u.audioFill++
-		u.audioAcc = 0
-		u.audioCount = 0
-		if u.audioFill >= 882 {
-			u.flushAudio()
-		}
-	}
-}
-
-// flushAudio pushes the accumulated audio chunk to the renderer.
-func (u *ULA) flushAudio() {
-	if u.audioFill > 0 {
-		if u.BaseComponent != nil {
-			player := u.GetFactory().GetIAudioRender()
-			if player != nil {
-				buf := u.audioBuffer[:u.audioFill]
-				player.Write(&buf, len(buf))
-			}
-		}
-	}
-	u.audioFill = 0
 }

@@ -65,8 +65,8 @@ type TimingUnit struct {
 	cpuStalled   bool   // last CPUStall() state (socket notified on change)
 }
 
-// newTimingUnit creates a timing unit in Late profile, counters at origin.
-func newTimingUnit() *TimingUnit {
+// NewTimingUnit creates a timing unit in Late profile, counters at origin.
+func NewTimingUnit() *TimingUnit {
 	return &TimingUnit{}
 }
 
@@ -111,6 +111,10 @@ func (t *TimingUnit) requestStall(n uint8) {
 // the CPU clock must remain stopped this T-state. The countdown only starts
 // when a stall is pending; while stalled the hcT/vc/fc counters are frozen
 // (handled in ULA.Emulate).
+//
+// The CPU is stalled for exactly n T-states: the T-state where stallRemain
+// transitions from 1 to 0 is still a stall T-state (the CPU resumes on the
+// next call when stallRemain == 0).
 func (t *TimingUnit) stallStep() (stalled bool) {
 	if t.stallPending {
 		t.stallPending = false
@@ -118,9 +122,10 @@ func (t *TimingUnit) stallStep() (stalled bool) {
 	if t.stallRemain == 0 {
 		return false
 	}
+	// Decrement; the current T-state is still stalled if we had a positive count.
+	stalled = t.stallRemain > 0
 	t.stallRemain--
-	stalled = true
-	return true
+	return stalled
 }
 
 // ---------------------------------------------------------------------------

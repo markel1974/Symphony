@@ -1,0 +1,28 @@
+## Stato attuale (28/12/2026)
+
+### Risolti ✓
+
+1. **Contention memoria** - Ora verifica l'indirizzo con `(addr & 0xC000) == 0x4000` prima di applicare lo stall.
+2. **Contention I/O** - `IODelay()` ora accetta il parametro `vc` e restituisce 0 quando `vc >= visibleLines` (blanking verticale).
+3. **Early/Late timing** - `SetEarlyTiming()` ora imposta anche `u.timing.earlyTiming`, unificando la fonte di verità.
+4. **Test Early/Late** - I test verificano ora il T-state esatto di attivazione dell'interrupt (55552/55553 T-states).
+5. **Stato stall** - `stallStep()` ora restituisce `false` quando `stallRemain` diventa zero dopo il decremento, eliminando l'incoerenza con `IsCPUClockStopped()`.
+
+### Da fare ✗
+
+1. **Video sequencer - pixel emission** - La pipeline fetch (video_unit.go) ora acquisisce bitmap e attributi VRAM nei T-state corretti (verificato T-state per T-state da `video_unit_fetch_test.go`), ma non emette ancora i pixel nel display buffer. Prossimi passi:
+   - Implementare emissione pixel da `shiftReg` (phase 4,6) nel display buffer
+   - Applicare `outputAttr` ai pixel emessi
+   - Gestire flash (`flashActive`) sugli attributi
+   - Collegare `GetFloatingBus(hcT, phase)` al bus Z80 per letture floating bus (la coda hcT 128..131 e il resto della riga danno 0xFF)
+
+---
+
+## Problemi originali (per riferimento storico)
+
+1. La contention della memoria non era corretta: mancava la verifica dell'indirizzo.
+2. La contention I/O non usava `currIORow` e non distingueva le linee visibili dal blanking.
+3. Early/Late timing aveva due fonti di verità (setter e generatore interrupt).
+4. Il test `TestTimingInterruptEarly` assegnava direttamente `u.earlyTiming = true` senza configurare il TimingUnit.
+5. Il video era separato dalla macchina temporale: `RenderLine()` elaborava a blocchi, senza sequencer integrato.
+6. `stallStep()` poteva restituire `true` dopo aver decrementato `stallRemain` a zero, creando incoerenza con `IsCPUClockStopped()`.

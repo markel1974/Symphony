@@ -10,12 +10,31 @@ import (
 // Test doubles
 // ---------------------------------------------------------------------------
 
-// fakeRam is a simple RAM device for tests.
+// fakeRam is a simple RAM device for tests. When record is true, every
+// Read is appended to reads (opt-in; off by default so existing tests are
+// unaffected). hcTOf/kindOf supply the observation context for the record.
 type fakeRam struct {
-	data [0x10000]uint8
+	data   [0x10000]uint8
+	record bool
+	reads  []fetchRecord
+	hcTOf  func() uint16
+	kindOf func() uint8
 }
 
-func (r *fakeRam) Read(addr uint16) uint8 { return r.data[addr] }
+func (r *fakeRam) Read(addr uint16) uint8 {
+	v := r.data[addr]
+	if r.record {
+		rec := fetchRecord{addr: addr, value: v}
+		if r.hcTOf != nil {
+			rec.hcT = r.hcTOf()
+		}
+		if r.kindOf != nil {
+			rec.kind = r.kindOf()
+		}
+		r.reads = append(r.reads, rec)
+	}
+	return v
+}
 func (r *fakeRam) Write(addr uint16, value uint8) {
 	r.data[addr] = value
 }
@@ -54,14 +73,15 @@ func newTestULA() *ULA {
 	for i := range u.keyRows {
 		u.keyRows[i] = 0x1F
 	}
-	u.timing = newTimingUnit()
+	u.timing = NewTimingUnit()
 	u.contention = newContentionUnit()
+	u.videoUnit = NewVideoUnit(u)
 	u.ram = &fakeRam{}
 	u.rom = &fakeRom{}
 	u.rebuildRouting()
 	u.rebuildKeyScanLUT()
 	u.rebuildEarFeedbackLUT()
-	u.raster = newRasterBeam(u)
+	u.raster = NewRasterBeam(u)
 	return u
 }
 
@@ -357,42 +377,42 @@ func TestFunctionalVideoLUTs(t *testing.T) {
 	r := u.raster
 
 	// Spot-check the permutation: (y=0, x=0) => 0x4000.
-	if got := r.vramBitmapAddr[0][0]; got != 0x4000 {
+	if got := r.vRamBitmapAddr[0][0]; got != 0x4000 {
 		t.Errorf("vramBitmapAddr[0][0]: got $%04X, want $0x4000", got)
 	}
-	if got := r.vramAttrAddr[0][0]; got != 0x5800 {
+	if got := r.vRamAttrAddr[0][0]; got != 0x5800 {
 		t.Errorf("vramAttrAddr[0][0]: got $%04X, want $0x5800", got)
 	}
 
 	// (y=1, x=0): Y0 set => ((y&0x07)<<8) = bit 8.
-	if got := r.vramBitmapAddr[1][0]; got != 0x4100 {
+	if got := r.vRamBitmapAddr[1][0]; got != 0x4100 {
 		t.Errorf("vramBitmapAddr[1][0]: got $%04X, want $0x4100", got)
 	}
 	// (y=0, x=1): col 1 => bit 0.
-	if got := r.vramBitmapAddr[0][1]; got != 0x4001 {
+	if got := r.vRamBitmapAddr[0][1]; got != 0x4001 {
 		t.Errorf("vramBitmapAddr[0][1]: got $%04X, want $0x4001", got)
 	}
 	// (y=64, x=0): Y6 set => ((y&0xC0)<<5) = bit 11.
-	if got := r.vramBitmapAddr[64][0]; got != 0x4800 {
+	if got := r.vRamBitmapAddr[64][0]; got != 0x4800 {
 		t.Errorf("vramBitmapAddr[64][0]: got $%04X, want $0x4800", got)
 	}
 	// (y=8, x=0): Y3 set => ((y&0x38)<<2) = bit 5.
-	if got := r.vramBitmapAddr[8][0]; got != 0x4020 {
+	if got := r.vRamBitmapAddr[8][0]; got != 0x4020 {
 		t.Errorf("vramBitmapAddr[8][0]: got $%04X, want $0x4020", got)
 	}
 	// (y=32, x=5): attr linear layout => 0x5800 | (32>>3)<<5 | 5 = 0x5885.
-	if got := r.vramAttrAddr[32][5]; got != 0x5885 {
+	if got := r.vRamAttrAddr[32][5]; got != 0x5885 {
 		t.Errorf("vramAttrAddr[32][5]: got $%04X, want $0x5885", got)
 	}
 
 	// All addresses must stay inside their region.
 	for y := 0; y < videoHeight; y++ {
 		for x := 0; x < attrsPerLine; x++ {
-			b := r.vramBitmapAddr[y][x]
+			b := r.vRamBitmapAddr[y][x]
 			if b < 0x4000 || b >= 0x5800 {
 				t.Fatalf("bitmap addr out of region: y=%d x=%d addr=$%04X", y, x, b)
 			}
-			a := r.vramAttrAddr[y][x]
+			a := r.vRamAttrAddr[y][x]
 			if a < 0x5800 || a > 0x5AFF {
 				t.Fatalf("attr addr out of region: y=%d x=%d addr=$%04X", y, x, a)
 			}
@@ -403,7 +423,7 @@ func TestFunctionalVideoLUTs(t *testing.T) {
 	seen := make(map[uint16]bool, videoHeight*attrsPerLine)
 	for y := 0; y < videoHeight; y++ {
 		for x := 0; x < attrsPerLine; x++ {
-			b := r.vramBitmapAddr[y][x]
+			b := r.vRamBitmapAddr[y][x]
 			if seen[b] {
 				t.Fatalf("duplicate bitmap address $%04X at y=%d x=%d", b, y, x)
 			}
