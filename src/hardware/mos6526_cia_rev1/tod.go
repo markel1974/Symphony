@@ -7,9 +7,9 @@ import (
 
 // TOD represents a Time of Day (TOD) and Alarm functionality with tracking for hours, minutes, seconds, and tenths.
 //
-// The digits are modelled after the real silicon: each digit is a binary counter compared by
+// The digits are modeled after the real silicon: each digit is a binary counter compared by
 // equality (never "> 9"), so a digit written with a non-BCD value ($A-$F) keeps counting in
-// hex until it wraps at its own maximum (VICE testprogs CIA/tod, tod/bcdtest).
+// hex until it wraps at its own maximum (testprogs CIA/tod, tod/bcdtest).
 type TOD struct {
 	*component.BaseComponent
 	reflect        *TODReflect
@@ -45,8 +45,8 @@ func (m *TOD) Setup() error {
 }
 
 // Reset reinitializes the TOD registers (01:00:00.0 AM on MOS 6526), alarm registers, and control flags.
-// The clock starts halted (the real chip stops counting after writing the hour and restarts on
-// a write to 10ths), matching VICE/libsidplayfp power-up state.
+// The clock starts halted (the real chip stops counting after writing the hour and restarts on write to 10ths),
+// matching libsidplayfp power-up state.
 func (m *TOD) Reset() {
 	m.todHalt = true
 	m.tod10ths = 0
@@ -179,22 +179,6 @@ func (m *TOD) Read10ths() uint8 {
 	return v
 }
 
-// freeze copies the current time-of-day values (10ths, seconds, and minutes) into their respective shadow variables.
-func (m *TOD) freeze() {
-	m.todShadow10ths = int(m.tod10ths)
-	m.todShadowSec = int(m.todSec)
-	m.todShadowMin = int(m.todMin)
-	m.todShadowHr = int(m.todHr)
-}
-
-// unfreeze clears the shadow registers for tenths, seconds, and minutes, restoring real-time tracking for these values.
-func (m *TOD) unfreeze() {
-	m.todShadow10ths = -1
-	m.todShadowSec = -1
-	m.todShadowMin = -1
-	m.todShadowHr = -1
-}
-
 // Update processes the TOD counter, increments time fields with equality-comparator carries,
 // and checks if the alarm matches the current TOD time.
 // Returns true if an alarm match occurs, otherwise false.
@@ -251,4 +235,20 @@ func (m *TOD) Update() bool {
 	m.todMin = ml | mh<<4
 	m.todHr = pm | hh<<4 | hl
 	return m.checkAlarmEdge()
+}
+
+// freeze copies the current time-of-day values (10ths, seconds, and minutes) into their respective shadow variables.
+func (m *TOD) freeze() {
+	m.todShadow10ths = int(m.tod10ths)
+	m.todShadowSec = int(m.todSec)
+	m.todShadowMin = int(m.todMin)
+	m.todShadowHr = int(m.todHr)
+}
+
+// unfreeze clears the shadow registers for tenths, seconds, and minutes, restoring real-time tracking for these values.
+func (m *TOD) unfreeze() {
+	m.todShadow10ths = -1
+	m.todShadowSec = -1
+	m.todShadowMin = -1
+	m.todShadowHr = -1
 }

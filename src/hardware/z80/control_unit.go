@@ -16,9 +16,12 @@ import (
 type ControlUnit struct {
 	opContainer        map[uintptr]string
 	opReverseContainer map[string]uintptr
-	modeTable          []func(cpu *Z80) // Mode table for interrupt modes (IM0/IM1/IM2)
+	// Fixed-size array so the uint8 index is provably in bounds and the
+	// compiler elides bounds checks on the hottest dispatch in the emulator.
+	modeTable [256]func(cpu *Z80) // Mode table for interrupt modes (IM0/IM1/IM2)
 
-	// ED instruction table — dispatch for 0xED-prefixed opcodes
+	// ED instruction table — fixed-size array so the uint8 index is provably
+	// in bounds and the compiler elides bounds checks.
 	edTable [256]func(cpu *Z80)
 
 	// Wrapper functions for each micro-op, registered for lookup
@@ -347,15 +350,11 @@ func (er *ControlUnit) GetOpId(fn func(cpu *Z80)) string {
 // CreateOpTable initializes the opcode mode table and returns it.
 func (er *ControlUnit) CreateOpTable() []func(cpu *Z80) {
 	er.CreateModeTable()
-	return er.modeTable
+	return er.modeTable[:]
 }
 
 // CreateModeTable initializes opcode dispatch tables for base and ED-prefixed Z80 instructions.
 func (er *ControlUnit) CreateModeTable() {
-	if er.modeTable == nil {
-		er.modeTable = make([]func(cpu *Z80), 256)
-	}
-
 	// Initialize with instOpINI as default
 	for i := range er.modeTable {
 		er.modeTable[i] = er.GetInstOpINI()
@@ -620,12 +619,12 @@ func (er *ControlUnit) CreateModeTable() {
 
 // GetModeTable returns the Z80 handler function for the mode table entry at index r.
 func (er *ControlUnit) GetModeTable(r uint8) func(cpu *Z80) {
-	return er.modeTable[r]
+	return er.modeTable[r&0xFF]
 }
 
 // GetEdTable returns the ED-prefixed opcode handler for the specified opcode index.
 func (er *ControlUnit) GetEdTable(r uint8) func(cpu *Z80) {
-	return er.edTable[r]
+	return er.edTable[r&0xFF]
 }
 
 // GetInstOpINI returns the initial instruction operation handler used to dispatch the next instruction.

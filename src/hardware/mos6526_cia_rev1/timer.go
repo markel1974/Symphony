@@ -88,25 +88,22 @@ type Timer struct {
 	underflowIn   bool   // symphony:export underflowIn indicates whether the timer underflow input signal is active or not.
 	underflowOut  bool   // symphony:export underflowOut indicates the current state of the underflow output signal for the Timer instance.
 	underflowSync bool   // symphony:export underflowSync latches Timer A underflow for one-cycle cascade sync delay.
-	//countModes         [1 << 8]func(bool) bool
-	//stateFns           [1 << 8]func()
 }
 
 // NewTimer initializes and returns a new Timer instance with the given parentId and suffix.
 // The Timer is set to its default state and its Reset method is called to ensure initialization.
 func NewTimer(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *Timer {
 	m := &Timer{
-		BaseComponent: component.NewBaseComponent(),
-		cr:            0,
-		crNew:         0,
-		crNewPending:  false,
-		timer:         defaultTimerInit,
-		timerLatch:    defaultTimerInit,
-		timerState:    timerStop,
-		countMode:     countModeTick,
-		toggleMode:    false,
-		timerLatchLow: 0,
-		//countFn:            nil,
+		BaseComponent:      component.NewBaseComponent(),
+		cr:                 0,
+		crNew:              0,
+		crNewPending:       false,
+		timer:              defaultTimerInit,
+		timerLatch:         defaultTimerInit,
+		timerState:         timerStop,
+		countMode:          countModeTick,
+		toggleMode:         false,
+		timerLatchLow:      0,
 		cntLevel:           false,
 		cntPulse:           false,
 		reflect:            nil,
@@ -114,28 +111,7 @@ func NewTimer(parent references.IComponent, factory references.IComponentFactory
 		underflowIn:        false,
 		underflowOut:       false,
 		underflowSync:      false,
-		//countModes:         make([]func(bool) bool, 1<<8),
-		//stateFns:           make([]func(), 1<<8),
 	}
-
-	//for i := range m.stateFns {
-	//	m.stateFns[i] = m.timerStateTimerStop
-	//}
-	//m.stateFns[timerStop] = m.timerStateTimerStop
-	//m.stateFns[timerLoadThenStop] = m.timerStateTimerLoadThenStop
-	//m.stateFns[timerCountThenStop] = m.timerStateTimerCountThenStop
-	//m.stateFns[timerCount] = m.timerStateTimerCount
-	//m.stateFns[timerWaitThenCount] = m.timerStateTimerWaitThenCount
-	//m.stateFns[timerLoadThenCount] = m.timerStateTimerLoadThenCount
-	//m.stateFns[timerLoadThenWaitThenCount] = m.timerStateTimerLoadThenWaitThenCount
-
-	//for i := range m.countModes {
-	//	m.countModes[i] = m.countTick
-	//}
-	//m.countModes[countModeTick] = m.countTick
-	//m.countModes[countModeCNT] = m.countCNT
-	//m.countModes[countModeTimerUnderflow] = m.countTimerUnderflow
-	//m.countModes[countModeTimerUnderflowCNT] = m.countTimerUnderflowCNT
 
 	m.BaseComponent.Register(factory, parent, "timer", instance, m, references.IdInternalComponent(label, instance, "Timer"))
 	m.reflect = NewTimerReflect(m)
@@ -171,7 +147,6 @@ func (m *Timer) Reset() {
 	m.countMode = countModeTick
 	m.countModeNew = countModeTick
 	m.toggleMode = false
-	//m.countFn = m.countTick
 	m.cntLevel = false
 	m.cntPulse = false
 	m.underflowIn = false
