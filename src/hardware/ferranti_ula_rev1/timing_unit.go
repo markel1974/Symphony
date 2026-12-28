@@ -60,8 +60,9 @@ type TimingUnit struct {
 	earlyTiming  bool   // false = Late (default), true = Early profile
 	intActive    bool   // true while /INT is asserted (LOW on the socket)
 	intEndHC     uint16 // hcT at which the current /INT pulse ends
-	stallRemain  uint8  // pending contention stall T-states
+	stallRemain  uint8  // contention stall T-states remaining
 	stallPending bool   // a stall is queued (consumed by the next Emulate)
+	cpuStalled   bool   // last CPUStall() state (socket notified on change)
 }
 
 // newTimingUnit creates a timing unit in Late profile, counters at origin.
@@ -78,6 +79,7 @@ func (t *TimingUnit) reset() {
 	t.intEndHC = 0
 	t.stallRemain = 0
 	t.stallPending = false
+	t.cpuStalled = false
 }
 
 // warmReset keeps vc/hcT/fc in place but clears the stall state
@@ -86,6 +88,39 @@ func (t *TimingUnit) reset() {
 func (t *TimingUnit) warmReset() {
 	t.stallRemain = 0
 	t.stallPending = false
+	t.cpuStalled = false
+}
+
+// ---------------------------------------------------------------------------
+// Contention stall (design.md §5.4/§5.5)
+// ---------------------------------------------------------------------------
+
+// requestStall queues a contention stall of n T-states. n==0 is a no-op.
+// The stall is consumed at the start of the next Emulate() call, so the
+// CPU clock freezes for exactly n T-states while audio and /INT keep
+// running (design.md §5.5).
+func (t *TimingUnit) requestStall(n uint8) {
+	if n == 0 {
+		return
+	}
+	t.stallRemain += n
+	t.stallPending = true
+}
+
+// stallStep consumes one T-state of the pending stall and reports whether
+// the CPU clock must remain stopped this T-state. The countdown only starts
+// when a stall is pending; while stalled the hcT/vc/fc counters are frozen
+// (handled in ULA.Emulate).
+func (t *TimingUnit) stallStep() (stalled bool) {
+	if t.stallPending {
+		t.stallPending = false
+	}
+	if t.stallRemain == 0 {
+		return false
+	}
+	t.stallRemain--
+	stalled = true
+	return true
 }
 
 // ---------------------------------------------------------------------------

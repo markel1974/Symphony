@@ -73,18 +73,22 @@ func TestTimingScanlineBoundary(t *testing.T) {
 // /INT generation
 // ---------------------------------------------------------------------------
 
-// fakeIntSocket records /INT assertions.
+// fakeIntSocket records /INT assertions and CPU stall edges.
 type fakeIntSocket struct {
-	irqTriggered int
-	irqCleared   int
-	vBlankCount  int
-	stallCalls   int
+	irqTriggered  int
+	irqCleared    int
+	vBlankCount   int
+	stallCalls    int
+	cpuStallState bool
 }
 
-func (s *fakeIntSocket) IRQTrigger()   { s.irqTriggered++ }
-func (s *fakeIntSocket) IRQClear()     { s.irqCleared++ }
-func (s *fakeIntSocket) CPUStall(bool) {}
-func (s *fakeIntSocket) VBlank()       { s.vBlankCount++ }
+func (s *fakeIntSocket) IRQTrigger() { s.irqTriggered++ }
+func (s *fakeIntSocket) IRQClear()   { s.irqCleared++ }
+func (s *fakeIntSocket) CPUStall(stall bool) {
+	s.stallCalls++
+	s.cpuStallState = stall
+}
+func (s *fakeIntSocket) VBlank() { s.vBlankCount++ }
 
 // TestTimingInterruptLate verifies the Late profile /INT pulse:
 // asserted at (vc=248, hcT=0), released after 32 T-states.

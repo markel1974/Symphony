@@ -238,11 +238,11 @@ func (u *ULA) rebuildRouting() {
 
 // SetROMCS enables/disables the ROM chip select. Triggers a routing rebuild
 // only when the value actually changes (change detection).
-func (u *ULA) SetROMCS(romcs bool) {
-	if u.romCS == romcs {
+func (u *ULA) SetROMCS(romCS bool) {
+	if u.romCS == romCS {
 		return
 	}
-	u.romCS = romcs
+	u.romCS = romCS
 	u.rebuildRouting()
 }
 
@@ -322,14 +322,22 @@ func (u *ULA) WriteDirect(addr uint16, value uint8) {
 	u.memWrite[addr>>14](addr, value)
 }
 
-// Read performs a memory read through the ULA routing tables.
+// Read performs a memory read through the ULA routing tables, requesting
+// the memory contention stall for the current T-state (design.md §5.4).
+// ReadDirect bypasses contention and is used by the Z80 bus for direct
+// memory access.
 func (u *ULA) Read(addr uint16) uint8 {
+	// Contention stall request: hcT/vc are frozen while a stall is pending,
+	// so the current values are stable across the access.
+	u.timing.requestStall(u.contention.MemDelay(u.timing.hcT))
 	return u.memRead[addr>>14](addr)
 }
 
-// Write performs a memory write through the ULA routing tables, then
-// dispatches any registered write triggers for the address.
+// Write performs a memory write through the ULA routing tables (with
+// contention stall), then dispatches any registered write triggers for the
+// address. WriteDirect bypasses contention.
 func (u *ULA) Write(addr uint16, value uint8) {
+	u.timing.requestStall(u.contention.MemDelay(u.timing.hcT))
 	u.memWrite[addr>>14](addr, value)
 	if u.memWriteHasTriggers && u.wTriggers.Len() > 0 {
 		u.wTriggers.Exec(addr, value)
@@ -408,13 +416,17 @@ func (u *ULA) WritePort(port uint16, value uint8) {
 	// Writes to $FF with no external device: no effect.
 }
 
-// In reads a byte from an I/O port (Z80 IN instruction path).
+// In reads a byte from an I/O port (Z80 IN instruction path), with I/O
+// contention on even ports in the $4000-$7FFF range (design.md §5.4).
 func (u *ULA) In(port uint16) uint8 {
+	u.timing.requestStall(u.contention.IODelay(PortMode(port), u.timing.hcT))
 	return u.ReadPort(port)
 }
 
-// Out writes a byte to an I/O port (Z80 OUT instruction path).
+// Out writes a byte to an I/O port (Z80 OUT instruction path), with the
+// same I/O contention rules as In.
 func (u *ULA) Out(port uint16, value uint8) {
+	u.timing.requestStall(u.contention.IODelay(PortMode(port), u.timing.hcT))
 	u.WritePort(port, value)
 }
 
@@ -423,10 +435,12 @@ func (u *ULA) InterruptAcknowledge(vector uint16) uint8 {
 	return 0xFF // no daisy-chained interrupt devices on the ULA
 }
 
-// IsCPUClockStopped reports whether the CPU clock is currently stopped
-// (contention wait states; always false in Fase 5).
+// IsCPUClockStopped reports whether the CPU clock is currently stopped by
+// a pending contention stall (master loop gating: while true the Z80 must
+// not be clocked).
 func (u *ULA) IsCPUClockStopped() bool {
-	return false
+	t := u.timing
+	return t.stallPending || t.stallRemain > 0
 }
 
 // IsIRQActive reports whether an interrupt is currently asserted.
@@ -606,70 +620,80 @@ func (u *ULA) updateAudioDAC() {
 //     drives memory accesses directly through Read/Write/In/Out
 //  3. audio accumulate
 //  4. counter advance (hcT/vc/fc) with per-line state updates on vc wrap
+//
+// Important: the ULA's raster engine, video fetches, audio generation, and
+// /INT scheduling run independently of CPU stalls. When the CPU is stalled
+// due to contention, the ULA continues advancing at 3.5 MHz; only the CPU
+// clock is gated by IsCPUClockStopped() in the board master loop.
 func (u *ULA) Emulate() {
 	t := u.timing
 	u.tStateCount++
 
-	// --- 1. stall countdown / /INT line management -----------------------
-	if t.stallPending {
-		t.stallPending = false
-		t.stallRemain = 1 // stall consumes one T-state before resuming
+	// 1. stall countdown --------------------------------------------
+	// The stall countdown runs first: a stall queued by the previous T-state
+	// (memory/I-O contention) holds the CPU for stallRemain T-states.
+	// The ULA counters, /INT, audio, and video all keep advancing — the
+	// CPU is the one that waits (design.md §5.5).
+	stallActive := t.stallStep()
+
+	// 2. /INT line management ---------------------------------------
+	// /INT is generated at (vc=248, hcT=intStart..intStart+31): asserted LOW
+	// for 32 T-states (design.md §5.6). It runs even while stalled.
+	if t.intShouldStart(t.vc, t.hcT) {
+		t.intActive = true
+		t.intEndHC = t.hcT + interruptWidth
+		u.irqPending = true
+		if u.socket != nil {
+			u.socket.IRQTrigger()
+		}
+		u.vBlankPending = true
 	}
-	if t.stallRemain > 0 {
-		t.stallRemain--
-		// While stalled the ULA does not advance its counters; audio and
-		// /INT still run (the CPU is frozen, not the ULA).
-	} else {
-		// /INT generation (design.md §5.6): asserted LOW 32 T-states at
-		// (vc=248, hcT=intStart..intStart+31).
-		if t.intShouldStart(t.vc, t.hcT) {
-			t.intActive = true
-			t.intEndHC = t.hcT + interruptWidth
-			u.irqPending = true
-			if u.socket != nil {
-				u.socket.IRQTrigger()
-			}
-			u.vBlankPending = true
+	if t.intShouldEnd(t.hcT) {
+		t.intActive = false
+		if u.socket != nil {
+			u.socket.IRQClear()
 		}
-		if t.intShouldEnd(t.hcT) {
-			t.intActive = false
-			if u.socket != nil {
-				u.socket.IRQClear()
-			}
-		}
-
-		// --- 2. NZB slot dispatch: Fase 7 hook (currLinePhases) --------
-
-		// --- 3. audio accumulate ----------------------------------------
-		u.accumulateAudio()
 	}
 
-	// --- 4. counter advance ----------------------------------------------
-	if t.stallRemain == 0 && !t.stallPending {
-		t.hcT++
-		if t.hcT >= hcMax {
-			t.hcT = 0
-			t.vc++
-			if t.vc >= vcMax {
-				t.vc = 0
-				t.fc = (t.fc + 1) & 31
-				t.frameCount++
-				u.frameCount = t.frameCount
-				// Flash inverts every 16 frames (design.md §5):
-				// frames 0-15 => phase 0 (inactive), 16-31 => phase 1
-				// (active), 32-47 => phase 0, ...
-				u.flashActive = ((t.frameCount / flashPeriod) % 2) == 1
-				// VBlank notification once per frame.
-				if u.vBlankPending {
-					u.vBlankPending = false
-					if u.socket != nil {
-						u.socket.VBlank()
-					}
+	// 3. CPU stall notification -------------------------------------
+	// The board master loop gates the Z80 clock with IsCPUClockStopped();
+	// the socket edge notifies any direct listener (e.g. test harness).
+	if stallActive != t.cpuStalled {
+		t.cpuStalled = stallActive
+		if u.socket != nil {
+			u.socket.CPUStall(stallActive)
+		}
+	}
+
+	// 4. NZB slot dispatch: Fase 7 hook (currLinePhases) ------------
+
+	// 5. audio accumulate -------------------------------------------
+	u.accumulateAudio()
+
+	// 6. counter advance (never frozen — ULA keeps running) ---------
+	t.hcT++
+	if t.hcT >= hcMax {
+		t.hcT = 0
+		t.vc++
+		if t.vc >= vcMax {
+			t.vc = 0
+			t.fc = (t.fc + 1) & 31
+			t.frameCount++
+			u.frameCount = t.frameCount
+			// Flash inverts every 16 frames (design.md §5):
+			// frames 0-15 => phase 0 (inactive), 16-31 => phase 1
+			// (active), 32-47 => phase 0, ...
+			u.flashActive = ((t.frameCount / flashPeriod) % 2) == 1
+			// VBlank notification once per frame.
+			if u.vBlankPending {
+				u.vBlankPending = false
+				if u.socket != nil {
+					u.socket.VBlank()
 				}
 			}
-			// Per-line state: contention rows follow vc.
-			u.contention.updateRow(t.vc)
 		}
+		// Per-line state: contention rows follow vc.
+		u.contention.updateRow(t.vc)
 	}
 }
 

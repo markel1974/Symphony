@@ -144,11 +144,21 @@ func (r *rasterBeam) RenderLine() {
 
 // renderAttrByte renders one attribute byte (8 pixels) at column x into the
 // scanline buffer, applying the horizontal scale factor.
+//
+// Flash (design.md §4.3): when the flash bit (bit 7) is set and the ULA
+// flash phase is active, ink and paper are swapped for the whole attribute
+// (a 16-frame period, half of it inverted).
 func (r *rasterBeam) renderAttrByte(x int, attr uint8, bitmap uint8, borderRGBA uint32) {
 	// Ink: bits 0..2, paper: bits 3..5, bright: bit 6, flash: bit 7.
 	ink := attr & 0x07
 	paper := (attr >> 3) & 0x07
 	bright := (attr >> 6) & 0x01
+	flash := (attr >> 7) & 0x01
+
+	// Flash active: swap ink and paper colors.
+	if flash == 1 && r.ula.flashActive {
+		ink, paper = paper, ink
+	}
 
 	inkRGBA := paletteColor(ink | bright<<3)
 	paperRGBA := paletteColor(paper | bright<<3)
