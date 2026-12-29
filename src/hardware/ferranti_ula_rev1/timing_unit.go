@@ -71,10 +71,14 @@ func NewTimingUnit() *TimingUnit {
 	return &TimingUnit{}
 }
 
-// reset zeroes all counters (used by Reset: realign vc/hcT/fc at origin).
+// reset realigns the counters on the /INT origin (design.md §4.4, D5):
+// (vc=248, hcT=0) for Late, (vc=248, hcT=1) for Early, so the first
+// Emulate() after Reset() is tFrame = 0 (the /INT falling edge), as the ZX
+// Spectrum test suites assume. NewTimingUnit leaves the counters at (0,0):
+// the board performs the power-on Reset().
 func (t *TimingUnit) reset() {
-	t.hcT = 0
-	t.vc = 0
+	t.hcT = t.intStartHC()
+	t.vc = interruptLine
 	t.fc = 0
 	t.frameCount = 0
 	t.intActive = false
@@ -100,7 +104,7 @@ func (t *TimingUnit) warmReset() {
 // resetWithStallClear clears the stall state and notifies the socket if the
 // CPU was previously stalled (so the master loop resumes the CPU clock).
 func (t *TimingUnit) resetWithStallClear(socket references.IFerrantiULASocket) {
-	if socket != nil && t.cpuStalled {
+	if t.cpuStalled {
 		socket.CPUStall(false)
 	}
 	t.reset()
@@ -109,7 +113,7 @@ func (t *TimingUnit) resetWithStallClear(socket references.IFerrantiULASocket) {
 // warmResetWithStallClear clears the stall state (keeping counters in place)
 // and notifies the socket if the CPU was previously stalled.
 func (t *TimingUnit) warmResetWithStallClear(socket references.IFerrantiULASocket) {
-	if socket != nil && t.cpuStalled {
+	if t.cpuStalled {
 		socket.CPUStall(false)
 	}
 	t.warmReset()
@@ -175,11 +179,8 @@ func (t *TimingUnit) intShouldEnd(hcT uint16) bool {
 	return t.intActive && hcT == t.intEndHC
 }
 
-// ---------------------------------------------------------------------------
-// Frame advance helpers
-// ---------------------------------------------------------------------------
-
-// frameOf returns the 16-frame flash phase (0..15) of the current frame.
-func (t *TimingUnit) flashPhase() uint8 {
-	return uint8(t.frameCount % flashPeriod)
+// flashActive reports the flash phase driven by the field counter
+// (design.md §5.5: fc >> 4): frames 0..15 inactive, 16..31 active.
+func (t *TimingUnit) flashActive() bool {
+	return t.fc&flashPeriod != 0
 }

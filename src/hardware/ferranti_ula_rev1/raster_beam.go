@@ -1,9 +1,5 @@
 package ferranti_ula_rev1
 
-import (
-	"github.com/markel1974/symphony/src/references"
-)
-
 // Video geometry (PAL ZX Spectrum):
 //   - 69888 T-states per frame, 224 T-states per scanline.
 //   - 312 total lines, 192 visible lines.
@@ -75,93 +71,13 @@ func paletteColor(idx uint8) uint32 {
 	return packRGBA(ri, gi, bi, 0xFF)
 }
 
-// Border color helpers: the 3-bit border value maps to the same color
-// encoding as the palette (design.md: bit0=blue, bit1=red, bit2=green,
-// level 0xD8).
-func borderR(v uint8) uint8 {
-	if v&2 == 2 {
-		return 0xD8
+// zxPalette is the static 16-colour LUT (packed RGBA), built once from
+// paletteColor so the table and the helper can never diverge.
+// Index: bit 3 = bright, bit 2 = green, bit 1 = red, bit 0 = blue. The
+// border uses entries 0..7 (border is never bright).
+var zxPalette = func() (p [16]uint32) {
+	for i := range p {
+		p[i] = paletteColor(uint8(i))
 	}
-	return 0
-}
-
-func borderG(v uint8) uint8 {
-	if v&4 == 4 {
-		return 0xD8
-	}
-	return 0
-}
-
-func borderB(v uint8) uint8 {
-	if v&1 == 1 {
-		return 0xD8
-	}
-	return 0
-}
-
-// fillScanline fills the buffer with the given packed RGBA color.
-func fillScanline(buf []uint8, color uint32) {
-	r := byte(color)
-	g := byte(color >> 8)
-	b := byte(color >> 16)
-	a := byte(color >> 24)
-	for i := 0; i < len(buf); i += 4 {
-		buf[i] = r
-		buf[i+1] = g
-		buf[i+2] = b
-		buf[i+3] = a
-	}
-}
-
-// RasterBeam renders one scanline at a time, driven by the T-state machine.
-type RasterBeam struct {
-	display        references.IDisplayBuffer         // Display output
-	vRamBitmapAddr [videoHeight][attrsPerLine]uint16 // Static LUT
-	vRamAttrAddr   [videoHeight][attrsPerLine]uint16 // Static LUT
-	palette        [16]uint32                        // Static LUT packed RGBA (R,G,B,A little-endian in memory)
-	line           int                               //	 Current position 0..311 (V counter domain)
-}
-
-// NewRasterBeam creates the raster engine, attaches the display buffer, and
-// builds the static LUTs. The display is assigned at construction so the
-// raster engine can never hold a nil buffer (SetArray dereferences it).
-func NewRasterBeam(display references.IDisplayBuffer) *RasterBeam {
-	r := &RasterBeam{display: display}
-	r.buildLUTs()
-	return r
-}
-
-// buildLUTs precomputes the VRAM address permutation and the palette.
-func (r *RasterBeam) buildLUTs() {
-	// Palette: PAL 16-color ZX Spectrum, built via paletteColor so the
-	// static table and the on-the-fly helper can never diverge.
-	// Index: bit 3 = bright, bit 2 = green, bit 1 = red, bit 0 = blue.
-	for i := 0; i < 16; i++ {
-		r.palette[i] = paletteColor(uint8(i))
-	}
-	// VRAM address permutation LUTs (design.md §4.3).
-	// BitmapAddr(y, col) = 0x4000 | ((y & 0xC0) << 5) | ((y & 0x07) << 8) | ((y & 0x38) << 2) | col
-	// AttrAddr(y, col)   = 0x5800 | ((y >> 3) << 5) | col
-	for y := 0; y < videoHeight; y++ {
-		for x := 0; x < attrsPerLine; x++ {
-			// Bitmap: 0 1 0 | Y7 Y6 | Y2 Y1 Y0 | Y5 Y4 Y3 | X4 X3 X2 X1 X0
-			bitmap := uint16(y&0xC0)<<5 | uint16(y&0x07)<<8 | uint16(y&0x38)<<2 | uint16(x)
-			r.vRamBitmapAddr[y][x] = 0x4000 | bitmap
-			r.vRamAttrAddr[y][x] = 0x5800 | uint16(y>>3)<<5 | uint16(x) // Attributes: linear layout.
-		}
-	}
-}
-
-// StartFrame resets the per-frame render state.
-func (r *RasterBeam) StartFrame() {
-	r.line = 0
-}
-
-// Reset restores the raster engine to its power-on state.
-func (r *RasterBeam) Reset() {
-	r.StartFrame()
-}
-
-func (r *RasterBeam) SetArray(idx int, data []uint8, width int) {
-	r.display.SetArray(idx, data, width)
-}
+	return p
+}()

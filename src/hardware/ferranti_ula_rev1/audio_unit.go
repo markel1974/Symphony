@@ -20,9 +20,10 @@ type AudioUnit struct {
 	earInput uint8 // ear input level (bit 4 of $FE write)
 	tapeIn   uint8 // tape input level (SetTapeIn)
 
-	// Audio: 1-bit beeper, 4-level DAC. audioDAC is kept for inspection;
-	// the actual level is recomputed in Emulate() from (ear, mic, tapeIn).
-	audioDAC [8]float32
+	// audioLevel is the analog level of the 1-bit beeper DAC for the
+	// current (ear, mic, tapeIn), precomputed on every input change so the
+	// per-T-state accumulator does no arithmetic on it (design.md §5.5).
+	audioLevel float32
 	// audioAcc accumulates the decimated fractional residue.
 	audioAcc   float32
 	audioCount int
@@ -33,7 +34,9 @@ type AudioUnit struct {
 	audioBuffer [882]float32
 	audioFill   int
 
-	earFeedbackLUT [3][256][2]uint8
+	// earFeedbackLUT[issue][mic]: bit 6 of port $FE reads. It does not
+	// depend on the port high byte, so no 256-entry dimension.
+	earFeedbackLUT [3][2]uint8
 }
 
 // NewAudioUnit creates an AudioUnit that writes rendered audio to the provided player.
@@ -49,7 +52,7 @@ func (u *AudioUnit) Reset() {
 	u.earInput = 0
 	u.tapeIn = 0
 	u.RebuildEarFeedback()
-	u.updateAudioDAC()
+	u.updateAudioLevel()
 	u.audioAcc = 0
 	u.audioCount = 0
 	u.audioPhaseAcc = 0
@@ -64,21 +67,19 @@ func (u *AudioUnit) Reset() {
 //	Issue 3/4: EAR bit (6) = ear OR tapeIn  (mic-independent)
 func (u *AudioUnit) RebuildEarFeedback() {
 	for issue := 0; issue < 3; issue++ {
-		for hi := 0; hi < 256; hi++ {
-			for mic := 0; mic < 2; mic++ {
-				var earBit uint8
-				switch issue {
-				case 0: // Issue 2
-					if u.earInput == 1 || mic == 1 || u.tapeIn == 1 {
-						earBit = 0x40
-					}
-				default: // Issue 3 / 4
-					if u.earInput == 1 || u.tapeIn == 1 {
-						earBit = 0x40
-					}
+		for mic := 0; mic < 2; mic++ {
+			var earBit uint8
+			switch issue {
+			case 0: // Issue 2
+				if u.earInput == 1 || mic == 1 || u.tapeIn == 1 {
+					earBit = 0x40
 				}
-				u.earFeedbackLUT[issue][hi][mic] = earBit
+			default: // Issue 3 / 4
+				if u.earInput == 1 || u.tapeIn == 1 {
+					earBit = 0x40
+				}
 			}
+			u.earFeedbackLUT[issue][mic] = earBit
 		}
 	}
 }
@@ -89,14 +90,14 @@ func (u *AudioUnit) SetMicEarIn(value uint8) {
 	u.micInput = (value >> 3) & 1
 	u.earInput = (value >> 4) & 1
 	u.RebuildEarFeedback()
-	u.updateAudioDAC()
+	u.updateAudioLevel()
 }
 
 // SetTapeIn sets the tape input level (logical level: 1 = tape signal present).
 func (u *AudioUnit) SetTapeIn(value uint8) {
 	u.tapeIn = value & 1
 	u.RebuildEarFeedback()
-	u.updateAudioDAC()
+	u.updateAudioLevel()
 }
 
 // GetTapeIn returns the current tape input level.
@@ -109,39 +110,27 @@ func (u *AudioUnit) GetMicIn() uint8 {
 	return u.micInput
 }
 
-// GetEarFeedback returns the precomputed EAR feedback bit for issueIdx, hi, and the current mic input.
-func (u *AudioUnit) GetEarFeedback(issueIdx, hi uint8) uint8 {
-	return u.earFeedbackLUT[issueIdx][hi][u.micInput]
+// GetEarFeedback returns the precomputed EAR feedback bit (bit 6) for the
+// board issue index (0 = Issue 2, 1 = Issue 3, 2 = Issue 4) and the current
+// mic input.
+func (u *AudioUnit) GetEarFeedback(issueIdx uint8) uint8 {
+	return u.earFeedbackLUT[issueIdx][u.micInput]
 }
 
-// UpdateAudioDAC recomputes the DAC level from (ear, mic, tapeIn) and
-// pushes any pending audio chunk to the renderer.
-func (u *AudioUnit) updateAudioDAC() {
-	idx := 0
+// updateAudioLevel recomputes the DAC level from (ear, mic, tapeIn):
+// 4-level mapping (design.md §4.7): ear +0.33, mic +0.33, tape +0.34.
+func (u *AudioUnit) updateAudioLevel() {
+	var level float32
 	if u.earInput == 1 {
-		idx |= 1
+		level += 0.33
 	}
 	if u.micInput == 1 {
-		idx |= 2
+		level += 0.33
 	}
 	if u.tapeIn == 1 {
-		idx |= 4
+		level += 0.34
 	}
-	// 4-level DAC mapping (per design.md §4.7):
-	//   none high:    0.0 (silence)
-	//   one high:     +0.33
-	//   two high:     +0.66
-	//   three high:   +1.0
-	switch idx {
-	case 0:
-		u.audioDAC[0] = 0.0
-	case 1, 2, 4:
-		u.audioDAC[idx&7] = 0.33
-	case 3, 5, 6:
-		u.audioDAC[idx&7] = 0.66
-	default:
-		u.audioDAC[7] = 1.0
-	}
+	u.audioLevel = level
 }
 
 // AccumulateAudio performs the decimation of the T-rate square wave into
@@ -154,19 +143,7 @@ func (u *AudioUnit) updateAudioDAC() {
 // frequency (79 or 80 T-states per sample in the correct ratio) with no
 // floating-point drift.
 func (u *AudioUnit) AccumulateAudio() {
-	// Current DAC level for this T-state.
-	level := u.audioDAC[0]
-	if u.earInput == 1 {
-		level += 0.33
-	}
-	if u.micInput == 1 {
-		level += 0.33
-	}
-	if u.tapeIn == 1 {
-		level += 0.34
-	}
-
-	u.audioAcc += level
+	u.audioAcc += u.audioLevel
 	u.audioCount++
 	// Integer phase accumulation: the sample window ends when the phase reaches 3500000 (79.365... T-states of the 3.5 MHz clock).
 	u.audioPhaseAcc += audioPhaseInc

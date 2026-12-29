@@ -41,7 +41,6 @@ type ULA struct {
 	rom                 references.IFerrantiULARom
 	extIO               references.IFerrantiULAExternalIO
 	wTriggers           *WriteTriggers
-	raster              *RasterBeam
 	videoUnit           *VideoUnit // Fetch sequencer 8-T-state (design.md §5.3)
 	audioUnit           *AudioUnit
 	keyboardUnit        *KeyboardUnit
@@ -49,7 +48,6 @@ type ULA struct {
 	contention          *ContentionUnit
 	memRead             [4]func(uint16) uint8  // routing tables (rebuilt only on configuration change)
 	memWrite            [4]func(uint16, uint8) // routing tables (rebuilt only on configuration change)
-	readHook            func(uint16, uint8)    // when non-nil, observes every memory read performed through untouched
 	memWriteHasTriggers bool                   // is set when any write path may dispatch to registered write triggers (checked once per write, outside the loop).
 	is128K              bool                   // Configuration
 	romCS               bool                   // Configuration
@@ -70,21 +68,12 @@ func NewULA(parent references.IComponent, factory references.IComponentFactory, 
 		romCS:           true,  // ROM chip enabled by default
 		floatingBusByte: 0xFF,
 	}
-
-	// Register first so GetFactory() is valid for the rest of the
-	// constructor (VIC pattern: Register before any GetFactory use).
 	ula.BaseComponent.Register(factory, parent, Identifier(), instance, ula, references.IdIFerrantiULA(ula, label, instance))
-
+	display := ula.GetFactory().GetIDisplayBuffer()
 	player := ula.GetFactory().GetIAudioRender()
-
-	// Fase 6: timing and contention engines
 	ula.timing = NewTimingUnit()
 	ula.contention = newContentionUnit()
-	// Raster beam before videoUnit: NewVideoUnit stores the raster and the
-	// pipeline commits through raster.SetArray, so it must be valid. The
-	// display buffer comes from the factory (VIC pattern) so it is never nil.
-	ula.raster = NewRasterBeam(ula.GetFactory().GetIDisplayBuffer())
-	ula.videoUnit = NewVideoUnit(ula, ula.timing, ula.raster)
+	ula.videoUnit = NewVideoUnit(ula, ula.timing, display)
 	ula.audioUnit = NewAudioUnit(player)
 	ula.keyboardUnit = NewKeyboardUnit()
 
@@ -135,20 +124,21 @@ func (u *ULA) EmulationRequired() bool {
 	return true
 }
 
-// Reset performs a cold reset: keyboard released, port state cleared,
-// interrupts inactive, timing counters realigned at origin (design.md §4.4).
+// Reset performs a cold (power-on) reset: keyboard released, port state
+// cleared, interrupts inactive, timing counters realigned on the /INT origin
+// (vc=248, hcT=0 Late / 1 Early) so the first Emulate() is tFrame = 0
+// (design.md §4.4, D5).
 func (u *ULA) Reset() {
 	u.keyboardUnit.Reset()
 	u.audioUnit.Reset()
 	u.irqPending = false
-	// Timing: realign vc/hcT/fc at origin and clear stalls (notify socket if CPU was stalled).
+	u.vBlankPending = false
+	// Timing: realign on the /INT origin and clear stalls (notify socket if CPU was stalled).
 	u.timing.resetWithStallClear(u.socket)
-	u.timing.frameCount = 0
 
-	u.contention.updateRow(0)
+	u.contention.updateRow(u.timing.vc)
 	u.socket.IRQClear()
-	u.raster.Reset()
-	u.videoUnit.Reset()
+	u.videoUnit.Reset() // after timing: selects the border row for the new vc
 }
 
 // SetTapeIn sets the tape input level and updates audio and EAR feedback state.
@@ -166,29 +156,37 @@ func (u *ULA) SetKey(keyIndex uint8, pressed bool) {
 	u.keyboardUnit.SetKey(keyIndex, pressed)
 }
 
-// WarmReset performs a warm reset (keeps configuration and timing counters
-// in place, clears volatile state and pending stalls — design.md §9.2).
+// WarmReset performs a warm reset (design.md §4.4): the real chip has no
+// /RESET pin, so hcT/vc/fc, the video latches in flight, the border and the
+// /INT line keep running; only the CPU stall is cleared (CLKCPU released).
 func (u *ULA) WarmReset() {
-	u.irqPending = false
 	u.timing.warmResetWithStallClear(u.socket)
-	u.raster.Reset()
-	u.videoUnit.Reset()
 }
 
 // ---------------------------------------------------------------------------
-// NZB memory routing
+// memory routing
 // ---------------------------------------------------------------------------
 
 // rebuildRouting recompiles the memRead/memWrite dispatch tables. Called on
-// construction and whenever ROMCS/128K configuration changes.
+// construction and whenever ROMCS/128K configuration changes: the routing
+// decisions (ROMCS, 128K banking) live here, not in the per-access path.
+// RAM and ROM are attached by the board (SetRAM/SetROM) before emulation.
 func (u *ULA) rebuildRouting() {
 	for i := range u.memRead {
 		u.memRead[i] = u.ramRead
 		u.memWrite[i] = u.ramWrite
 	}
 	// Bank 0 ($0000-$3FFF): ROM when selected, floating bus otherwise.
-	u.memRead[0] = u.romRead
+	u.memRead[0] = u.floatingRead
+	if u.romCS {
+		u.memRead[0] = u.romRead
+	}
 	u.memWrite[0] = u.romWrite
+	// Bank 1 ($4000-$7FFF): banked RAM in 128K mode.
+	if u.is128K {
+		u.memRead[1] = u.ramBankRead
+		u.memWrite[1] = u.ramBankWrite
+	}
 	// The trigger flag reflects the registered triggers, not the routing:
 	// a ROMCS change must not silence triggers already installed.
 	u.memWriteHasTriggers = u.wTriggers.Len() > 0
@@ -204,12 +202,13 @@ func (u *ULA) SetROMCS(romCS bool) {
 	u.rebuildRouting()
 }
 
-// romRead serves a read from bank 0: the ROM when selected, floating bus
-// otherwise.
+// romRead serves a read from bank 0 when ROMCS selects the ROM.
 func (u *ULA) romRead(addr uint16) uint8 {
-	if u.romCS && u.rom != nil {
-		return u.rom.Read(addr)
-	}
+	return u.rom.Read(addr)
+}
+
+// floatingRead serves a read from bank 0 when the ROM is deselected.
+func (u *ULA) floatingRead(addr uint16) uint8 {
 	return u.floatingBusByte
 }
 
@@ -218,28 +217,24 @@ func (u *ULA) romWrite(addr uint16, value uint8) {
 	// Writes to the ROM region are ignored by the hardware.
 }
 
-// ramRead serves a read from the RAM banks. In 128K mode, addresses in
-// $4000-$7FFF are served from the currently selected bank.
+// ramRead serves a read from unbanked RAM.
 func (u *ULA) ramRead(addr uint16) uint8 {
-	if u.ram == nil {
-		return u.floatingBusByte
-	}
-	if u.is128K && addr < 0x8000 && addr >= 0x4000 {
-		return u.ram.Read(u.bankOffset() | addr)
-	}
 	return u.ram.Read(addr)
 }
 
-// ramWrite serves a write to the RAM banks.
+// ramWrite serves a write to unbanked RAM.
 func (u *ULA) ramWrite(addr uint16, value uint8) {
-	if u.ram == nil {
-		return
-	}
-	if u.is128K && addr < 0x8000 && addr >= 0x4000 {
-		u.ram.Write(u.bankOffset()|addr, value)
-		return
-	}
 	u.ram.Write(addr, value)
+}
+
+// ramBankRead serves $4000-$7FFF in 128K mode from the selected bank.
+func (u *ULA) ramBankRead(addr uint16) uint8 {
+	return u.ram.Read(u.bankOffset() | addr)
+}
+
+// ramBankWrite serves $4000-$7FFF writes in 128K mode to the selected bank.
+func (u *ULA) ramBankWrite(addr uint16, value uint8) {
+	u.ram.Write(u.bankOffset()|addr, value)
 }
 
 // bankOffset returns the physical offset of the active 128K bank.
@@ -251,7 +246,11 @@ func (u *ULA) bankOffset() uint16 {
 
 // Set128K enables or disables the 128K memory model (7K010E-5 variant).
 func (u *ULA) Set128K(enable bool) {
+	if u.is128K == enable {
+		return
+	}
 	u.is128K = enable
+	u.rebuildRouting()
 }
 
 // Is128K reports whether the 128K memory model is enabled.
@@ -292,11 +291,7 @@ func (u *ULA) ReadDirectAttribute(y uint16, col uint16) uint8 {
 // ReadDirect performs an uncached read bypassing contention (used by the
 // Z80 bus in Fase 7 for direct memory access).
 func (u *ULA) ReadDirect(addr uint16) uint8 {
-	v := u.memRead[addr>>14](addr)
-	if u.readHook != nil {
-		u.readHook(addr, v)
-	}
-	return v
+	return u.memRead[addr>>14](addr)
 }
 
 // WriteDirect performs an uncached write bypassing contention.
@@ -314,11 +309,7 @@ func (u *ULA) WriteDirect(addr uint16, value uint8) {
 // memory access.
 func (u *ULA) Read(addr uint16) uint8 {
 	u.requestMemContention(addr)
-	v := u.memRead[addr>>14](addr)
-	if u.readHook != nil {
-		u.readHook(addr, v)
-	}
-	return v
+	return u.memRead[addr>>14](addr)
 }
 
 // Write performs a memory write through the ULA routing tables (with
@@ -357,6 +348,7 @@ func (u *ULA) SetWriteTrigger(addr uint16, trigger func(uint8)) {
 // RemoveRamTrigger removes every callback registered for the given address.
 func (u *ULA) RemoveRamTrigger(addr uint16) {
 	u.wTriggers.RemoveByAddress(addr)
+	u.memWriteHasTriggers = u.wTriggers.Len() > 0
 }
 
 // ---------------------------------------------------------------------------
@@ -374,7 +366,7 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 	hi := uint8(port >> 8)
 	if lo&1 == 0 {
 		// Even port ($FE and friends): keyboard matrix + EAR + MIC.
-		result := uint8(0xA0) // bits 7, 5 and 0 always read high
+		result := uint8(0xA0) // bits 7 and 5 always read high
 		// EAR feedback in bit 6 (board issue dependent, LUT-driven).
 		// LUT index: issue 2 -> 0, issue 3 -> 1, issue 4 -> 2 (clamped).
 		issueIdx := u.boardIssue
@@ -383,7 +375,7 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 		} else if issueIdx > 4 {
 			issueIdx = 4
 		}
-		result |= u.audioUnit.GetEarFeedback(issueIdx-2, hi)
+		result |= u.audioUnit.GetEarFeedback(issueIdx - 2)
 		// Keyboard matrix: AND of selected rows.
 		result |= u.keyboardUnit.GetScanKey(hi)
 		return result
@@ -533,16 +525,18 @@ func (u *ULA) Emulate() {
 	// attributi VRAM nei T-state corretti. Solo per linee visibili (vc < 192).
 	// La finestra di fetch è hcT = 0..127: b = hcT>>3 vale 0..15 e il
 	// sequencer scarta b >= 16 (coda hcT 128..131, bordo e HSync non fetch).
-	// StartLine riempie il buffer con il bordo: va fatto per TUTTE le righe
-	// (bordo incluso, vc >= visibleLines), altrimenti CommitLine pusha il
-	// residuo della riga precedente.
-	if t.hcT == 0 {
-		u.videoUnit.StartLine()
-	}
+	// Il bordo è emesso T-state per T-state con il colore corrente
+	// (design.md §5.2): un OUT $FE a metà riga cambia il colore dal pixel
+	// successivo. A fine hcT 155 il bordo DX è completo: commit della riga.
 	if t.vc < visibleLines {
 		b := t.hcT >> 3    // Blocco corrente
 		phase := t.hcT & 7 // Fase nel microciclo (0..7)
 		u.videoUnit.FetchPhase(phase, b)
+	}
+	u.videoUnit.EmitBorder(t.hcT)
+	if t.hcT == commitHC {
+		// Il mapping vc→riga framebuffer vive in CommitLine.
+		u.videoUnit.CommitLine()
 	}
 
 	// 5. audio accumulate -------------------------------------------
@@ -552,29 +546,22 @@ func (u *ULA) Emulate() {
 	t.hcT++
 	if t.hcT >= hcMax {
 		t.hcT = 0
-		// Fine riga: committa il buffer (righe attive E bordo). Il mapping
-		// vc→riga framebuffer vive in CommitLine, che legge t.vc prima
-		// dell'incremento.
-		u.videoUnit.CommitLine()
 		t.vc++
 		if t.vc >= vcMax {
 			t.vc = 0
 			t.fc = (t.fc + 1) & 31
 			t.frameCount++
-			//u.frameCount = t.frameCount
-			// Flash inverts every 16 frames (design.md §5):
-			// frames 0-15 => phase 0 (inactive), 16-31 => phase 1
-			// (active), 32-47 => phase 0, ...
-			u.videoUnit.SetFlashActive(((t.frameCount / flashPeriod) % 2) == 1)
+			// Flash inverts every 16 frames, driven by fc >> 4
+			// (design.md §5.5): fc 0..15 inactive, 16..31 active.
+			u.videoUnit.SetFlashActive(t.flashActive())
 			// VBlank notification once per frame.
 			if u.vBlankPending {
 				u.vBlankPending = false
 				u.socket.VBlank()
 			}
-			// Nuovo frame: il contatore di riga del raster riparte da 0.
-			u.raster.StartFrame()
 		}
-		// Per-line state: contention rows follow vc.
+		// Per-line state: contention row and border emission table follow vc.
 		u.contention.updateRow(t.vc)
+		u.videoUnit.UpdateLine(t.vc)
 	}
 }

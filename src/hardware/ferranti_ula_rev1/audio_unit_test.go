@@ -76,7 +76,7 @@ func TestAudioUnit_EarFeedbackLUT_Issue2(t *testing.T) {
 				if ear == 1 || mic == 1 || tape == 1 {
 					want = 0x40
 				}
-				if got := a.GetEarFeedback(0, 0x00); got != want {
+				if got := a.GetEarFeedback(0); got != want {
 					t.Errorf("Issue2 ear=%d mic=%d tape=%d: got 0x%02X, want 0x%02X",
 						ear, mic, tape, got, want)
 				}
@@ -94,24 +94,24 @@ func TestAudioUnit_EarFeedbackLUT_Issue34(t *testing.T) {
 	a.earInput = 1
 	a.tapeIn = 0
 	a.RebuildEarFeedback()
-	if a.GetEarFeedback(1, 0x00) != 0x40 {
-		t.Errorf("Issue3 ear=1 tape=0: got 0x%02X, want 0x40", a.GetEarFeedback(1, 0x00))
+	if a.GetEarFeedback(1) != 0x40 {
+		t.Errorf("Issue3 ear=1 tape=0: got 0x%02X, want 0x40", a.GetEarFeedback(1))
 	}
 
 	// ear=0, tape=1: EAR bit set.
 	a.earInput = 0
 	a.tapeIn = 1
 	a.RebuildEarFeedback()
-	if a.GetEarFeedback(1, 0x00) != 0x40 {
-		t.Errorf("Issue3 ear=0 tape=1: got 0x%02X, want 0x40", a.GetEarFeedback(1, 0x00))
+	if a.GetEarFeedback(1) != 0x40 {
+		t.Errorf("Issue3 ear=0 tape=1: got 0x%02X, want 0x40", a.GetEarFeedback(1))
 	}
 
 	// ear=0, tape=0: no EAR bit.
 	a.earInput = 0
 	a.tapeIn = 0
 	a.RebuildEarFeedback()
-	if a.GetEarFeedback(1, 0x00) != 0x00 {
-		t.Errorf("Issue3 ear=0 tape=0: got 0x%02X, want 0x00", a.GetEarFeedback(1, 0x00))
+	if a.GetEarFeedback(1) != 0x00 {
+		t.Errorf("Issue3 ear=0 tape=0: got 0x%02X, want 0x00", a.GetEarFeedback(1))
 	}
 }
 
@@ -136,7 +136,7 @@ func TestAudioUnit_Getters(t *testing.T) {
 // (79*44100 = 3483900 < 3500000; 80*44100 = 3528000 >= 3500000).
 func TestAudioUnit_AccumulateAudio_Basic(t *testing.T) {
 	a := NewAudioUnit(nil)
-	a.earInput = 1 // level = 0.33
+	a.SetMicEarIn(0x10) // EAR only: level = 0.33
 	a.audioAcc = 0
 	a.audioCount = 0
 	a.audioFill = 0
@@ -189,7 +189,7 @@ func TestAudioUnit_AccumulateAudio_ExactRate(t *testing.T) {
 // TestAudioUnit_AccumulateAudio_Flush verifies audio flush at 882 samples.
 func TestAudioUnit_AccumulateAudio_Flush(t *testing.T) {
 	a := NewAudioUnit(&nopAudioRender{})
-	a.earInput = 1
+	a.SetMicEarIn(0x10)
 	a.audioFill = 881 // one sample away from flush
 	a.audioPhaseAcc = 0
 
@@ -209,9 +209,8 @@ func TestAudioUnit_AccumulateAudio_MultipleInputs(t *testing.T) {
 	a := NewAudioUnit(nil)
 
 	// ear=1, mic=1, tape=0: level = 0.33 + 0.33 = 0.66
-	a.earInput = 1
-	a.micInput = 1
-	a.tapeIn = 0
+	a.SetMicEarIn(0x18)
+	a.SetTapeIn(0)
 
 	// Accumulate 80 T-states (first sample window).
 	for i := 0; i < 80; i++ {

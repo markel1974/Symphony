@@ -212,8 +212,8 @@ func TestVideoUnit_EmitPixelPipeline(t *testing.T) {
 	ram.data[u.bitmapAddress(0, 1)] = 0b10101010
 	ram.data[u.attributeAddress(0, 1)] = 0b00111010
 
-	// StartLine fills the buffer with the border colour.
-	v.StartLine()
+	// The border is emitted by Emulate (EmitBorder); here only the fetch
+	// sequencer runs, so the border region keeps the reset value (black).
 	// Walk hcT 0..223 (b 0..15 + tail at b 16), phases 0..7.
 	for hcT := 0; hcT < 224; hcT++ {
 		v.FetchPhase(uint16(hcT&7), uint16(hcT>>3))

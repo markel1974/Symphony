@@ -64,9 +64,16 @@ func TestTimingUnit_Reset(t *testing.T) {
 
 	tim.reset()
 
-	if tim.hcT != 0 || tim.vc != 0 || tim.fc != 0 || tim.frameCount != 0 {
-		t.Errorf("after reset: hcT=%d vc=%d fc=%d frameCount=%d, want all 0",
+	// Late profile: counters realigned on the /INT origin (vc=248, hcT=0).
+	if tim.hcT != 0 || tim.vc != interruptLine || tim.fc != 0 || tim.frameCount != 0 {
+		t.Errorf("after reset: hcT=%d vc=%d fc=%d frameCount=%d, want 0/248/0/0",
 			tim.hcT, tim.vc, tim.fc, tim.frameCount)
+	}
+	// Early profile: (vc=248, hcT=1).
+	tim.earlyTiming = true
+	tim.reset()
+	if tim.hcT != 1 || tim.vc != interruptLine {
+		t.Errorf("after reset (Early): hcT=%d vc=%d, want 1/248", tim.hcT, tim.vc)
 	}
 	if tim.intActive != false {
 		t.Errorf("intActive after reset: got %v, want false", tim.intActive)
@@ -235,31 +242,14 @@ func TestTimingUnit_IntShouldEnd(t *testing.T) {
 	}
 }
 
-// TestTimingUnit_FlashPhase verifies flash phase calculation.
-func TestTimingUnit_FlashPhase(t *testing.T) {
-	u := newTestULA()
-	tim := u.timing
-
-	// frameCount=0: phase=0.
-	if got := tim.flashPhase(); got != 0 {
-		t.Errorf("flashPhase(frameCount=0): got %d, want 0", got)
-	}
-
-	// frameCount=15: phase=15.
-	tim.frameCount = 15
-	if got := tim.flashPhase(); got != 15 {
-		t.Errorf("flashPhase(frameCount=15): got %d, want 15", got)
-	}
-
-	// frameCount=16: phase=0 (wrap).
-	tim.frameCount = 16
-	if got := tim.flashPhase(); got != 0 {
-		t.Errorf("flashPhase(frameCount=16): got %d, want 0", got)
-	}
-
-	// frameCount=17: phase=1.
-	tim.frameCount = 17
-	if got := tim.flashPhase(); got != 1 {
-		t.Errorf("flashPhase(frameCount=17): got %d, want 1", got)
+// TestTimingUnit_FlashActive verifies the flash phase is fc >> 4:
+// fc 0..15 inactive, 16..31 active.
+func TestTimingUnit_FlashActive(t *testing.T) {
+	tim := NewTimingUnit()
+	for fc := uint8(0); fc < 32; fc++ {
+		tim.fc = fc
+		if got, want := tim.flashActive(), fc >= 16; got != want {
+			t.Errorf("flashActive(fc=%d): got %v, want %v", fc, got, want)
+		}
 	}
 }

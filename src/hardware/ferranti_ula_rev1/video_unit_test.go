@@ -20,9 +20,6 @@ func TestVideoUnit_InitialState(t *testing.T) {
 	if v.outputAttr != 0xFF {
 		t.Errorf("outputAttr initial: got 0x%02X, want 0xFF", v.outputAttr)
 	}
-	if v.fetchKind != 0 {
-		t.Errorf("fetchKind initial: got %d, want 0 (no fetch)", v.fetchKind)
-	}
 	if v.fetchCount != 0 || v.attrFetches != 0 || v.bitmapFetches != 0 {
 		t.Errorf("fetch counters initial: got (%d, %d, %d), want (0, 0, 0)",
 			v.fetchCount, v.attrFetches, v.bitmapFetches)
@@ -56,9 +53,6 @@ func TestVideoUnit_Reset(t *testing.T) {
 	}
 	if v.outputAttr != 0xFF {
 		t.Errorf("outputAttr after Reset: got 0x%02X, want 0xFF", v.outputAttr)
-	}
-	if v.fetchKind != 0 {
-		t.Errorf("fetchKind after Reset: got %d, want 0", v.fetchKind)
 	}
 	if v.fetchCount != 0 || v.attrFetches != 0 || v.bitmapFetches != 0 {
 		t.Errorf("fetch counters after Reset: got (%d, %d, %d), want (0, 0, 0)",
@@ -182,9 +176,8 @@ func TestVideoUnit_FetchPhase_BitmapFetch(t *testing.T) {
 }
 
 // TestVideoUnit_FetchPhase_AttrFetch verifies attr fetch at phase 4 loads shiftReg/outputAttr.
-// Nota: l'emissione pixel avviene solo per b > 0 (design.md §5.3: la colonna
-// 0 è coperta dal bordo sinistro), quindi il test usa b = 1: la fase 4 del
-// blocco 1 carica la colonna 2 (bitmap fetchata in phase 3 del blocco 1).
+// Il test usa b = 1: la fase 4 del blocco 1 carica la colonna 2 (bitmap
+// fetchata in phase 3 del blocco 1).
 func TestVideoUnit_FetchPhase_AttrFetch(t *testing.T) {
 	u := newTestULA()
 	u.ramWrite(0x4001, 0xAB) // bitmap col 1 (fetchata in phase 3 di b=1? no: col 2)
@@ -220,8 +213,7 @@ func TestVideoUnit_FetchPhase_AttrFetch(t *testing.T) {
 }
 
 // TestVideoUnit_FetchPhase_Shift verifies shift behavior at phases 5,6,7.
-// Nota: lo shift avviene nella sezione emissione (solo per b > 0), quindi il
-// test usa b = 1: phase 5 fetcha bitmap col 3 e poi shifta <<2.
+// Il test usa b = 1: phase 5 fetcha bitmap col 3 e poi shifta <<2.
 func TestVideoUnit_FetchPhase_Shift(t *testing.T) {
 	u := newTestULA()
 	u.ramWrite(0x4003, 0xEF) // bitmap col 3, vc=0
@@ -286,21 +278,5 @@ func TestVideoUnit_FetchPhase_PhaseGuard(t *testing.T) {
 
 	if v.fetchCount != before {
 		t.Errorf("fetchCount with phase>7: got %d, want %d (no fetch)", v.fetchCount, before)
-	}
-}
-
-// TestVideoUnit_SetReadKind verifies the read-kind tag helper (test instrumentation).
-func TestVideoUnit_SetReadKind(t *testing.T) {
-	u := newTestULA()
-	v := u.videoUnit
-
-	v.SetReadKind('B')
-	if v.fetchKind != 'B' {
-		t.Errorf("fetchKind after SetReadKind('B'): got %d, want %d", v.fetchKind, 'B')
-	}
-
-	v.SetReadKind(0)
-	if v.fetchKind != 0 {
-		t.Errorf("fetchKind after SetReadKind(0): got %d, want 0", v.fetchKind)
 	}
 }

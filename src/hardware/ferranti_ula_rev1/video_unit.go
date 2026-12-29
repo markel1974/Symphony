@@ -1,5 +1,46 @@
 package ferranti_ula_rev1
 
+import (
+	"encoding/binary"
+
+	"github.com/markel1974/symphony/src/references"
+)
+
+// Emissione del bordo per T-state (design.md §5.2). Ogni T-state produce 2
+// pixel; borderX[hcT] è la x logica del primo dei due (-1 = nessun pixel di
+// bordo in quel T-state). Le righe paper e le righe di bordo differiscono
+// solo nella regione hcT 4..131, che sulle righe paper è emessa da
+// FetchPhase.
+//
+//	hcT 204..223: bordo SX della riga successiva, x = 0..39
+//	hcT   0..3  : bordo SX, x = 40..47
+//	hcT   4..131: (solo righe di bordo) x = 48..303
+//	hcT 132..155: bordo DX, x = 304..351; a fine hcT 155 CommitLine
+//	hcT 156..203: HBlank/HSync, nessuna emissione
+const commitHC = 155
+
+var borderXPaper, borderXBlank = buildBorderX()
+
+func buildBorderX() (paper, blank [hcMax]int16) {
+	for hcT := 0; hcT < hcMax; hcT++ {
+		x := int16(-1)
+		switch {
+		case hcT <= 3:
+			x = int16(40 + hcT*2)
+		case hcT >= 132 && hcT <= 155:
+			x = int16(304 + (hcT-132)*2)
+		case hcT >= 204:
+			x = int16((hcT - 204) * 2)
+		}
+		paper[hcT] = x
+		blank[hcT] = x
+		if hcT >= 4 && hcT <= 131 {
+			blank[hcT] = int16(48 + (hcT-4)*2)
+		}
+	}
+	return paper, blank
+}
+
 // VideoUnit gestisce la pipeline fetch video a microciclo di 8 T-state
 // secondo design.md §5.2-§5.3.
 //
@@ -17,7 +58,7 @@ package ferranti_ula_rev1
 //	phase  2: pre-CAS/arbitration, delay 4 — nessun fetch, bus 0xFF
 //	phase  3: fetch Bitmap(2*b)    delay 3 — bus = Bitmap(2*b)
 //	phase  4: fetch Attr(2*b)      delay 2 — bus = Attr(2*b), carica
-//	         shiftReg/outputAttr per la colonna 2*b (pixel emission: TODO)
+//	         shiftReg/outputAttr per la colonna 2*b
 //	phase  5: fetch Bitmap(2*b+1)  delay 1 — bus = Bitmap(2*b+1), shift
 //	phase  6: fetch Attr(2*b+1)    delay 0 — bus = Attr(2*b+1), shift
 //	phase  7: bus libero DRAM      delay 0 — bus 0xFF, shift
@@ -30,8 +71,8 @@ package ferranti_ula_rev1
 type VideoUnit struct {
 	ula *ULA
 
-	timing *TimingUnit
-	raster *RasterBeam
+	timing  *TimingUnit
+	display references.IDisplayBuffer
 
 	// Latch correnti per il fetch
 	bitmapLatch uint8 // Byte bitmap corrente (bit7 = pixel sinistro)
@@ -39,14 +80,11 @@ type VideoUnit struct {
 	shiftReg    uint8 // Registro di shift per emissione pixel
 	outputAttr  uint8 // Attributi in output
 
-	// Per-line render buffer: accumula i pixel man mano che vengono emessi
-	// dal sequencer. Ogni colonna (8 pixel) viene aggiunta quando il suo
-	// shift register è completo (phase 7 del blocco corrente).
+	// Per-line render buffer: ogni T-state vi depone 2 pixel (bordo via
+	// EmitBorder, area attiva via FetchPhase).
 	//
 	// Layout: scanlinePx = 352 px logici (48 bordo SX + 256 attivi + 48
-	// bordo DX), RGBA 4 byte per px, scale px per px logico. Il buffer è
-	// grande quanto una scanline intera (lineBytes); StartLine() lo riempie
-	// con il bordo, FetchPhase() sovrascrive la regione attiva (px 48..303).
+	// bordo DX), RGBA 4 byte per px, scale px per px logico.
 	renderBuf [lineBytes]uint8
 
 	// Contatori di fetch per debug/test (un incremento per fetch reale)
@@ -54,31 +92,55 @@ type VideoUnit struct {
 	attrFetches   int
 	bitmapFetches int
 
-	// fetchKind è il tag ('B'/'A') dell'ultimo fetch in corso: il readHook
-	// installato dai test lo legge per classificare la lettura.
-	fetchKind uint8
-
 	// Port state (written via $FE)
-	borderColor uint8 // 3-bit border color
-	flashActive bool  // true when the flash bit inverts (frame >= 16)
+	borderColor uint8  // 3-bit border color
+	borderRGBA  uint32 // zxPalette[borderColor], precalcolato in SetBorderColor
+	flashActive bool   // true when the flash bit inverts (frame >= 16)
+
+	// borderRow punta alla tabella borderX della riga corrente (paper o
+	// bordo), aggiornata a ogni avanzamento di vc (UpdateLine).
+	borderRow *[hcMax]int16
 }
 
 // NewVideoUnit istanzia una nuova unità video.
-func NewVideoUnit(ula *ULA, timing *TimingUnit, raster *RasterBeam) *VideoUnit {
-	return &VideoUnit{
+func NewVideoUnit(ula *ULA, timing *TimingUnit, display references.IDisplayBuffer) *VideoUnit {
+	v := &VideoUnit{
 		ula:         ula,
 		timing:      timing,
-		raster:      raster,
+		display:     display,
 		bitmapLatch: 0xFF,
 		attrLatch:   0xFF,
 		shiftReg:    0xFF,
 		outputAttr:  0xFF,
+		borderRGBA:  zxPalette[0],
+	}
+	v.UpdateLine(timing.vc)
+	return v
+}
+
+// UpdateLine seleziona la tabella di emissione del bordo per la riga vc.
+// Chiamata a ogni avanzamento di vc e al Reset.
+func (v *VideoUnit) UpdateLine(vc uint16) {
+	if vc < visibleLines {
+		v.borderRow = &borderXPaper
+	} else {
+		v.borderRow = &borderXBlank
 	}
 }
 
-// SetReadKind imposta il tag del fetch corrente (uso esclusivo dei test:
-// viene azzerato subito dopo ogni fetch).
-func (v *VideoUnit) SetReadKind(kind uint8) { v.fetchKind = kind }
+// EmitBorder depone i 2 pixel di bordo del T-state hcT (se previsti) con il
+// colore corrente: un cambio di bordo a metà riga è visibile dal T-state
+// successivo, come sul silicio.
+func (v *VideoUnit) EmitBorder(hcT uint16) {
+	x := v.borderRow[hcT]
+	if x < 0 {
+		return
+	}
+	off := int(x) * scale * 4
+	for i := 0; i < 2*scale; i++ {
+		binary.LittleEndian.PutUint32(v.renderBuf[off+i*4:], v.borderRGBA)
+	}
+}
 
 // FetchPhase gestisce una fase della pipeline fetch 8-T-state.
 // phase: hcT & 7 (0..7); b: hcT >> 3 (blocco corrente, 0..16).
@@ -88,7 +150,7 @@ func (v *VideoUnit) SetReadKind(kind uint8) { v.fetchKind = kind }
 // 31 senza fetch; hcT >= 132 non fa nulla.
 //
 // Emissione pixel (§5.3, tabella phase 0..7):
-//   - b == 0, phase 0..3: bordo SX (già scritto da StartLine), nessuna
+//   - b == 0, phase 0..3: bordo SX (scritto da EmitBorder), nessuna
 //     emissione
 //   - b > 0, phase 0: carica shiftReg = bitmapLatch e outputAttr =
 //     attrLatch (colonna 2*b-1, latch del blocco b-1) ed emette px 0,1
@@ -118,34 +180,26 @@ func (v *VideoUnit) FetchPhase(phase uint16, b uint16) {
 		switch phase {
 		case 3:
 			// Fetch bitmap colonna 2*b — bus mostra il byte fetchato.
-			v.fetchKind = 'B'
 			v.bitmapLatch = v.ula.ReadDirectBitmap(vc, col0)
-			v.fetchKind = 0
 			v.fetchCount++
 			v.bitmapFetches++
 
 		case 4:
 			// Fetch attribute colonna 2*b — bus mostra il byte fetchato.
-			v.fetchKind = 'A'
 			v.attrLatch = v.ula.ReadDirectAttribute(vc, col0)
-			v.fetchKind = 0
 			v.fetchCount++
 			v.attrFetches++
 
 		case 5:
 			// Fetch bitmap colonna 2*b+1 — alimenta la pipeline della
 			// colonna dispari nel blocco successivo.
-			v.fetchKind = 'B'
 			v.bitmapLatch = v.ula.ReadDirectBitmap(vc, col1)
-			v.fetchKind = 0
 			v.fetchCount++
 			v.bitmapFetches++
 
 		case 6:
 			// Fetch attribute colonna 2*b+1.
-			v.fetchKind = 'A'
 			v.attrLatch = v.ula.ReadDirectAttribute(vc, col1)
-			v.fetchKind = 0
 			v.fetchCount++
 			v.attrFetches++
 
@@ -157,7 +211,7 @@ func (v *VideoUnit) FetchPhase(phase uint16, b uint16) {
 	// --- Caricamento shift register e emissione pixel ----------------
 	// Schedule §5.3:
 	//   - phase 0..3: colonna dispari 2*b-1 (latch del blocco b-1); nel
-	//     blocco b == 0 queste phase sono bordo SX (già nel buffer).
+	//     blocco b == 0 queste phase sono bordo SX (EmitBorder).
 	//   - phase 4..7: colonna pari 2*b (bitmap phase 3, attr phase 4).
 	//   - coda b == 16: phase 0..3 emettono la colonna 31, poi bordo.
 	// Al caricamento si emettono i bit 7,6; ogni shift <<2 porta la coppia
@@ -199,24 +253,19 @@ func (v *VideoUnit) emitPixel(col, px int, bits uint8, attr uint8) {
 		ink, paper = paper, ink
 	}
 
-	// Calcola il colore: 00 = paper, altri = ink.
-	var color uint32
-	if bits == 0 {
-		color = paletteColor(paper | bright<<3)
-	} else {
-		color = paletteColor(ink | bright<<3)
+	// Colore dalla LUT statica: bit 0 = paper, bit 1 = ink.
+	idx := paper
+	if bits != 0 {
+		idx = ink
 	}
+	color := zxPalette[idx|bright<<3]
 
 	// Scrivi nel buffer: ogni pixel logico occupa scale px fisici, ciascuno
 	// RGBA (4 byte). L'offset include il bordo sinistro (48 px logici,
 	// design.md §5.2).
 	base := (leftBorderPx + col*8 + px) * scale * 4
 	for s := 0; s < scale; s++ {
-		off := base + s*4
-		v.renderBuf[off] = byte(color & 0xFF)
-		v.renderBuf[off+1] = byte((color >> 8) & 0xFF)
-		v.renderBuf[off+2] = byte((color >> 16) & 0xFF)
-		v.renderBuf[off+3] = byte((color >> 24) & 0xFF)
+		binary.LittleEndian.PutUint32(v.renderBuf[base+s*4:], color)
 	}
 }
 
@@ -247,15 +296,14 @@ func (v *VideoUnit) Reset() {
 	v.attrLatch = 0xFF
 	v.shiftReg = 0xFF
 	v.outputAttr = 0xFF
-	v.fetchKind = 0
 	v.fetchCount = 0
 	v.attrFetches = 0
 	v.bitmapFetches = 0
-	v.borderColor = 0
+	v.SetBorderColor(0)
 	v.flashActive = false
-	// Reset del render buffer: viene riempito dal sequencer man mano che
-	// i pixel vengono emessi (fetch phase 0..7 dei blocchi b >= 1 + coda
-	// hcT 128..131 per la colonna 31).
+	v.UpdateLine(v.timing.vc)
+	// Reset del render buffer: viene riempito T-state per T-state (bordo
+	// via EmitBorder, area attiva via FetchPhase).
 	for i := range v.renderBuf {
 		v.renderBuf[i] = 0
 	}
@@ -267,12 +315,13 @@ func (v *VideoUnit) SetFlashActive(value bool) {
 
 func (v *VideoUnit) SetBorderColor(value uint8) {
 	v.borderColor = value & 0x07
+	v.borderRGBA = zxPalette[v.borderColor]
 }
 
 // CommitLine pusha il render buffer accumulato nel display buffer alla riga
-// corrente. Chiamata una volta per ogni scanline dal T-state machine (righe
-// attive E bordo). Il buffer deve essere già stato riempito con il colore del
-// bordo prima dell'inizio della riga (vedi StartLine).
+// corrente. Chiamata una volta per scanline dal T-state machine al termine di
+// hcT = commitHC (155), quando il bordo DX è completo (design.md §5.2); il
+// bordo SX della riga successiva viene poi scritto a hcT 204..223.
 //
 // Mapping verticale (design.md §5.1): il contatore vc è nel dominio 0..311:
 //   - vc 0..191   => righe framebuffer 48..239 (area attiva + bordo SX)
@@ -292,15 +341,7 @@ func (v *VideoUnit) CommitLine() {
 	}
 	// Pusha al display buffer.
 	offset := row * lineBytes
-	v.raster.SetArray(offset, v.renderBuf[:], lineBytes)
-}
-
-// StartLine riempie il render buffer con il colore del bordo e resetta il
-// contatore di colonne. Chiamata all'inizio di ogni scanline visibile.
-func (v *VideoUnit) StartLine() {
-	border := v.borderColor & 0x07
-	borderRGBA := packRGBA(borderR(border), borderG(border), borderB(border), 0xFF)
-	fillScanline(v.renderBuf[:], borderRGBA)
+	v.display.SetArray(offset, v.renderBuf[:], lineBytes)
 }
 
 // GetFetchStats restituisce le statistiche di fetch (per debug/test).

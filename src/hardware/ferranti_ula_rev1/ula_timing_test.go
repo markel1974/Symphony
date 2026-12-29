@@ -323,11 +323,47 @@ func TestTimingReset(t *testing.T) {
 	}
 
 	u.Reset()
-	if u.timing.hcT != 0 || u.timing.vc != 0 || u.timing.fc != 0 {
-		t.Errorf("after Reset: hcT=%d vc=%d fc=%d, want 0/0/0", u.timing.hcT, u.timing.vc, u.timing.fc)
+	if u.timing.hcT != 0 || u.timing.vc != interruptLine || u.timing.fc != 0 {
+		t.Errorf("after Reset: hcT=%d vc=%d fc=%d, want 0/248/0", u.timing.hcT, u.timing.vc, u.timing.fc)
 	}
 	if u.timing.intActive {
 		t.Error("intActive after Reset")
+	}
+
+	// design.md §4.4: the first Emulate() after Reset() is tFrame = 0, the
+	// /INT falling edge; the first contended T-state (vc=0, hcT=0) follows
+	// exactly 14336 T-states later (Late profile).
+	before := sock.irqTriggered
+	u.Emulate()
+	if sock.irqTriggered != before+1 {
+		t.Fatalf("first Emulate after Reset did not assert /INT")
+	}
+	for i := 1; i < 14336; i++ {
+		u.Emulate()
+	}
+	if u.timing.vc != 0 || u.timing.hcT != 0 {
+		t.Errorf("after 14336 T-states from Reset: vc=%d hcT=%d, want 0/0", u.timing.vc, u.timing.hcT)
+	}
+}
+
+// TestTimingResetEarly verifies the Early profile Reset origin: the first
+// Emulate() asserts /INT and (vc=0, hcT=0) follows 14335 T-states later.
+func TestTimingResetEarly(t *testing.T) {
+	u := newTestULA()
+	sock := &fakeIntSocket{}
+	u.Bind(sock)
+	u.SetEarlyTiming(true)
+	u.Reset()
+
+	u.Emulate()
+	if sock.irqTriggered != 1 {
+		t.Fatalf("Early: first Emulate after Reset did not assert /INT")
+	}
+	for i := 1; i < 14335; i++ {
+		u.Emulate()
+	}
+	if u.timing.vc != 0 || u.timing.hcT != 0 {
+		t.Errorf("Early: after 14335 T-states from Reset: vc=%d hcT=%d, want 0/0", u.timing.vc, u.timing.hcT)
 	}
 }
 

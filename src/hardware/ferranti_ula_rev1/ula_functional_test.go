@@ -69,6 +69,24 @@ func (e *fakeExtIO) IOWrite(port uint16, value uint8) bool {
 	return true
 }
 
+// vramTables holds the full VRAM address maps produced by the ULA's
+// production address functions (bitmapAddress/attributeAddress).
+type vramTables struct {
+	vRamBitmapAddr [videoHeight][attrsPerLine]uint16
+	vRamAttrAddr   [videoHeight][attrsPerLine]uint16
+}
+
+func vramAddrTables(u *ULA) *vramTables {
+	r := &vramTables{}
+	for y := uint16(0); y < videoHeight; y++ {
+		for x := uint16(0); x < attrsPerLine; x++ {
+			r.vRamBitmapAddr[y][x] = u.bitmapAddress(y, x)
+			r.vRamAttrAddr[y][x] = u.attributeAddress(y, x)
+		}
+	}
+	return r
+}
+
 // newTestULA creates a ULA with a RAM and ROM attached (no factory needed).
 // The harness (gestore) assigns every dependency: a real in-memory display
 // buffer and a valid fake socket, so production code never sees nil.
@@ -387,11 +405,11 @@ func TestFunctionalWriteTriggers(t *testing.T) {
 	}
 }
 
-// TestFunctionalVideoLUTs verifies the VRAM address permutation LUTs
-// (design.md §4.3).
+// TestFunctionalVideoLUTs verifies the VRAM address permutation used by the
+// fetch sequencer (design.md §4.3).
 func TestFunctionalVideoLUTs(t *testing.T) {
 	u := newTestULA()
-	r := u.raster
+	r := vramAddrTables(u)
 
 	// Spot-check the permutation: (y=0, x=0) => 0x4000.
 	if got := r.vRamBitmapAddr[0][0]; got != 0x4000 {
@@ -453,24 +471,21 @@ func TestFunctionalVideoLUTs(t *testing.T) {
 // (design.md §4.3: bit0=blue, bit1=red, bit2=green, bit3=bright;
 // levels 0x00/0xD8/0xFF; black invariant under Bright).
 func TestFunctionalPalette(t *testing.T) {
-	u := newTestULA()
-	r := u.raster
-
 	// Black = 0x000000FF (RGBA bytes: R=0,G=0,B=0,A=0xFF).
-	if r.palette[0] != packRGBA(0, 0, 0, 0xFF) {
-		t.Errorf("palette black: got %08X", r.palette[0])
+	if zxPalette[0] != packRGBA(0, 0, 0, 0xFF) {
+		t.Errorf("palette black: got %08X", zxPalette[0])
 	}
 	// Bright white = all channels 0xFF.
-	if r.palette[15] != packRGBA(0xFF, 0xFF, 0xFF, 0xFF) {
-		t.Errorf("palette bright white: got %08X", r.palette[15])
+	if zxPalette[15] != packRGBA(0xFF, 0xFF, 0xFF, 0xFF) {
+		t.Errorf("palette bright white: got %08X", zxPalette[15])
 	}
 	// Index 2 = red (bit1) => R=0xD8.
-	if r.palette[2] != packRGBA(0xD8, 0, 0, 0xFF) {
-		t.Errorf("palette red: got %08X", r.palette[2])
+	if zxPalette[2] != packRGBA(0xD8, 0, 0, 0xFF) {
+		t.Errorf("palette red: got %08X", zxPalette[2])
 	}
 	// Black with Bright set stays black.
-	if r.palette[8] != packRGBA(0, 0, 0, 0xFF) {
-		t.Errorf("palette bright black: got %08X", r.palette[8])
+	if zxPalette[8] != packRGBA(0, 0, 0, 0xFF) {
+		t.Errorf("palette bright black: got %08X", zxPalette[8])
 	}
 
 	// paletteColor: index 1 (blue) => B=0xD8.
@@ -484,15 +499,24 @@ func TestFunctionalPalette(t *testing.T) {
 		t.Errorf("paletteColor(9): got %08X", c)
 	}
 
-	// Border helpers (design bit order: bit0=blue, bit1=red, bit2=green).
-	if borderR(2) != 0xD8 || borderR(1) != 0 || borderR(0) != 0 {
-		t.Errorf("borderR")
-	}
-	if borderG(4) != 0xD8 || borderG(2) != 0 || borderG(1) != 0 {
-		t.Errorf("borderG")
-	}
-	if borderB(1) != 0xD8 || borderB(2) != 0 || borderB(0) != 0 {
-		t.Errorf("borderB")
+	// Border colours are palette entries 0..7 (never bright), precomputed
+	// in SetBorderColor (design bit order: bit0=blue, bit1=red, bit2=green).
+	v := newTestULA().videoUnit
+	for _, tc := range []struct {
+		color      uint8
+		r, g, b    uint8
+		descriptor string
+	}{
+		{1, 0, 0, 0xD8, "blue"},
+		{2, 0xD8, 0, 0, "red"},
+		{4, 0, 0xD8, 0, "green"},
+		{7, 0xD8, 0xD8, 0xD8, "white"},
+		{0x0F, 0xD8, 0xD8, 0xD8, "white (bit 3 ignored)"},
+	} {
+		v.SetBorderColor(tc.color)
+		if v.borderRGBA != packRGBA(tc.r, tc.g, tc.b, 0xFF) {
+			t.Errorf("border %s: got %08X", tc.descriptor, v.borderRGBA)
+		}
 	}
 }
 
@@ -508,21 +532,16 @@ func TestFunctionalRenderLine(t *testing.T) {
 
 	// Render line 0 with a known pattern: attr = ink=red(2), paper=white(7),
 	// bitmap = 0b10101010. (design bit order: bit0=blue, bit1=red, bit2=green)
-	// Set bitmap/attr for column 1 (the first emitted column, since block 0
-	// fetches but does not emit).
+	// Set bitmap/attr for column 1.
 	u.Write(0x5800+1, 0b00111010) // attr for col 1: ink=red(2), paper=white(7)
 	ram := u.ram.(*fakeRam)
 	ram.data[0x4000+1] = 0b10101010 // bitmap for (0,1)
 
-	// Run 2 full lines (vc 0 and 1 = 448 T-states total):
-	//   - vc=0: line rendered, but nothing is pushed to the display yet
-	//           (CommitLine runs at the line boundary, i.e. the 224th Emulate).
-	//   - vc=1: line 0 is pushed to framebuffer row 48 at the end of vc=0.
-	// The pipeline will:
-	//   - hcT=0: StartLine() fills buffer with border
-	//   - hcT=3..127: fetch blocks 0..15, emitting pixels (block 0 fetches,
-	//     block 1+ emits starting from column 1)
-	//   - hcT=223: CommitLine() pushes buffer to display
+	// Run 2 full lines (vc 0 and 1 = 448 T-states total). Per T-state:
+	//   - hcT=0..3 and 132..155 (and 204..223 for the next line): border
+	//     emitted with the current colour (EmitBorder)
+	//   - hcT=3..131: fetch blocks 0..15 + tail, emitting the 256 pixels
+	//   - end of hcT=155: CommitLine() pushes the line to the display
 	for i := 0; i < 448; i++ {
 		u.Emulate()
 	}
@@ -556,8 +575,8 @@ func TestFunctionalRenderLine(t *testing.T) {
 	// Border area (after the 256 active pixels) must be the border color.
 	// Set border to blue and render another line.
 	u.WritePort(0xFEFE, 0x01) // border = blue (bit0, design.md order)
-	// Run 2 full lines (448 T-states) to ensure the border colour is picked up
-	// by StartLine at the beginning of the next scanline.
+	// Run 2 full lines (448 T-states): the border is emitted per T-state, so
+	// the next right border (hcT 132..155) is already blue.
 	for i := 0; i < 448; i++ {
 		u.Emulate()
 	}
@@ -588,9 +607,8 @@ func TestFunctionalAudioDecimator(t *testing.T) {
 
 	// Loud (ear+mic+tapeIn all high): every emitted sample must be ~1.0.
 	u2 := newTestULA()
-	u2.audioUnit.earInput = 1
-	u2.audioUnit.micInput = 1
-	u2.audioUnit.tapeIn = 1
+	u2.WritePort(0x00FE, 0x18) // EAR (bit 4) + MIC (bit 3)
+	u2.SetTapeIn(1)
 	// With integer phase accumulator: 800 T-states = 800*44100 = 35,280,000 phase
 	// units = exactly 10 * 3,500,000 + remainder 280,000, so 10 samples emitted.
 	for i := 0; i < 800; i++ {
