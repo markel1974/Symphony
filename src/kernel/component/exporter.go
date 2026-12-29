@@ -73,7 +73,7 @@ func New{{.StructName}}Reflect(r *{{.StructName}}) *{{.StructName}}Reflect {
 	}
     {{- range .Properties}}
     r.PropertyAdd({{.IDVarName}}, "{{.Documentation}}", {{.ReadOnly}}, reflector.{{.GetterName}}, reflector.{{.SetterName}})
-    {{if eq .Kind 2}}
+    {{if .IndexParams}}
     _ = r.CommandAdd("{{.CommandGetterName}}", "{{.Documentation}}", reflector.{{.CommandGetterName}})
     _ = r.CommandAdd("{{.CommandSetterName}}", "{{.Documentation}}", reflector.{{.CommandSetterName}})
     {{end}}
@@ -100,14 +100,14 @@ func (s *{{$.StructName}}Reflect) {{.SetterName}}(v {{.FieldType}}) error {
     return s.{{$.ReadOnlyVar}}
 }
 {{end}}
-{{if eq .Kind 2}}
+{{if .IndexParams}}
 // {{.CommandGetterName}} is the generated indexed getter for the {{.FieldName}}.
-func (s *{{$.StructName}}Reflect) {{.CommandGetterName}}(idx int) ({{.SliceElementType}}, error) {
+func (s *{{$.StructName}}Reflect) {{.CommandGetterName}}({{.IndexParams}}) ({{.SliceElementType}}, error) {
     {{.CommandGetterBody}}
 }
 
 // {{.CommandSetterName}} is the generated indexed setter for the {{.FieldName}}.
-func (s *{{$.StructName}}Reflect) {{.CommandSetterName}}(idx int, v {{.SliceElementType}}) error {
+func (s *{{$.StructName}}Reflect) {{.CommandSetterName}}({{.IndexParams}}, v {{.SliceElementType}}) error {
     {{.CommandSetterBody}}
 }
 {{end}}
@@ -131,6 +131,7 @@ type Property struct {
 	CommandGetterBody string
 	CommandSetterBody string
 	SliceElementType  string
+	IndexParams       string // parameters of the indexed commands ("idx int" for slices, one index per array dimension); empty = no indexed commands
 }
 
 type Method struct {
@@ -234,6 +235,91 @@ func (sd *StructData) createCommandGet(fieldName string, elementType string, out
         return s.ref.%s[idx], nil
     }
     return *new(%s), s.%s`, fieldName, fieldName, elementType, outOfBoundsVar)
+}
+
+// arrayOf reports the number of dimensions and the element type of a
+// fixed-size array type ([N]T, [A][B]T, ...) whose element type is allowed
+// as a slice element. It returns 0 for slices, unsupported element types
+// and every other type. The lengths are not evaluated (they may be named
+// constants): the generated code bounds the indices with len().
+func arrayOf(fileSet *token.FileSet, expr ast.Expr) (int, string) {
+	dims := 0
+	for {
+		at, ok := expr.(*ast.ArrayType)
+		if !ok || at.Len == nil {
+			break
+		}
+		dims++
+		expr = at.Elt
+	}
+	if dims == 0 {
+		return 0, ""
+	}
+	elem, err := toType(fileSet, expr)
+	if err != nil || !_allowedSliceElementTypes[elem] {
+		return 0, ""
+	}
+	return dims, elem
+}
+
+// compileArray completes prop for a fixed-size array field of dims
+// dimensions: the property is a flattened []elem (row-major copy, so a dump
+// never aliases the live array; the setter requires the exact total length)
+// and the indexed commands take one index per dimension.
+func (sd *StructData) compileArray(prop *Property, dims int, elem string) {
+	field := "s.ref." + prop.FieldName
+	idx := make([]string, dims)    // index names
+	lens := make([]string, dims)   // len() of each dimension
+	access := make([]string, dims) // field[i0]...[ik] up to dimension k
+	for k := range idx {
+		idx[k] = fmt.Sprintf("i%d", k)
+		if dims == 1 {
+			idx[k] = "idx"
+		}
+		lens[k] = "len(" + field + strings.Repeat("[0]", k) + ")"
+		prev := field
+		if k > 0 {
+			prev = access[k-1]
+		}
+		access[k] = prev + "[" + idx[k] + "]"
+	}
+	outer := field // array holding the innermost dimension, inside the loops
+	if dims > 1 {
+		outer = access[dims-2]
+	}
+	var loopsOpen, loopsClose string
+	for k := 0; k < dims-1; k++ {
+		prev := field
+		if k > 0 {
+			prev = access[k-1]
+		}
+		loopsOpen += fmt.Sprintf("for %s := range %s {\n", idx[k], prev)
+		loopsClose += "}\n"
+	}
+	total := strings.Join(lens, " * ")
+	var bounds []string
+	for k := range idx {
+		bounds = append(bounds, fmt.Sprintf("%s >= 0 && %s < %s", idx[k], idx[k], lens[k]))
+	}
+
+	prop.FieldType = "[]" + elem
+	prop.SliceElementType = elem
+	prop.IndexParams = strings.Join(idx, ", ") + " int"
+	prop.CommandGetterName = "get" + capitalize(prop.FieldName) + "Entry"
+	prop.CommandSetterName = "set" + capitalize(prop.FieldName) + "Entry"
+	prop.GetterBody = fmt.Sprintf("out := make([]%s, 0, %s)\n%sout = append(out, %s[:]...)\n%sreturn out",
+		elem, total, loopsOpen, outer, loopsClose)
+	prop.CommandGetterBody = fmt.Sprintf("if %s {\nreturn %s, nil\n}\nreturn *new(%s), s.%s",
+		strings.Join(bounds, " && "), access[dims-1], elem, sd.options.OutOfBoundsVar)
+	if prop.ReadOnly {
+		prop.SetterBody = sd.createPropertySetReadOnly(sd.options.ReadOnlyVar)
+		prop.CommandSetterBody = sd.createPropertySetReadOnly(sd.options.ReadOnlyVar)
+		return
+	}
+	prop.SetterBody = fmt.Sprintf("if len(v) != %s {\nreturn s.%s\n}\nk := 0\n%sk += copy(%s[:], v[k:])\n%sreturn nil",
+		total, sd.options.OutOfBoundsVar, loopsOpen, outer, loopsClose)
+	prop.CommandSetterBody = fmt.Sprintf("if %s {\n%s = v\nreturn nil\n}\nreturn s.%s",
+		strings.Join(bounds, " && "), access[dims-1], sd.options.OutOfBoundsVar)
 }
 
 func (sd *StructData) getEmbedded(field *ast.Field) string {
@@ -353,6 +439,13 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 			continue
 		}
 		kind := typeAllowed(fieldType)
+		var arrayDims int
+		var arrayElem string
+		if kind == 0 {
+			if arrayDims, arrayElem = arrayOf(fileSet, field.Type); arrayDims > 0 {
+				kind = 4 // Fixed-size array (any dimension): flattened slice property + indexed commands
+			}
+		}
 		if kind == 0 && isFuncType(fieldType) {
 			kind = 3 // Function field: control-plane property (read the op name, optionally set by name)
 		}
@@ -403,6 +496,11 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 			sd.Properties = append(sd.Properties, prop)
 			continue
 		}
+		if kind == 4 {
+			sd.compileArray(&prop, arrayDims, arrayElem)
+			sd.Properties = append(sd.Properties, prop)
+			continue
+		}
 		if getterFunc, found := getMethod(sd.FuncDecl, goName, []string{"Get", "get"}); found && isGetterOf(fileSet, sd.FuncDecl[getterFunc], fieldType) {
 			prop.GetterBody = sd.createPropertyGetFunc(getterFunc)
 		}
@@ -414,6 +512,7 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 				prop.CommandSetterName = "set" + goName + "Entry"
 				prop.CommandGetterBody = sd.createCommandGet(fieldName, prop.SliceElementType, sd.options.OutOfBoundsVar)
 				prop.CommandSetterBody = sd.createPropertySetReadOnly(sd.options.ReadOnlyVar)
+				prop.IndexParams = "idx int"
 			}
 		} else {
 			//has method
@@ -438,6 +537,7 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 					prop.CommandSetterName = "set" + goName + "Entry"
 					prop.CommandGetterBody = sd.createCommandGet(fieldName, prop.SliceElementType, sd.options.OutOfBoundsVar)
 					prop.CommandSetterBody = sd.createCommandSet(fieldName)
+					prop.IndexParams = "idx int"
 				} else { // Base type
 					prop.SetterBody = sd.createPropertySetPrimitive(fieldName)
 				}

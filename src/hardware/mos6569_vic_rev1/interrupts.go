@@ -113,7 +113,7 @@ func (i *Interrupts) ReadMask() uint8 {
 	return i.irqMask | 0xf0
 }
 
-// ReadLatch returns the current IRQ latch value combined with a constant offset of 0x70 for additional bits' configuration.
+// ReadLatch returns the current IRQ latch value combined with a constant GetOffset of 0x70 for additional bits' configuration.
 func (i *Interrupts) ReadLatch() uint8 {
 	return i.irqLatch | 0x70
 }

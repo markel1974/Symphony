@@ -40,12 +40,14 @@ func NewULA(parent references.IComponent, factory references.IComponentFactory, 
 	ula.BaseComponent.Register(factory, parent, Identifier(), instance, ula, references.IdIFerrantiULA(ula, label, instance))
 	display := ula.GetFactory().GetIDisplayBuffer()
 
-	ula.memory = NewMemoryUnit(is128K)
-	ula.timing = NewTimingUnit()
-	ula.contention = NewContentionUnit(ula.timing)
-	ula.video = NewVideoUnit(ula.memory, ula.timing, display)
-	ula.audio = NewAudioUnit(ula.timing)
-	ula.keyboard = NewKeyboardUnit()
+	// The units are internal components of the ULA (debug shell, reflect,
+	// snapshots), registered under it in dependency order.
+	ula.memory = NewMemoryUnit(ula, factory, label, instance, is128K)
+	ula.timing = NewTimingUnit(ula, factory, label, instance)
+	ula.contention = NewContentionUnit(ula, factory, label, instance, ula.timing)
+	ula.video = NewVideoUnit(ula, factory, label, instance, ula.memory, ula.timing, display)
+	ula.audio = NewAudioUnit(ula, factory, label, instance, ula.timing)
+	ula.keyboard = NewKeyboardUnit(ula, factory, label, instance)
 
 	mode := "48K"
 	if is128K {

@@ -30,7 +30,7 @@ func TestTimingUnit_InitialState(t *testing.T) {
 
 // TestTimingUnit_NewTimingUnit verifies standalone constructor.
 func TestTimingUnit_NewTimingUnit(t *testing.T) {
-	tim := NewTimingUnit()
+	tim := newTestTimingUnit()
 	if tim == nil {
 		t.Fatal("NewTimingUnit returned nil")
 	}
@@ -104,7 +104,7 @@ func TestTimingUnit_IntStart(t *testing.T) {
 		{true, 248, 1, true},
 	}
 	for _, c := range cases {
-		tim := NewTimingUnit()
+		tim := newTestTimingUnit()
 		tim.earlyTiming = c.early
 		tim.vc, tim.hcT = c.vc, c.hcT
 		if got := tim.intStart(); got != c.want {
@@ -120,7 +120,7 @@ func TestTimingUnit_IntStart(t *testing.T) {
 
 // TestTimingUnit_IntEnd verifies /INT release on the current hcT.
 func TestTimingUnit_IntEnd(t *testing.T) {
-	tim := NewTimingUnit()
+	tim := newTestTimingUnit()
 
 	// Not active: should not end.
 	if tim.intEnd() {

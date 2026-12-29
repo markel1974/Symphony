@@ -4,7 +4,7 @@ import "testing"
 
 // TestKeyboardUnit_InitialState verifies that a new keyboard unit has all rows released (0x1F).
 func TestKeyboardUnit_InitialState(t *testing.T) {
-	k := NewKeyboardUnit()
+	k := newTestKeyboardUnit()
 	rows := k.GetKeyRows()
 	for i := 0; i < 8; i++ {
 		if rows[i] != 0x1F {
@@ -15,7 +15,7 @@ func TestKeyboardUnit_InitialState(t *testing.T) {
 
 // TestKeyboardUnit_SetKeyRow verifies that setting a row updates the matrix and LUT.
 func TestKeyboardUnit_SetKeyRow(t *testing.T) {
-	k := NewKeyboardUnit()
+	k := newTestKeyboardUnit()
 
 	// Set row 2 to a specific pattern (active low).
 	k.SetKeyRow(2, 0x15) // bits 0,2,4 low
@@ -44,7 +44,7 @@ func TestKeyboardUnit_SetKeyRow(t *testing.T) {
 
 // TestKeyboardUnit_SetKey verifies the SetKey method (all bits low or all high).
 func TestKeyboardUnit_SetKey(t *testing.T) {
-	k := NewKeyboardUnit()
+	k := newTestKeyboardUnit()
 
 	// Press row 3 (all bits low).
 	k.SetKey(3, true)
@@ -63,7 +63,7 @@ func TestKeyboardUnit_SetKey(t *testing.T) {
 
 // TestKeyboardUnit_SetMatrixKey verifies single key press/release in the matrix.
 func TestKeyboardUnit_SetMatrixKey(t *testing.T) {
-	k := NewKeyboardUnit()
+	k := newTestKeyboardUnit()
 
 	// Press row 2, col 3 (bit 3 low).
 	k.SetMatrixKey(2, 3, true)
@@ -90,7 +90,7 @@ func TestKeyboardUnit_SetMatrixKey(t *testing.T) {
 
 // TestKeyboardUnit_InvalidIndex verifies that invalid indices are ignored.
 func TestKeyboardUnit_InvalidIndex(t *testing.T) {
-	k := NewKeyboardUnit()
+	k := newTestKeyboardUnit()
 
 	// Try to set row 8 (invalid).
 	k.SetKeyRow(8, 0x00)
@@ -123,7 +123,7 @@ func TestKeyboardUnit_InvalidIndex(t *testing.T) {
 
 // TestKeyboardUnit_Reset verifies that Reset releases all keys.
 func TestKeyboardUnit_Reset(t *testing.T) {
-	k := NewKeyboardUnit()
+	k := newTestKeyboardUnit()
 
 	// Press some keys.
 	k.SetMatrixKey(1, 2, true)
@@ -150,7 +150,7 @@ func TestKeyboardUnit_Reset(t *testing.T) {
 
 // TestKeyboardUnit_RebuildLUT verifies LUT rebuild with various row combinations.
 func TestKeyboardUnit_RebuildLUT(t *testing.T) {
-	k := NewKeyboardUnit()
+	k := newTestKeyboardUnit()
 
 	// Set row 0 to 0x0F (bits 0-3 low).
 	k.SetKeyRow(0, 0x0F)
@@ -185,7 +185,7 @@ func TestKeyboardUnit_RebuildLUT(t *testing.T) {
 
 // TestKeyboardUnit_LUTAllReleased verifies that with all rows released, LUT is all 0x1F.
 func TestKeyboardUnit_LUTAllReleased(t *testing.T) {
-	k := NewKeyboardUnit()
+	k := newTestKeyboardUnit()
 
 	// With all rows 0x1F, any selection should give 0x1F.
 	for hi := 0; hi < 256; hi++ {

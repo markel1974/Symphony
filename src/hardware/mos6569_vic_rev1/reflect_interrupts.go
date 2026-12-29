@@ -33,7 +33,7 @@ func NewInterruptsReflect(r *Interrupts) *InterruptsReflect {
 
 	_ = r.CommandAdd("WriteRasterHigh", "WriteRasterHigh(rasterY, data) - WriteRasterHigh sets the high 8 bits of the IRQ raster line by combining the current high bits with the input data.", r.WriteRasterHigh)
 	_ = r.CommandAdd("ReadMask", "ReadMask() uint8 - ReadMask returns the current interrupt mask with the upper 4 bits set to 1 (0xf0).", r.ReadMask)
-	_ = r.CommandAdd("ReadLatch", "ReadLatch() uint8 - ReadLatch returns the current IRQ latch value combined with a constant offset of 0x70 for additional bits' configuration.", r.ReadLatch)
+	_ = r.CommandAdd("ReadLatch", "ReadLatch() uint8 - ReadLatch returns the current IRQ latch value combined with a constant GetOffset of 0x70 for additional bits' configuration.", r.ReadLatch)
 	_ = r.CommandAdd("VerifyRasterY", "VerifyRasterY(rasterY) - VerifyRasterY evaluates the edge-triggered RASTER == irqRaster comparator on a line transition.", r.VerifyRasterY)
 	_ = r.CommandAdd("Emulate", "Emulate() - Emulate processes a single step in the emulation cycle for the interrupt system, managing raster operations and IRQ states.", r.Emulate)
 	_ = r.CommandAdd("Reset", "Reset() - Reset clears the internal state, ensuring all interrupt-related settings are reset to their default values.", r.Reset)

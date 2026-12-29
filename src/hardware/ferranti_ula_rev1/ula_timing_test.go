@@ -233,7 +233,7 @@ func TestTimingInterruptPerFrame(t *testing.T) {
 // TestContentionMemDelay verifies the memory contention pattern:
 // 6,5,4,3,2,1,0,0 repeating on hcT 0..127 for vc 0..191; zero elsewhere.
 func TestContentionMemDelay(t *testing.T) {
-	c := NewContentionUnit(NewTimingUnit())
+	c := newTestContentionUnit()
 
 	// Visible line: pattern on hcT 0..127.
 	pattern := []uint8{6, 5, 4, 3, 2, 1, 0, 0}
@@ -291,7 +291,7 @@ func TestContentionIOMode(t *testing.T) {
 // non-zero (6,5,4,... counts down by one per idle T-state), so it does not
 // reuse the "jump by delay" arithmetic of the implementation.
 func TestContentionIODelay(t *testing.T) {
-	c := NewContentionUnit(NewTimingUnit())
+	c := newTestContentionUnit()
 	pattern := [8]uint8{6, 5, 4, 3, 2, 1, 0, 0}
 	delayAt := func(vc, hcT int) uint8 {
 		if vc < visibleLines && hcT < 128 {

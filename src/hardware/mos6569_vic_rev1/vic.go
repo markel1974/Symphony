@@ -487,7 +487,7 @@ func (vic *VIC) createWriteRegister() [RegisterCount]func(uint8) {
 //
 //go:nosplit
 func (vic *VIC) drawColumnBackground() {
-	x0 := vic.graphics.offset()
+	x0 := vic.graphics.GetOffset()
 	vic.beam.BeginColumn(x0)
 	vic.graphics.DrawBackground()
 	vc, da := vic.graphics.GetDisplayAccess()
@@ -501,7 +501,7 @@ func (vic *VIC) drawColumnBackground() {
 //
 //go:nosplit
 func (vic *VIC) drawColumnDrain() {
-	x0 := vic.graphics.offset()
+	x0 := vic.graphics.GetOffset()
 	vic.beam.BeginColumn(x0)
 	if vic.graphics.InhibitGraphics() {
 		vic.graphics.DrawBackground()
@@ -519,7 +519,7 @@ func (vic *VIC) drawColumnDrain() {
 //
 //go:nosplit
 func (vic *VIC) drawColumnDisplay() {
-	x0 := vic.graphics.offset()
+	x0 := vic.graphics.GetOffset()
 	vic.beam.BeginColumn(x0)
 	if vic.graphics.InhibitGraphics() {
 		vic.graphics.DrawBackground()

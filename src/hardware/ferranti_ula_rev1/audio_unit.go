@@ -1,6 +1,9 @@
 package ferranti_ula_rev1
 
-import "github.com/markel1974/symphony/src/references"
+import (
+	"github.com/markel1974/symphony/src/kernel/component"
+	"github.com/markel1974/symphony/src/references"
+)
 
 // AudioUnit is the EAR/MIC/TAPE interface block of the chip (pin 28): it
 // latches the EAR and MIC levels written to port $FE, receives the tape
@@ -14,32 +17,56 @@ import "github.com/markel1974/symphony/src/references"
 // node changes, plus once per frame (Sync) so the analog stage can advance
 // time during silence.
 type AudioUnit struct {
-	timing *TimingUnit
-	socket references.IFerrantiULASocket
+	*component.BaseComponent
+	reflect *AudioUnitReflect
+	timing  *TimingUnit
+	socket  references.IFerrantiULASocket
 
-	micInput uint8 // microphone output level (bit 3 of $FE write)
-	earInput uint8 // ear output level (bit 4 of $FE write)
-	tapeIn   uint8 // tape input level (SetTapeIn)
+	micInput uint8 // symphony:export readonly micInput is the MIC output level (bit 3 of a $FE write; feedback LUT and AudioOut follow it).
+	earInput uint8 // symphony:export readonly earInput is the EAR output level (bit 4 of a $FE write; feedback LUT and AudioOut follow it).
+	tapeIn   uint8 // symphony:export tapeIn is the tape input level (SetTapeIn).
 
 	// earFeedbackLUT[issue][mic]: bit 6 of port $FE reads. It does not
 	// depend on the port high byte, so no 256-entry dimension.
-	earFeedbackLUT [3][2]uint8
-
-	boardIssue uint8 // 2, 3 or 4 (port $1F bit 6 EAR source)
+	earFeedbackLUT [3][2]uint8 // symphony:export readonly earFeedbackLUT[issue][mic] is the EAR feedback bit 6 of port $FE reads, derived from the board issue.
+	boardIssue     uint8       // symphony:export boardIssue is the board issue: 2, 3 or 4 (port $FE bit 6 EAR source).
 }
 
 // NewAudioUnit creates the unit; time stamps come from the timing unit.
-func NewAudioUnit(timing *TimingUnit) *AudioUnit {
-	return &AudioUnit{
-		timing:     timing,
-		boardIssue: 4,
+func NewAudioUnit(parent references.IComponent, factory references.IComponentFactory, label string, instance int, timing *TimingUnit) *AudioUnit {
+	u := &AudioUnit{
+		BaseComponent: component.NewBaseComponent(),
+		timing:        timing,
+		boardIssue:    4,
 	}
+	u.BaseComponent.Register(factory, parent, "audio", instance, u, references.IdInternalComponent(label, instance, "AudioUnit"))
+	u.reflect = NewAudioUnitReflect(u)
+	return u
 }
 
 // Setup builds the EAR feedback LUT.
 func (u *AudioUnit) Setup() error {
 	u.rebuildEarFeedback()
 	return nil
+}
+
+// Connect establishes runtime connections (none: the ULA wires the unit).
+func (u *AudioUnit) Connect() error {
+	return nil
+}
+
+// Internal reports that the unit is an internal block of the ULA.
+func (u *AudioUnit) Internal() bool {
+	return true
+}
+
+// EmulationRequired returns false: the ULA drives the unit every T-state.
+func (u *AudioUnit) EmulationRequired() bool {
+	return false
+}
+
+// Emulate does nothing (see EmulationRequired).
+func (u *AudioUnit) Emulate() {
 }
 
 // Bind attaches the socket that receives the node state (AudioOut).

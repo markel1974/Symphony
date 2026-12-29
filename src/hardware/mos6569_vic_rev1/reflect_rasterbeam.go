@@ -43,19 +43,19 @@ func NewRasterBeamReflect(r *RasterBeam) *RasterBeamReflect {
 
 	r.PropertyAdd(reflectRasterBeamColumnStartId, "first pixel of the column drawn in the current cycle (-1: none)", false, reflector.getColumnStart, reflector.setColumnStart)
 
-	_ = r.CommandAdd("ResetLineOffset", "ResetLineOffset() - ResetLineOffset resets the line offset to 0, typically used to prepare for a new rendering cycle or frame.", r.ResetLineOffset)
+	_ = r.CommandAdd("ResetLineOffset", "ResetLineOffset() - ResetLineOffset resets the line GetOffset to 0, typically used to prepare for a new rendering cycle or frame.", r.ResetLineOffset)
 	_ = r.CommandAdd("NewCycle", "NewCycle() - NewCycle starts a cycle: no column drawn yet.  go:nosplit", r.NewCycle)
 	_ = r.CommandAdd("ColumnStart", "ColumnStart() int - ColumnStart returns the first pixel of the column drawn in this cycle (-1: none).  go:nosplit", r.ColumnStart)
 	_ = r.CommandAdd("SetColorRegister", "SetColorRegister(src, data) - SetColorRegister is the CPU write of color register src (VICE  color_reg_store). The 6569 resolves the color of a pixel while outputting  the previous one, so in the cycle of the write the first pixel of the  column still has the old value: the pixels up to it are resolved before  the stage takes the new value, those after it (generated in this cycle or  later) will be resolved with it.  go:nosplit", r.SetColorRegister)
 	_ = r.CommandAdd("Emulate", "Emulate() - Emulate performs no per-cycle work for the raster beam.", r.Emulate)
 	_ = r.CommandAdd("EndLine", "EndLine(displayed) - EndLine ends the line: a displayed line goes to the video output (Commit),  the others are dropped.", r.EndLine)
-	_ = r.CommandAdd("Draw8", "Draw8(offset, color) - Draw8 sets 8 pixels starting at offset to color.  go:nosplit", r.Draw8)
-	_ = r.CommandAdd("Draw", "Draw(offset, color) - Draw sets the pixel at offset to color (source in the high nibble).  go:nosplit", r.Draw)
+	_ = r.CommandAdd("Draw8", "Draw8(GetOffset, color) - Draw8 sets 8 pixels starting at GetOffset to color.  go:nosplit", r.Draw8)
+	_ = r.CommandAdd("Draw", "Draw(GetOffset, color) - Draw sets the pixel at GetOffset to color (source in the high nibble).  go:nosplit", r.Draw)
 	_ = r.CommandAdd("Reset", "Reset() - Reset restores the raster beam to its initial rendering state.", r.Reset)
 	_ = r.CommandAdd("BeginColumn", "BeginColumn(x) - BeginColumn records the first pixel of the column drawn in this cycle.  go:nosplit", r.BeginColumn)
 	_ = r.CommandAdd("Commit", "Commit() - Commit transfers the completed scan-line from the internal buffer to the final display buffer.  This should be called once at the very end of a scan-line's rendering cycle.", r.Commit)
-	_ = r.CommandAdd("DrawStandard", "DrawStandard(offset, a, b, data) - DrawStandard draws 8 pixels from data, MSB first: color a for 0 bits, b for 1 bits.  go:nosplit", r.DrawStandard)
-	_ = r.CommandAdd("DrawMultiColor", "DrawMultiColor(offset, a, b, c, d, data) - DrawMultiColor draws 8 pixels from data, one bit pair every 2 pixels: colors a, b, c, d.  go:nosplit", r.DrawMultiColor)
+	_ = r.CommandAdd("DrawStandard", "DrawStandard(GetOffset, a, b, data) - DrawStandard draws 8 pixels from data, MSB first: color a for 0 bits, b for 1 bits.  go:nosplit", r.DrawStandard)
+	_ = r.CommandAdd("DrawMultiColor", "DrawMultiColor(GetOffset, a, b, c, d, data) - DrawMultiColor draws 8 pixels from data, one bit pair every 2 pixels: colors a, b, c, d.  go:nosplit", r.DrawMultiColor)
 
 	return reflector
 }

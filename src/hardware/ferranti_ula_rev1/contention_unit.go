@@ -18,7 +18,10 @@
 
 package ferranti_ula_rev1
 
-import "github.com/markel1974/symphony/src/references"
+import (
+	"github.com/markel1974/symphony/src/kernel/component"
+	"github.com/markel1974/symphony/src/references"
+)
 
 // ContentionMode classifies an I/O access for contention purposes.
 type ContentionMode uint8
@@ -57,19 +60,24 @@ var ioPatterns = [4][]ioStep{
 // position (vc, hcT) from the timing unit: there is no cached per-line
 // state that could fall out of sync with the counters.
 type ContentionUnit struct {
+	*component.BaseComponent
+	reflect      *ContentionUnitReflect
 	timing       *TimingUnit
 	socket       references.IFerrantiULASocket
-	memDelay     [vcMax][hcMax]uint8 // memDelay[vc][hcT]: memory contention delay. Rows for vc >= visibleLines are all zero.
-	stallRemain  uint8               // stall T-states remaining
-	stallPending bool                // a stall is queued (consumed by the next T-state)
-	cpuStalled   bool                // last CPUStall() state (socket notified on change)
+	memDelay     [vcMax][hcMax]uint8 // symphony:export readonly memDelay[vc][hcT] is the memory contention delay table (rows for vc >= visibleLines are all zero), built at construction.
+	stallRemain  uint8               // symphony:export readonly stallRemain is the number of stall T-states remaining (use the RequestStall command).
+	stallPending bool                // symphony:export readonly stallPending is set while a stall is queued (consumed by the next T-state).
+	cpuStalled   bool                // symphony:export readonly cpuStalled is the last CPUStall() state (socket notified on change).
 }
 
 // NewContentionUnit builds the contention table.
-func NewContentionUnit(timing *TimingUnit) *ContentionUnit {
+func NewContentionUnit(parent references.IComponent, factory references.IComponentFactory, label string, instance int, timing *TimingUnit) *ContentionUnit {
 	c := &ContentionUnit{
-		timing: timing,
+		BaseComponent: component.NewBaseComponent(),
+		timing:        timing,
 	}
+	c.BaseComponent.Register(factory, parent, "contention", instance, c, references.IdInternalComponent(label, instance, "ContentionUnit"))
+	c.reflect = NewContentionUnitReflect(c)
 	c.buildTables()
 	return c
 }
@@ -78,6 +86,25 @@ func NewContentionUnit(timing *TimingUnit) *ContentionUnit {
 // construction).
 func (c *ContentionUnit) Setup() error {
 	return nil
+}
+
+// Connect establishes runtime connections (none: the ULA wires the unit).
+func (c *ContentionUnit) Connect() error {
+	return nil
+}
+
+// Internal reports that the unit is an internal block of the ULA.
+func (c *ContentionUnit) Internal() bool {
+	return true
+}
+
+// EmulationRequired returns false: the ULA drives the unit every T-state.
+func (c *ContentionUnit) EmulationRequired() bool {
+	return false
+}
+
+// Emulate does nothing (see EmulationRequired).
+func (c *ContentionUnit) Emulate() {
 }
 
 // Bind attaches the socket that receives the CPU stall edges.

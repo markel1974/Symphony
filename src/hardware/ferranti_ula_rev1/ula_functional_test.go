@@ -118,6 +118,21 @@ func newTestULA() *ULA {
 	return u
 }
 
+// newTestTimingUnit, newTestContentionUnit and newTestKeyboardUnit build a
+// standalone unit through its production constructor (no parent, test
+// factory), for the tests exercising a single ULA block.
+func newTestTimingUnit() *TimingUnit {
+	return NewTimingUnit(nil, &testFactory{}, "TEST", 0)
+}
+
+func newTestContentionUnit() *ContentionUnit {
+	return NewContentionUnit(nil, &testFactory{}, "TEST", 0, newTestTimingUnit())
+}
+
+func newTestKeyboardUnit() *KeyboardUnit {
+	return NewKeyboardUnit(nil, &testFactory{}, "TEST", 0)
+}
+
 // testRAM returns the fake RAM attached by newTestULA.
 func testRAM(u *ULA) *fakeRam { return u.memory.ram.(*fakeRam) }
 

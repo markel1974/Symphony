@@ -1,32 +1,65 @@
 package ferranti_ula_rev1
 
-import "github.com/markel1974/symphony/src/references"
+import (
+	"github.com/markel1974/symphony/src/kernel/component"
+	"github.com/markel1974/symphony/src/references"
+)
 
 type MemoryUnit struct {
+	*component.BaseComponent
+	reflect             *MemoryUnitReflect
 	ram                 references.IFerrantiULARam
 	rom                 references.IFerrantiULARom
 	memRead             [4]func(uint16) uint8  // routing tables (rebuilt only on configuration change)
 	memWrite            [4]func(uint16, uint8) // routing tables (rebuilt only on configuration change)
-	memWriteHasTriggers bool                   // is set when any write path may dispatch to registered write triggers (checked once per write, outside the loop).
-	is128K              bool                   // Configuration
-	romCS               bool                   // Configuration
-	currentBank         uint8                  // 128K: active RAM bank (0 or 1)
-	floatingBusByte     uint8                  // FloatingBusByte: open-bus value returned by undriven reads.
+	memWriteHasTriggers bool                   // symphony:export readonly memWriteHasTriggers is set when a write path may dispatch to registered write triggers (derived, checked once per write).
+	is128K              bool                   // symphony:export readonly is128K enables the 128K banking, fixed at construction (the routing depends on it).
+	romCS               bool                   // symphony:export readonly romCS is the ROM chip select: use the SetROMCS command (it rebuilds the routing).
+	currentBank         uint8                  // symphony:export currentBank is the active 128K RAM bank (0 or 1).
+	floatingBusByte     uint8                  // symphony:export floatingBusByte is the open-bus value returned by undriven reads.
 	wTriggers           *WriteTriggers
 }
 
-func NewMemoryUnit(is128K bool) *MemoryUnit {
-	return &MemoryUnit{
+func NewMemoryUnit(parent references.IComponent, factory references.IComponentFactory, label string, instance int, is128K bool) *MemoryUnit {
+	u := &MemoryUnit{
+		BaseComponent:   component.NewBaseComponent(),
 		is128K:          is128K, // 48K default
 		romCS:           true,   // ROM chip enabled by default
 		floatingBusByte: 0xFF,
 		wTriggers:       NewWriteTriggers(),
 	}
+	u.BaseComponent.Register(factory, parent, "memory", instance, u, references.IdInternalComponent(label, instance, "MemoryUnit"))
+	u.reflect = NewMemoryUnitReflect(u)
+	return u
 }
 
 func (u *MemoryUnit) Setup() error {
 	u.rebuildRouting()
 	return nil
+}
+
+// Reset keeps the configuration (ROMCS, bank, routing, write triggers):
+// the memory block has no state cleared by a reset.
+func (u *MemoryUnit) Reset() {
+}
+
+// Connect establishes runtime connections (none: the ULA wires the unit).
+func (u *MemoryUnit) Connect() error {
+	return nil
+}
+
+// Internal reports that the unit is an internal block of the ULA.
+func (u *MemoryUnit) Internal() bool {
+	return true
+}
+
+// EmulationRequired returns false: the ULA drives the unit every T-state.
+func (u *MemoryUnit) EmulationRequired() bool {
+	return false
+}
+
+// Emulate does nothing (see EmulationRequired).
+func (u *MemoryUnit) Emulate() {
 }
 
 // SetFloatingBusByte sets the value returned by undriven reads.

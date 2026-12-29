@@ -1,11 +1,11 @@
 
 # Go-Based Compiler: An Architectural Overview
 
-This document provides a detailed overview of the Go-based compiler designed to translate a subset of the Go language into bytecode for its companion Virtual Machine. The compiler has a pragmatic design, leveraging the Go ecosystem to create a robust, powerful, and maintainable compilation pipeline.
+This document provides a detailed overview of the Go-based compiler designed to translate Go source into bytecode for its companion Virtual Machine. The compiler has a pragmatic design, leveraging the Go ecosystem to create a robust, powerful, and maintainable compilation pipeline.
 
 ## Core Architectural Philosophy
 
-The compiler's primary goal is to provide a seamless and efficient bridge between a high-level, Go-like syntax and the low-level bytecode understood by the VM. Its architecture is built on several key principles:
+The compiler's primary goal is to provide a seamless and efficient bridge between Go source code and the low-level bytecode understood by the VM. Its architecture is built on several key principles:
 
 -   **Pragmatism over Reinvention:** The compiler intelligently reuses existing, high-quality components from the Go toolchain, focusing its efforts on the core logic of compilation rather than on parsing and syntax definition.
 -   **Robustness through Structure:** It employs a multi-pass compilation strategy to correctly handle the complexities of a structured programming language, such as forward references and mutual recursion.
@@ -19,9 +19,9 @@ The compiler's primary goal is to provide a seamless and efficient bridge betwee
 
 Instead of defining a custom language and writing a parser from scratch, the compiler makes a brilliant and pragmatic choice: it uses the official `go/parser` and `go/ast` packages.
 
--   **A Subset of Pure Go:** The language this compiler accepts is not merely "Go-like"; it is a **syntactically valid subset of the Go language**. This means any script written for the VM can be analyzed, formatted, and linted by standard Go tools.
+-   **Go, Not a Go-Like Language:** The compiler accepts **Go itself**, covering nearly all of the language (see [Language Coverage](#language-coverage)). Any program written for the VM is a valid Go file: it can be edited, analyzed, formatted, and linted by the standard Go tools and IDEs.
 -   **Immediate Robustness:** By using Go's own parser, the compiler inherits a production-grade, battle-tested component, eliminating an entire class of potential bugs and development effort.
--   **Developer Familiarity:** Developers can write scripts in a familiar syntax, significantly lowering the barrier to entry.
+-   **Developer Familiarity:** Developers write plain Go, significantly lowering the barrier to entry.
 
 ### 2. The Compilation Pipeline: A Multi-Pass Strategy
 
@@ -36,9 +36,9 @@ This multi-pass architecture is what enables the compiler to correctly handle a 
 
 ### 3. The Standard Library (`stdlib`): A Bridge to Go's Power
 
-One of the compiler's most powerful features is its standard library, which exposes the richness of Go's native `stdlib` to the scripting environment.
+One of the compiler's most powerful features is its standard library, which exposes the richness of Go's native `stdlib` to the programs running on the VM.
 
--   **Extensive Functionality:** This approach provides the scripting language with powerful, high-performance modules for file I/O (`os`), text manipulation (`text`, `regexp`), JSON processing (`json`), mathematics (`math`), and more, with minimal effort.
+-   **Extensive Functionality:** Programs get native, high-performance modules: `fmt`, `log`, `errors`, `os`, `strings`, `strconv`, `regexp`, `json`, `base64`, `hex`, `math`, `rand`, `time`, and `runtime`.
 -   **Modular and Resolvable:** The `Loader` component manages these modules, allowing the compiler to resolve selector expressions like `fmt.Println` into a `OpReferences` instruction that the VM can use to look up the correct function at runtime.
 
 ### 4. Symbol and Scope Management
@@ -47,3 +47,27 @@ At the core of the compiler is a robust system for managing scopes and symbols (
 
 -   **Nested Scopes:** The system correctly handles nested scopes, ensuring that variables are resolved to the correct context (global or local).
 -   **Correct Closure Implementation:** Crucially, the symbol table correctly identifies "free variables" (variables referenced from an inner function but defined in an outer scope). It compiles them into `OpGetFree`/`OpSetFree` instructions, enabling the VM to implement closures properly.
+
+---
+
+## Language Coverage
+
+The compiler covers nearly all of Go:
+
+-   **Types:** structs, pointers, slices, arrays, maps, interfaces with type assertions and type switches, and methods on named types.
+-   **Generics:** generic functions (explicit, e.g. `Max[int](a, b)`, or inferred, e.g. `Max(a, b)`) and generic types with methods (`Stack[T]`). Generics are type-erased: a generic function is compiled once and its calls compile like any other call.
+-   **Functions:** first-class functions, closures over free variables, multiple return values, and `defer`/`recover`.
+-   **Concurrency:** goroutines (`go`), channels, send/receive, and `select`.
+-   **Control flow:** `if`, `for` (all forms, including `range`), `switch`, `break` and `continue`.
+
+### Not yet supported
+
+The compiler rejects these constructs with a compile error:
+
+-   Labels: labeled `break`/`continue` and `goto`.
+-   `fallthrough`.
+-   Variadic parameters in program-defined functions (`func f(xs ...int)`).
+-   Named result parameters (`func f() (r int)`).
+-   `++`/`--` on a struct field (`c.n++`; `c.n += 1` works).
+-   Methods promoted from an embedded field.
+-   A type switch without a binding (`switch v.(type)`; `switch x := v.(type)` is the supported form).

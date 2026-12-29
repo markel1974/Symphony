@@ -59,19 +59,19 @@ type GraphicsUnit struct {
 	charDataLatch         uint8
 	ecmBackgroundColor    uint8
 	ecmForegroundColor    uint8
-	baseOffset            int     // Offset from bitmap sprPresence
-	drawnEnd              int     // end (beam x) of the graphics pixels drawn on this line
-	lineIndex             int     // index in video matrix / color line
-	pendingFakeColor      int     // colorLine index of a Phi2 fake C-access awaiting the CPU's Phi2 bus byte (-1: none)
+	baseOffset            int                  // Offset from bitmap sprPresence
+	drawnEnd              int                  // end (beam x) of the graphics pixels drawn on this line
+	lineIndex             int                  // index in video matrix / color line
+	pendingFakeColor      int                  // colorLine index of a Phi2 fake C-access awaiting the CPU's Phi2 bus byte (-1: none)
 	videoMatrix           [lineIndexSize]uint8 // Video matrix sprPresence
 	colorLine             [lineIndexSize]uint8 // Color line sprPresence
-	rowCounter            uint16  // Row counter
-	videoCounter          uint16  // Video counter
-	videoCounterLatch     uint16  // Video counter base
-	displayAccess         uint8   // Display state
-	xScroll               uint16  // X scroll value
-	yScroll               uint16  // Y scroll value
-	displayMode           uint8   // index of current display mode
+	rowCounter            uint16               // Row counter
+	videoCounter          uint16               // Video counter
+	videoCounterLatch     uint16               // Video counter base
+	displayAccess         uint8                // Display state
+	xScroll               uint16               // X scroll value
+	yScroll               uint16               // Y scroll value
+	displayMode           uint8                // index of current display mode
 	bmm                   bool
 	ecm                   bool
 	prevBmm               bool  // previous cycle's BMM for 1-cycle falling-edge G-access hold
@@ -263,23 +263,23 @@ func (gr *GraphicsUnit) WriteB3c(data uint8) {
 	gr.beam.SetColorRegister(srcB3C, gr.b3c)
 }
 
-// SetXScroll sets the horizontal scroll offset for the bgrState rendering system to the specified value.
+// SetXScroll sets the horizontal scroll GetOffset for the bgrState rendering system to the specified value.
 func (gr *GraphicsUnit) SetXScroll(xScroll uint16) {
 	gr.xScroll = xScroll
 }
 
-// GetXScroll retrieves the horizontal scroll offset of the bgrState rendering system.
+// GetXScroll retrieves the horizontal scroll GetOffset of the bgrState rendering system.
 // Returns the current value of `xScroll`.
 func (gr *GraphicsUnit) GetXScroll() uint16 {
 	return gr.xScroll
 }
 
-// SetYScroll sets the vertical scroll offset for the bgrState rendering system to the specified value.
+// SetYScroll sets the vertical scroll GetOffset for the bgrState rendering system to the specified value.
 func (gr *GraphicsUnit) SetYScroll(yScroll uint16) {
 	gr.yScroll = yScroll
 }
 
-// GetYScroll retrieves the vertical scroll offset of the bgrState rendering system.
+// GetYScroll retrieves the vertical scroll GetOffset of the bgrState rendering system.
 // Returns the current value of `yScroll`.
 func (gr *GraphicsUnit) GetYScroll() uint16 {
 	return gr.yScroll
@@ -320,14 +320,14 @@ func (gr *GraphicsUnit) ResetLineIndex() {
 	gr.lineIndex = 0
 }
 
-// offset returns the beam x of the next 8 pixels to draw.
+// GetOffset returns the beam x of the next 8 pixels to draw.
 //
 //go:nosplit
-func (gr *GraphicsUnit) offset() int {
+func (gr *GraphicsUnit) GetOffset() int {
 	return gr.baseOffset
 }
 
-// ResetOffset resets the base offset of the GraphicsUnit to its default value of 0.
+// ResetOffset resets the base GetOffset of the GraphicsUnit to its default value of 0.
 func (gr *GraphicsUnit) ResetOffset() {
 	gr.baseOffset = 0
 	gr.drawnEnd = 0
@@ -413,7 +413,7 @@ func (gr *GraphicsUnit) InhibitGraphics() bool {
 	return gr.inhibitGfx
 }
 
-// FetchData reads a character code from the video matrix at a calculated address based on videoCounter and base offset.
+// FetchData reads a character code from the video matrix at a calculated address based on videoCounter and base GetOffset.
 func (gr *GraphicsUnit) FetchData(base uint16) {
 	gr.videoMatrix[gr.lineIndex&lineIndexMask] = gr.memory.ReadByte((gr.videoCounter & 0x3ff) | base)
 }
@@ -445,7 +445,7 @@ func (gr *GraphicsUnit) CommitFakeColor() {
 }
 
 // DrawBackground renders the background using the current display mode
-// and updates the bgrState offset and collision state.
+// and updates the bgrState GetOffset and collision state.
 func (gr *GraphicsUnit) DrawBackground() {
 	// The shift register keeps shifting out the rest of the last byte (XSCROLL
 	// > 0): those pixels still take part in the sprite-background collisions,
@@ -552,9 +552,9 @@ func (gr *GraphicsUnit) readGraphics(rasterY uint16) {
 		// Extended Color Mode (ECM): Mask the address to use only the lower 13 bits of the character ROM address.
 		addr &= 0xf9ff
 	}
-	rawGfx := gr.memory.ReadByte(addr)                            // Operand the bgrState data (pixel data or character pattern).
-	charData := gr.videoMatrix[gr.lineIndex&lineIndexMask]        // Get the character code from the video matrix.
-	colorData := gr.colorLine[gr.lineIndex&lineIndexMask]         // Get the color data from the color RAM.
+	rawGfx := gr.memory.ReadByte(addr)                     // Operand the bgrState data (pixel data or character pattern).
+	charData := gr.videoMatrix[gr.lineIndex&lineIndexMask] // Get the character code from the video matrix.
+	colorData := gr.colorLine[gr.lineIndex&lineIndexMask]  // Get the color data from the color RAM.
 	if gr.verticalBorder {
 		gr.gfxData = 0
 	} else {
@@ -651,7 +651,7 @@ func (gr *GraphicsUnit) drawBackgroundInvalid(offset int) {
 	gr.drawDefault(offset, gr.backgroundColorInvalid())
 }
 
-// drawDefault sets a color value from the _colors array into the display buffer at the specified offset.
+// drawDefault sets a color value from the _colors array into the display buffer at the specified GetOffset.
 func (gr *GraphicsUnit) drawDefault(offset int, a uint8) {
 	gr.beam.Draw8(offset, a)
 }
@@ -731,13 +731,14 @@ func (gr *GraphicsUnit) drawPixels(colStart, x0, x1 int) {
 		default:
 			px = gr.gsr.StepPixel(false, 3)
 		}
-		if px&2 != 0 {
+		if (px & 2) != 0 {
 			// foreground pixel: sprite-background collisions and priority
 			gr.collisions.SetForegroundAt(x)
 		}
 		mode &= displayModeMask
 		px &= pixelValueMask
-		gr.beam.Draw(x, gr.pixelColor(graphicsColors[mode][px]))
+		pc := gr.pixelColor(graphicsColors[mode][px])
+		gr.beam.Draw(x, pc)
 	}
 }
 

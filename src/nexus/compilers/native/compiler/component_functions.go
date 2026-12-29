@@ -520,11 +520,11 @@ func (c *Functions) FuncLit(node *ast.FuncLit) error {
 func (c *Functions) GoStmt(node *ast.GoStmt) error {
 	switch t := node.Call.Fun.(type) {
 	case *ast.FuncLit:
-		closureIdx, err := c.handleClosure(t)
+		// handleClosure already pushes the closure (OpCreateClosure, with its
+		// free variables bound): it is the callee. Pushing the bare function
+		// constant on top would start it without free variables.
+		_, err := c.handleClosure(t)
 		if err != nil {
-			return err
-		}
-		if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpConstantId, closureIdx); err != nil {
 			return err
 		}
 		for _, arg := range node.Call.Args {

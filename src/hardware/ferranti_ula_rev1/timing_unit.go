@@ -28,7 +28,10 @@
 
 package ferranti_ula_rev1
 
-import "github.com/markel1974/symphony/src/references"
+import (
+	"github.com/markel1974/symphony/src/kernel/component"
+	"github.com/markel1974/symphony/src/references"
+)
 
 // ---------------------------------------------------------------------------
 // Frame constants (design.md §5.1)
@@ -54,27 +57,53 @@ const (
 // the VBlank notification. The CPU clock gating (stall) belongs to the
 // contention block (ContentionUnit), as on the chip.
 type TimingUnit struct {
+	*component.BaseComponent
+	reflect       *TimingUnitReflect
 	socket        references.IFerrantiULASocket
-	hcT           uint16 // 0..223: T-state within scanline
-	vc            uint16 // 0..311: scanline within frame
-	fc            uint8  // 0..31: field counter (fc >> 4 = flash phase)
-	frameCount    uint32 // frames since Reset
-	earlyTiming   bool   // false = Late (default), true = Early profile
-	intActive     bool   // true while /INT is asserted (LOW on the socket)
-	intEndHC      uint16 // hcT at which the current /INT pulse ends
-	vBlankPending bool   // set at /INT start; VBlank() fires at the frame wrap
-	clock         uint64 // T-states since construction: monotonic, never rewound (not even by Reset)
+	hcT           uint16 // symphony:export readonly hcT is the T-state within the scanline (0..223).
+	vc            uint16 // symphony:export readonly vc is the scanline within the frame (0..311); video and contention follow it per line.
+	fc            uint8  // symphony:export readonly fc is the field counter (0..31, fc >> 4 = flash phase).
+	frameCount    uint32 // symphony:export frameCount counts the frames since Reset.
+	earlyTiming   bool   // symphony:export earlyTiming selects the timing profile: false = Late (default), true = Early.
+	intActive     bool   // symphony:export readonly intActive is true while /INT is asserted (LOW on the socket).
+	intEndHC      uint16 // symphony:export readonly intEndHC is the hcT at which the current /INT pulse ends.
+	vBlankPending bool   // symphony:export readonly vBlankPending is set at /INT start; VBlank() fires at the frame wrap.
+	clock         uint64 // symphony:export readonly clock counts the T-states since construction: monotonic, never rewound (not even by Reset).
 }
 
 // NewTimingUnit creates a timing unit in Late profile, counters at origin.
 // The board performs the power-on Reset() that aligns them on /INT.
-func NewTimingUnit() *TimingUnit {
-	return &TimingUnit{}
+func NewTimingUnit(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *TimingUnit {
+	t := &TimingUnit{
+		BaseComponent: component.NewBaseComponent(),
+	}
+	t.BaseComponent.Register(factory, parent, "timing", instance, t, references.IdInternalComponent(label, instance, "TimingUnit"))
+	t.reflect = NewTimingUnitReflect(t)
+	return t
 }
 
 // Setup completes the unit configuration (nothing to precompute).
 func (t *TimingUnit) Setup() error {
 	return nil
+}
+
+// Connect establishes runtime connections (none: the ULA wires the unit).
+func (t *TimingUnit) Connect() error {
+	return nil
+}
+
+// Internal reports that the unit is an internal block of the ULA.
+func (t *TimingUnit) Internal() bool {
+	return true
+}
+
+// EmulationRequired returns false: the ULA drives the unit every T-state.
+func (t *TimingUnit) EmulationRequired() bool {
+	return false
+}
+
+// Emulate does nothing (see EmulationRequired).
+func (t *TimingUnit) Emulate() {
 }
 
 // Bind attaches the socket that receives the time-driven notifications.

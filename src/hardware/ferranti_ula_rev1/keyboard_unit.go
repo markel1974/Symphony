@@ -1,17 +1,27 @@
 package ferranti_ula_rev1
 
+import (
+	"github.com/markel1974/symphony/src/kernel/component"
+	"github.com/markel1974/symphony/src/references"
+)
+
 // KeyboardUnit models an active-low 8x5 keyboard matrix with precomputed scan values.
 type KeyboardUnit struct {
+	*component.BaseComponent
+	reflect *KeyboardUnitReflect
 	// Keyboard: 8 rows of 5 bits (active low, default 0x1F = all released).
-	keyRows [8]uint8
-	// keyScanLUT: 256 entries indexed by (portHiByte & 0xFF); each entry
+	keyRows [8]uint8 // symphony:export readonly keyRows is the 8x5 key matrix (active low): use SetKeyRow/SetKey/SetMatrixKey, which rebuild keyScanLUT.
 	// holds the 5 keyboard bits that are currently pulled low.
-	keyScanLUT [256]uint8
+	keyScanLUT [256]uint8 // symphony:export readonly keyScanLUT[hi] holds the keyboard bits pulled low for port high byte hi, derived from keyRows.
 }
 
 // NewKeyboardUnit creates a keyboard unit with all key rows initialized to released.
-func NewKeyboardUnit() *KeyboardUnit {
-	k := &KeyboardUnit{}
+func NewKeyboardUnit(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *KeyboardUnit {
+	k := &KeyboardUnit{
+		BaseComponent: component.NewBaseComponent(),
+	}
+	k.BaseComponent.Register(factory, parent, "keyboard", instance, k, references.IdInternalComponent(label, instance, "KeyboardUnit"))
+	k.reflect = NewKeyboardUnitReflect(k)
 	// Default keyboard: all rows released (active low)
 	for i := range k.keyRows {
 		k.keyRows[i] = 0x1F
@@ -23,6 +33,25 @@ func NewKeyboardUnit() *KeyboardUnit {
 func (u *KeyboardUnit) Setup() error {
 	u.rebuildScanKey()
 	return nil
+}
+
+// Connect establishes runtime connections (none: the ULA wires the unit).
+func (u *KeyboardUnit) Connect() error {
+	return nil
+}
+
+// Internal reports that the unit is an internal block of the ULA.
+func (u *KeyboardUnit) Internal() bool {
+	return true
+}
+
+// EmulationRequired returns false: the ULA drives the unit every T-state.
+func (u *KeyboardUnit) EmulationRequired() bool {
+	return false
+}
+
+// Emulate does nothing (see EmulationRequired).
+func (u *KeyboardUnit) Emulate() {
 }
 
 // Reset releases all keyboard rows and rebuilds the key scan lookup table.

@@ -2,6 +2,7 @@ package ferranti_ula_rev1
 
 import (
 	"encoding/binary"
+	"github.com/markel1974/symphony/src/kernel/component"
 
 	"github.com/markel1974/symphony/src/references"
 )
@@ -34,33 +35,31 @@ import (
 // Il FloatingBus ULA riflette il byte in transito sul bus: durante le phase
 // 3..6 il bus mostra il byte appena fetchato, nelle altre phase 0xFF.
 type VideoUnit struct {
+	*component.BaseComponent
+	reflect *VideoUnitReflect
 	memory  *MemoryUnit
 	timing  *TimingUnit
 	display references.IDisplayBuffer
 
 	// Latch correnti per il fetch
-	bitmapLatch uint8 // Byte bitmap corrente (bit7 = pixel sinistro)
-	attrLatch   uint8 // Byte attributi corrente
-	shiftReg    uint8 // Registro di shift per emissione pixel
-	outputAttr  uint8 // Attributi in output
+	bitmapLatch uint8 // symphony:export bitmapLatch is the current bitmap byte (bit 7 = leftmost pixel).
+	attrLatch   uint8 // symphony:export attrLatch is the current attribute byte.
+	shiftReg    uint8 // symphony:export shiftReg is the pixel output shift register.
+	outputAttr  uint8 // symphony:export readonly outputAttr is the attribute of the column being output (inkRGBA/paperRGBA derive from it).
 
 	// Colori della colonna in uscita, risolti da outputAttr (ink/paper,
 	// bright, flash) una volta al caricamento dello shift register: ogni
 	// pixel sceglie solo fra i due.
-	inkRGBA   uint32
-	paperRGBA uint32
-
-	// Per-line render buffer: ogni T-state vi depone 2 pixel (bordo via
+	inkRGBA   uint32 // symphony:export readonly inkRGBA is the ink colour of the output column, resolved from outputAttr.
+	paperRGBA uint32 // symphony:export readonly paperRGBA is the paper colour of the output column, resolved from outputAttr.
 	// EmitBorder, area attiva via FetchPhase).
 	//
 	// Layout: scanlinePx = 352 px logici (48 bordo SX + 256 attivi + 48
 	// bordo DX), RGBA 4 byte per px, scale px per px logico.
-	renderBuf [lineBytes]uint8
-
-	// Port state (written via $FE)
-	borderColor uint8  // 3-bit border color
-	borderRGBA  uint32 // zxPalette[borderColor], precalcolato in SetBorderColor
-	flashActive bool   // true when the flash bit inverts (frame >= 16)
+	renderBuf   [lineBytes]uint8 // symphony:export readonly renderBuf is the RGBA buffer of the scanline being rendered, rewritten every T-state.
+	borderColor uint8            // symphony:export borderColor is the 3-bit border colour.
+	borderRGBA  uint32           // symphony:export readonly borderRGBA is zxPalette[borderColor], precomputed by SetBorderColor.
+	flashActive bool             // symphony:export readonly flashActive is the flash phase, taken from the field counter at every new frame.
 
 	// borderRow punta alla tabella borderX della riga corrente (paper o
 	// bordo), aggiornata a ogni avanzamento di vc (UpdateLine).
@@ -68,23 +67,45 @@ type VideoUnit struct {
 }
 
 // NewVideoUnit istanzia una nuova unità video.
-func NewVideoUnit(memory *MemoryUnit, timing *TimingUnit, display references.IDisplayBuffer) *VideoUnit {
+func NewVideoUnit(parent references.IComponent, factory references.IComponentFactory, label string, instance int, memory *MemoryUnit, timing *TimingUnit, display references.IDisplayBuffer) *VideoUnit {
 	v := &VideoUnit{
-		memory:      memory,
-		timing:      timing,
-		display:     display,
-		bitmapLatch: 0xFF,
-		attrLatch:   0xFF,
-		shiftReg:    0xFF,
-		outputAttr:  0xFF,
-		borderRGBA:  zxPalette[0],
+		BaseComponent: component.NewBaseComponent(),
+		memory:        memory,
+		timing:        timing,
+		display:       display,
+		bitmapLatch:   0xFF,
+		attrLatch:     0xFF,
+		shiftReg:      0xFF,
+		outputAttr:    0xFF,
+		borderRGBA:    zxPalette[0],
 	}
+	v.BaseComponent.Register(factory, parent, "video", instance, v, references.IdInternalComponent(label, instance, "VideoUnit"))
+	v.reflect = NewVideoUnitReflect(v)
 	v.UpdateLine()
 	return v
 }
 
 func (v *VideoUnit) Setup() error {
 	return nil
+}
+
+// Connect establishes runtime connections (none: the ULA wires the unit).
+func (v *VideoUnit) Connect() error {
+	return nil
+}
+
+// Internal reports that the unit is an internal block of the ULA.
+func (v *VideoUnit) Internal() bool {
+	return true
+}
+
+// EmulationRequired returns false: the ULA drives the unit every T-state.
+func (v *VideoUnit) EmulationRequired() bool {
+	return false
+}
+
+// Emulate does nothing (see EmulationRequired).
+func (v *VideoUnit) Emulate() {
 }
 
 // IsVisibleLine reports whether the current scanline is a paper line.

@@ -25,7 +25,7 @@ const (
 	pixelsMax  = (1 << 10) - 1 // 1023: scanline pixels for PAL/NTSC
 	pixelsMask = pixelsMax
 	// scanlineMax: fixed capacity of the scanline buffer in bytes (pixelsMax+1
-	// RGBA pixels), power of two, so the byte offset can be masked and the
+	// RGBA pixels), power of two, so the byte GetOffset can be masked and the
 	// bounds check elided.
 	scanlineMax  = (pixelsMax+1)*RGBABytesPerPixel - 1
 	scanlineMask = scanlineMax
@@ -204,7 +204,7 @@ func (s *RasterBeam) Internal() bool {
 func (s *RasterBeam) Reset() {
 }
 
-// ResetLineOffset resets the line offset to 0, typically used to prepare for a new rendering cycle or frame.
+// ResetLineOffset resets the line GetOffset to 0, typically used to prepare for a new rendering cycle or frame.
 func (s *RasterBeam) ResetLineOffset() {
 	s.lineOffsetRGBA = 0
 }
@@ -270,7 +270,7 @@ func (s *RasterBeam) SetColorRegister(src uint8, data uint8) {
 	s.cregs[src&colorRegMask] = data & colorMax
 }
 
-// Draw sets the pixel at offset to color (source in the high nibble).
+// Draw sets the pixel at GetOffset to color (source in the high nibble).
 //
 //go:nosplit
 func (s *RasterBeam) Draw(offset int, color uint8) {
@@ -283,7 +283,7 @@ func (s *RasterBeam) Draw(offset int, color uint8) {
 	}
 }
 
-// Draw8 sets 8 pixels starting at offset to color.
+// Draw8 sets 8 pixels starting at GetOffset to color.
 //
 //go:nosplit
 func (s *RasterBeam) Draw8(offset int, color uint8) {
@@ -325,7 +325,7 @@ func (s *RasterBeam) DrawMultiColor(offset int, a uint8, b uint8, c uint8, d uin
 	}
 }
 
-// put stores the pixel at offset (color source in the high nibble). A pixel
+// put stores the pixel at GetOffset (color source in the high nibble). A pixel
 // generated where the stage has already resolved is resolved at once.
 //
 //go:nosplit
@@ -337,7 +337,7 @@ func (s *RasterBeam) put(offset int, color uint8) {
 	}
 }
 
-// resolve outputs the pixel at offset: a color register is replaced by the
+// resolve outputs the pixel at GetOffset: a color register is replaced by the
 // value the stage holds now.
 func (s *RasterBeam) resolve(off uint) {
 	// The mask lets the compiler elide the bounds check; it is a no-op because
