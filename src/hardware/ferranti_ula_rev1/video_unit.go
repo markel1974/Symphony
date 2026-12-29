@@ -6,41 +6,6 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
-// Emissione del bordo per T-state (design.md §5.2). Ogni T-state produce 2
-// pixel; borderX[hcT] è la x logica del primo dei due (-1 = nessun pixel di
-// bordo in quel T-state). Le righe paper e le righe di bordo differiscono
-// solo nella regione hcT 4..131, che sulle righe paper è emessa da
-// FetchPhase.
-//
-//	hcT 204..223: bordo SX della riga successiva, x = 0..39
-//	hcT   0..3  : bordo SX, x = 40..47
-//	hcT   4..131: (solo righe di bordo) x = 48..303
-//	hcT 132..155: bordo DX, x = 304..351; a fine hcT 155 CommitLine
-//	hcT 156..203: HBlank/HSync, nessuna emissione
-const commitHC = 155
-
-var borderXPaper, borderXBlank = buildBorderX()
-
-func buildBorderX() (paper, blank [hcMax]int16) {
-	for hcT := 0; hcT < hcMax; hcT++ {
-		x := int16(-1)
-		switch {
-		case hcT <= 3:
-			x = int16(40 + hcT*2)
-		case hcT >= 132 && hcT <= 155:
-			x = int16(304 + (hcT-132)*2)
-		case hcT >= 204:
-			x = int16((hcT - 204) * 2)
-		}
-		paper[hcT] = x
-		blank[hcT] = x
-		if hcT >= 4 && hcT <= 131 {
-			blank[hcT] = int16(48 + (hcT-4)*2)
-		}
-	}
-	return paper, blank
-}
-
 // VideoUnit gestisce la pipeline fetch video a microciclo di 8 T-state
 // secondo design.md §5.2-§5.3.
 //
@@ -113,17 +78,22 @@ func NewVideoUnit(memory *MemoryUnit, timing *TimingUnit, display references.IDi
 		outputAttr:  0xFF,
 		borderRGBA:  zxPalette[0],
 	}
-	v.UpdateLine(timing.vc)
+	v.UpdateLine()
 	return v
+}
+
+func (v *VideoUnit) Setup() error {
+	return nil
 }
 
 // UpdateLine seleziona la tabella di emissione del bordo per la riga vc.
 // Chiamata a ogni avanzamento di vc e al Reset.
-func (v *VideoUnit) UpdateLine(vc uint16) {
+func (v *VideoUnit) UpdateLine() {
+	vc := v.timing.GetVC()
 	if vc < visibleLines {
-		v.borderRow = &borderXPaper
+		v.borderRow = &_borderXPaper
 	} else {
-		v.borderRow = &borderXBlank
+		v.borderRow = &_borderXBlank
 	}
 }
 
@@ -276,7 +246,7 @@ func (v *VideoUnit) emitPixel(col, px int, bits uint8, attr uint8) {
 // (hcT 128..131), bordo, HSync e sulle righe di bordo/VBlank il bus è 0xFF
 // anche se i latch trattengono ancora gli ultimi byte (design.md §5.3).
 func (v *VideoUnit) GetFloatingBus(hcT uint16, phase uint16) uint8 {
-	if hcT >= 128 || v.timing.vc >= visibleLines {
+	if hcT >= 128 || !v.timing.IsVisibleLine() {
 		return 0xFF
 	}
 	switch phase {
@@ -300,7 +270,7 @@ func (v *VideoUnit) Reset() {
 	v.bitmapFetches = 0
 	v.SetBorderColor(0)
 	v.flashActive = false
-	v.UpdateLine(v.timing.vc)
+	v.UpdateLine()
 	// Reset del render buffer: viene riempito T-state per T-state (bordo
 	// via EmitBorder, area attiva via FetchPhase).
 	for i := range v.renderBuf {
@@ -308,8 +278,10 @@ func (v *VideoUnit) Reset() {
 	}
 }
 
-func (v *VideoUnit) SetFlashActive(value bool) {
-	v.flashActive = value
+func (v *VideoUnit) NewFrame() {
+	// FlashActive reports the flash phase driven by the field counter
+	// (design.md §5.5: fc >> 4): fc 0..15 inactive, 16..31 active.
+	v.flashActive = v.timing.GetFC()&flashPeriod != 0
 }
 
 func (v *VideoUnit) SetBorderColor(value uint8) {

@@ -27,7 +27,7 @@ func (c *testDisplayCapture) SetArray(idx int, data []uint8, width int) {
 // - phases 0,1,2,7 and hcT >= 128: no fetch
 func TestVideoUnit_FetchWindow(t *testing.T) {
 	u := newTestULA()
-	v := u.videoUnit
+	v := u.video
 
 	ram := testRAM(u)
 	for i := range ram.data {
@@ -101,7 +101,7 @@ func TestVideoUnit_FetchWindow(t *testing.T) {
 // correct latch per phase.
 func TestVideoUnit_FetchLatchValues(t *testing.T) {
 	u := newTestULA()
-	v := u.videoUnit
+	v := u.video
 
 	ram := testRAM(u)
 	for i := range ram.data {
@@ -153,7 +153,7 @@ func TestVideoUnit_FetchLatchValues(t *testing.T) {
 // presented on odd IN ports across the fetch window.
 func TestVideoUnit_FloatingBusSchedule(t *testing.T) {
 	u := newTestULA()
-	v := u.videoUnit
+	v := u.video
 
 	// Set distinctive latch values.
 	v.bitmapLatch = 0xA5
@@ -195,7 +195,7 @@ func TestVideoUnit_FloatingBusSchedule(t *testing.T) {
 // framebuffer at the correct column (48-px left border, scale 4).
 func TestVideoUnit_EmitPixelPipeline(t *testing.T) {
 	u := newTestULA()
-	v := u.videoUnit
+	v := u.video
 
 	ram := testRAM(u)
 	for i := range ram.data {
@@ -204,7 +204,7 @@ func TestVideoUnit_EmitPixelPipeline(t *testing.T) {
 
 	// Use a capture display double so CommitLine writes somewhere we can read.
 	captureBuf := &testDisplayCapture{}
-	u.videoUnit.display = captureBuf
+	u.video.display = captureBuf
 
 	// Column 1: bitmap 0b10101010, attr 0b00111010 (paper red+bright, ink blue).
 	// Column 1 is in block 0 (col0=0, col1=1), fetched in phases 3-6.

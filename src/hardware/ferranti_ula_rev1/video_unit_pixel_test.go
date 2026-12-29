@@ -23,7 +23,7 @@ func rgbOf(idx uint8) (uint8, uint8, uint8) {
 // the captured framebuffer.
 func renderFirstLine(u *ULA) *testDisplayCapture {
 	capture := &testDisplayCapture{}
-	u.videoUnit.display = capture
+	u.video.display = capture
 	for i := 0; i < hcMax; i++ {
 		u.Emulate()
 	}
@@ -54,7 +54,7 @@ func TestPixelEmission_AllColumnsAllPixels(t *testing.T) {
 		ram.data[u.memory.bitmapAddress(0, uint16(col))] = bitmapOf(col)
 		ram.data[u.memory.attributeAddress(0, uint16(col))] = attrOf(col)
 	}
-	u.videoUnit.SetBorderColor(2) // red border
+	u.video.SetBorderColor(2) // red border
 
 	capture := renderFirstLine(u)
 	row := 48 // vc=0 -> framebuffer row 48
@@ -95,7 +95,8 @@ func TestPixelEmission_Flash(t *testing.T) {
 		ram.data[u.memory.bitmapAddress(0, uint16(col))] = 0xA5
 		ram.data[u.memory.attributeAddress(0, uint16(col))] = 0x80 | 1<<3 | 6 // flash, paper blue, ink yellow
 	}
-	u.videoUnit.SetFlashActive(true)
+	u.timing.fc = 16 // flash phase active
+	u.video.NewFrame()
 	capture := renderFirstLine(u)
 
 	for col := 0; col < 32; col++ {
@@ -130,7 +131,7 @@ func TestFloatingBus_BorderLines(t *testing.T) {
 	for u.timing.hcT != 3 {
 		u.Emulate()
 	}
-	u.videoUnit.FetchPhase(3, 0)
+	u.video.FetchPhase(3, 0)
 	if got := u.ReadPort(0x00FF); got != 0x3C {
 		t.Errorf("paper line vc=0 hcT=3: got 0x%02X, want 0x3C", got)
 	}
@@ -139,8 +140,8 @@ func TestFloatingBus_BorderLines(t *testing.T) {
 	for u.timing.vc != 200 || u.timing.hcT != 3 {
 		u.Emulate()
 	}
-	u.videoUnit.bitmapLatch = 0x12
-	u.videoUnit.attrLatch = 0x34
+	u.video.bitmapLatch = 0x12
+	u.video.attrLatch = 0x34
 	for hcT := uint16(3); hcT <= 6; hcT++ {
 		u.timing.hcT = hcT
 		if got := u.ReadPort(0x00FF); got != 0xFF {
@@ -164,7 +165,7 @@ func runTo(u *ULA, vc, hcT uint16) {
 func TestBorder_MidLineChange(t *testing.T) {
 	u := newTestULA()
 	capture := &testDisplayCapture{}
-	u.videoUnit.display = capture
+	u.video.display = capture
 
 	runTo(u, 199, 204)
 	u.WritePort(0x00FE, 0x02) // red, before the left border of vc=200
@@ -204,7 +205,7 @@ func TestBorder_PaperLineBorders(t *testing.T) {
 		ram.data[u.memory.attributeAddress(10, col)] = 7 << 3 // white paper
 	}
 	capture := &testDisplayCapture{}
-	u.videoUnit.display = capture
+	u.video.display = capture
 
 	runTo(u, 9, 204)
 	u.WritePort(0x00FE, 0x04) // green
@@ -237,19 +238,19 @@ func TestWarmResetKeepsVideoState(t *testing.T) {
 	u := newTestULA()
 	runTo(u, 50, 10)
 	u.WritePort(0x00FE, 0x05)
-	u.videoUnit.bitmapLatch, u.videoUnit.attrLatch = 0x12, 0x34
-	u.timing.requestStall(4)
+	u.video.bitmapLatch, u.video.attrLatch = 0x12, 0x34
+	u.timing.RequestStall(4)
 
 	u.WarmReset()
 
 	if u.timing.vc != 50 || u.timing.hcT != 10 {
 		t.Errorf("counters changed: vc=%d hcT=%d", u.timing.vc, u.timing.hcT)
 	}
-	if u.videoUnit.borderColor != 5 {
-		t.Errorf("border colour changed: %d", u.videoUnit.borderColor)
+	if u.video.borderColor != 5 {
+		t.Errorf("border colour changed: %d", u.video.borderColor)
 	}
-	if u.videoUnit.bitmapLatch != 0x12 || u.videoUnit.attrLatch != 0x34 {
-		t.Errorf("video latches changed: %02X/%02X", u.videoUnit.bitmapLatch, u.videoUnit.attrLatch)
+	if u.video.bitmapLatch != 0x12 || u.video.attrLatch != 0x34 {
+		t.Errorf("video latches changed: %02X/%02X", u.video.bitmapLatch, u.video.attrLatch)
 	}
 	if u.IsCPUClockStopped() {
 		t.Error("CPU stall not cleared")

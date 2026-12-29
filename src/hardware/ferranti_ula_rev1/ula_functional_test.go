@@ -298,12 +298,12 @@ func TestFunctionalPortFE(t *testing.T) {
 	}
 	u3.SetTapeIn(0)
 	u3.audio.earInput = 1
-	u3.audio.RebuildEarFeedback()
+	u3.audio.rebuildEarFeedback()
 	if got := u3.ReadPort(0xFEFE); got&0x40 == 0 {
 		t.Errorf("Issue4 EAR from earInput: got $%02X, want bit6 set", got)
 	}
 	u3.audio.earInput = 0
-	u3.audio.RebuildEarFeedback()
+	u3.audio.rebuildEarFeedback()
 	if got := u3.ReadPort(0xFEFE); got&0x40 != 0 {
 		t.Errorf("Issue4 EAR quiet: got $%02X, want bit6 clear", got)
 	}
@@ -328,7 +328,7 @@ func TestFunctionalPortFE(t *testing.T) {
 	u5 := newTestULA()
 	u5.SetBoardIssue(3)
 	u5.audio.earInput = 1
-	u5.audio.RebuildEarFeedback()
+	u5.audio.rebuildEarFeedback()
 	if got := u5.ReadPort(0xFEFE); got&0x40 == 0 {
 		t.Errorf("Issue3 EAR: got $%02X, want bit6 set", got)
 	}
@@ -339,8 +339,8 @@ func TestFunctionalPortWrite(t *testing.T) {
 	u := newTestULA()
 
 	u.WritePort(0xFEFE, 0b00111011) // border=3, mic=1, ear=1 (bit4=1)
-	if u.videoUnit.borderColor != 3 {
-		t.Errorf("borderColor: got %d, want 3", u.videoUnit.borderColor)
+	if u.video.borderColor != 3 {
+		t.Errorf("borderColor: got %d, want 3", u.video.borderColor)
 	}
 	if u.audio.GetMicIn() != 1 {
 		t.Errorf("micInput: got %d, want 1", u.audio.GetMicIn())
@@ -350,14 +350,14 @@ func TestFunctionalPortWrite(t *testing.T) {
 	}
 
 	u.WritePort(0xFEFE, 0b00110111) // border=7, mic=0, ear=1
-	if u.videoUnit.borderColor != 7 || u.audio.GetMicIn() != 0 || u.audio.earInput != 1 {
-		t.Errorf("second $FE write: border=%d mic=%d ear=%d", u.videoUnit.borderColor, u.audio.GetMicIn(), u.audio.earInput)
+	if u.video.borderColor != 7 || u.audio.GetMicIn() != 0 || u.audio.earInput != 1 {
+		t.Errorf("second $FE write: border=%d mic=%d ear=%d", u.video.borderColor, u.audio.GetMicIn(), u.audio.earInput)
 	}
 
 	// In/Out are thin wrappers over ReadPort/WritePort.
 	u.Out(0xFEFE, 0x02)
-	if u.videoUnit.borderColor != 2 {
-		t.Errorf("Out $FE: borderColor=%d, want 2", u.videoUnit.borderColor)
+	if u.video.borderColor != 2 {
+		t.Errorf("Out $FE: borderColor=%d, want 2", u.video.borderColor)
 	}
 	if got := u.In(0xFEFE); got != 0xBF {
 		t.Errorf("In $FE: got $%02X, want $0xBF (no keys pressed)", got)
@@ -509,7 +509,7 @@ func TestFunctionalPalette(t *testing.T) {
 
 	// Border colours are palette entries 0..7 (never bright), precomputed
 	// in SetBorderColor (design bit order: bit0=blue, bit1=red, bit2=green).
-	v := newTestULA().videoUnit
+	v := newTestULA().video
 	for _, tc := range []struct {
 		color      uint8
 		r, g, b    uint8
@@ -536,7 +536,7 @@ func TestFunctionalRenderLine(t *testing.T) {
 
 	// Capture double for the display buffer (CommitLine pushes renderBuf).
 	capture := &testDisplayCapture{}
-	u.videoUnit.display = capture
+	u.video.display = capture
 
 	// Render line 0 with a known pattern: attr = ink=red(2), paper=white(7),
 	// bitmap = 0b10101010. (design bit order: bit0=blue, bit1=red, bit2=green)

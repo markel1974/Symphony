@@ -121,25 +121,25 @@ func TestTimingUnit_RequestStall(t *testing.T) {
 	tim := u.timing
 
 	// n=0 is no-op.
-	tim.requestStall(0)
+	tim.RequestStall(0)
 	if tim.stallRemain != 0 || tim.stallPending != false {
-		t.Errorf("requestStall(0): stallRemain=%d stallPending=%v, want 0/false",
+		t.Errorf("RequestStall(0): stallRemain=%d stallPending=%v, want 0/false",
 			tim.stallRemain, tim.stallPending)
 	}
 
 	// n=3 queues stall.
-	tim.requestStall(3)
+	tim.RequestStall(3)
 	if tim.stallRemain != 3 {
-		t.Errorf("requestStall(3): stallRemain=%d, want 3", tim.stallRemain)
+		t.Errorf("RequestStall(3): stallRemain=%d, want 3", tim.stallRemain)
 	}
 	if tim.stallPending != true {
-		t.Errorf("requestStall(3): stallPending=%v, want true", tim.stallPending)
+		t.Errorf("RequestStall(3): stallPending=%v, want true", tim.stallPending)
 	}
 
 	// Multiple requests accumulate.
-	tim.requestStall(2)
+	tim.RequestStall(2)
 	if tim.stallRemain != 5 {
-		t.Errorf("requestStall(2) after 3: stallRemain=%d, want 5", tim.stallRemain)
+		t.Errorf("RequestStall(2) after 3: stallRemain=%d, want 5", tim.stallRemain)
 	}
 }
 
@@ -150,31 +150,31 @@ func TestTimingUnit_StallStep(t *testing.T) {
 
 	// No stall pending: should not stall.
 	if stalled := tim.stallStep(); stalled != false {
-		t.Errorf("stallStep with no stall: got %v, want false", stalled)
+		t.Errorf("StallStep with no stall: got %v, want false", stalled)
 	}
 
 	// Queue stall of 2.
-	tim.requestStall(2)
+	tim.RequestStall(2)
 
-	// First stallStep: stalled=true, stallRemain goes 2->1.
+	// First StallStep: stalled=true, stallRemain goes 2->1.
 	if stalled := tim.stallStep(); stalled != true {
-		t.Errorf("first stallStep: got %v, want true", stalled)
+		t.Errorf("first StallStep: got %v, want true", stalled)
 	}
 	if tim.stallRemain != 1 {
 		t.Errorf("stallRemain after first step: got %d, want 1", tim.stallRemain)
 	}
 
-	// Second stallStep: stalled=true, stallRemain goes 1->0.
+	// Second StallStep: stalled=true, stallRemain goes 1->0.
 	if stalled := tim.stallStep(); stalled != true {
-		t.Errorf("second stallStep: got %v, want true", stalled)
+		t.Errorf("second StallStep: got %v, want true", stalled)
 	}
 	if tim.stallRemain != 0 {
 		t.Errorf("stallRemain after second step: got %d, want 0", tim.stallRemain)
 	}
 
-	// Third stallStep: no more stall.
+	// Third StallStep: no more stall.
 	if stalled := tim.stallStep(); stalled != false {
-		t.Errorf("third stallStep: got %v, want false", stalled)
+		t.Errorf("third StallStep: got %v, want false", stalled)
 	}
 }
 
@@ -195,60 +195,69 @@ func TestTimingUnit_IntStartHC(t *testing.T) {
 	}
 }
 
-// TestTimingUnit_IntShouldStart verifies /INT start detection.
-func TestTimingUnit_IntShouldStart(t *testing.T) {
-	u := newTestULA()
-	tim := u.timing
-
-	// Late: vc=248, hcT=0.
-	if !tim.intShouldStart(248, 0) {
-		t.Errorf("intShouldStart(Late, vc=248, hcT=0): got false, want true")
+// TestTimingUnit_IntStart verifies /INT start detection on the current
+// counters, and that the edge arms the pulse end and the VBlank.
+func TestTimingUnit_IntStart(t *testing.T) {
+	cases := []struct {
+		early   bool
+		vc, hcT uint16
+		want    bool
+	}{
+		{false, 248, 0, true},
+		{false, 248, 1, false},
+		{false, 247, 0, false},
+		{true, 248, 0, false},
+		{true, 248, 1, true},
 	}
-	if tim.intShouldStart(248, 1) {
-		t.Errorf("intShouldStart(Late, vc=248, hcT=1): got true, want false")
-	}
-	if tim.intShouldStart(247, 0) {
-		t.Errorf("intShouldStart(Late, vc=247, hcT=0): got true, want false")
-	}
-
-	// Early: vc=248, hcT=1.
-	tim.earlyTiming = true
-	if tim.intShouldStart(248, 0) {
-		t.Errorf("intShouldStart(Early, vc=248, hcT=0): got true, want false")
-	}
-	if !tim.intShouldStart(248, 1) {
-		t.Errorf("intShouldStart(Early, vc=248, hcT=1): got false, want true")
+	for _, c := range cases {
+		tim := NewTimingUnit()
+		tim.earlyTiming = c.early
+		tim.vc, tim.hcT = c.vc, c.hcT
+		if got := tim.intStart(); got != c.want {
+			t.Errorf("intStart(early=%v, vc=%d, hcT=%d): got %v, want %v", c.early, c.vc, c.hcT, got, c.want)
+			continue
+		}
+		if c.want && (!tim.intActive || tim.intEndHC != c.hcT+interruptWidth || !tim.vBlankPending) {
+			t.Errorf("intStart(early=%v): intActive=%v intEndHC=%d vBlankPending=%v",
+				c.early, tim.intActive, tim.intEndHC, tim.vBlankPending)
+		}
 	}
 }
 
-// TestTimingUnit_IntShouldEnd verifies /INT end detection.
-func TestTimingUnit_IntShouldEnd(t *testing.T) {
-	u := newTestULA()
-	tim := u.timing
+// TestTimingUnit_IntEnd verifies /INT release on the current hcT.
+func TestTimingUnit_IntEnd(t *testing.T) {
+	tim := NewTimingUnit()
 
 	// Not active: should not end.
-	if tim.intShouldEnd(0) {
-		t.Errorf("intShouldEnd when inactive: got true, want false")
+	if tim.intEnd() {
+		t.Errorf("intEnd when inactive: got true, want false")
 	}
 
-	// Active with intEndHC=32: ends at hcT=32.
+	// Active with intEndHC=32: does not end at hcT=31, ends at hcT=32.
 	tim.intActive = true
 	tim.intEndHC = 32
-	if !tim.intShouldEnd(32) {
-		t.Errorf("intShouldEnd(hcT=32): got false, want true")
+	tim.hcT = 31
+	if tim.intEnd() {
+		t.Errorf("intEnd(hcT=31): got true, want false")
 	}
-	if tim.intShouldEnd(31) {
-		t.Errorf("intShouldEnd(hcT=31): got true, want false")
+	tim.hcT = 32
+	if !tim.intEnd() {
+		t.Errorf("intEnd(hcT=32): got false, want true")
+	}
+	if tim.intActive {
+		t.Errorf("intActive still set after intEnd")
 	}
 }
 
-// TestTimingUnit_FlashActive verifies the flash phase is fc >> 4:
-// fc 0..15 inactive, 16..31 active.
-func TestTimingUnit_FlashActive(t *testing.T) {
-	tim := NewTimingUnit()
+// TestVideoUnit_FlashFromFC verifies the video unit derives the flash phase
+// from the field counter (design.md §5.5: fc >> 4): fc 0..15 inactive,
+// 16..31 active.
+func TestVideoUnit_FlashFromFC(t *testing.T) {
+	v := newTestULA().video
 	for fc := uint8(0); fc < 32; fc++ {
-		tim.fc = fc
-		if got, want := tim.flashActive(), fc >= 16; got != want {
+		v.timing.fc = fc
+		v.NewFrame()
+		if got, want := v.flashActive, fc >= 16; got != want {
 			t.Errorf("flashActive(fc=%d): got %v, want %v", fc, got, want)
 		}
 	}

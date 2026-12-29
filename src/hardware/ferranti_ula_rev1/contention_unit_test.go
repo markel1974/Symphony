@@ -2,6 +2,26 @@ package ferranti_ula_rev1
 
 import "testing"
 
+// The contention unit reads (vc, hcT) from its timing unit: these helpers
+// position the timing and query the unit, as the T-state machine does.
+
+// rowAt moves the timing to scanline vc.
+func rowAt(c *ContentionUnit, vc uint16) {
+	c.timing.vc = vc
+}
+
+// memAt returns the memory delay at hcT on the current row.
+func memAt(c *ContentionUnit, hcT uint16) uint8 {
+	c.timing.hcT = hcT
+	return c.MemDelay()
+}
+
+// ioAt returns the I/O delay of an access starting at (vc, hcT).
+func ioAt(c *ContentionUnit, mode ContentionMode, vc, hcT uint16) uint8 {
+	c.timing.vc, c.timing.hcT = vc, hcT
+	return c.IODelay(mode)
+}
+
 // TestContentionUnit_MemDelayPattern verifies the 6,5,4,3,2,1,0,0 memory
 // contention pattern on visible lines at hcT 0..127.
 func TestContentionUnit_MemDelayPattern(t *testing.T) {
@@ -9,19 +29,19 @@ func TestContentionUnit_MemDelayPattern(t *testing.T) {
 	c := u.contention
 
 	// Visible line vc=0: hcT 0..127 contend with pattern 6,5,4,3,2,1,0,0.
-	c.updateRow(0)
+	rowAt(c, 0)
 
 	want := []uint8{6, 5, 4, 3, 2, 1, 0, 0}
 	for hcT := 0; hcT < 128; hcT++ {
 		expected := want[hcT&7]
-		if got := c.MemDelay(uint16(hcT)); got != expected {
+		if got := memAt(c, uint16(hcT)); got != expected {
 			t.Errorf("vc=0 hcT=%d: MemDelay=%d, want %d", hcT, got, expected)
 		}
 	}
 
 	// hcT >= 128 never contends on visible lines.
 	for hcT := 128; hcT < hcMax; hcT++ {
-		if got := c.MemDelay(uint16(hcT)); got != 0 {
+		if got := memAt(c, uint16(hcT)); got != 0 {
 			t.Errorf("vc=0 hcT=%d: MemDelay=%d, want 0 (>=128 never contends)", hcT, got)
 		}
 	}
@@ -32,7 +52,7 @@ func TestContentionUnit_MemDelayPattern_SpotCheck(t *testing.T) {
 	u := newTestULA()
 	c := u.contention
 
-	c.updateRow(0)
+	rowAt(c, 0)
 
 	tests := []struct {
 		hcT  uint16
@@ -52,7 +72,7 @@ func TestContentionUnit_MemDelayPattern_SpotCheck(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if got := c.MemDelay(tt.hcT); got != tt.want {
+		if got := memAt(c, tt.hcT); got != tt.want {
 			t.Errorf("hcT=%d: MemDelay=%d, want %d", tt.hcT, got, tt.want)
 		}
 	}
@@ -65,17 +85,17 @@ func TestContentionUnit_MemDelayVerticalBlank(t *testing.T) {
 	c := u.contention
 
 	// vc=192 (first blank line): no memory contention.
-	c.updateRow(192)
+	rowAt(c, 192)
 	for hcT := 0; hcT < hcMax; hcT++ {
-		if got := c.MemDelay(uint16(hcT)); got != 0 {
+		if got := memAt(c, uint16(hcT)); got != 0 {
 			t.Errorf("vc=192 hcT=%d: MemDelay=%d, want 0 (vertical blank)", hcT, got)
 		}
 	}
 
 	// vc=311 (last line): no memory contention.
-	c.updateRow(311)
+	rowAt(c, 311)
 	for hcT := 0; hcT < hcMax; hcT++ {
-		if got := c.MemDelay(uint16(hcT)); got != 0 {
+		if got := memAt(c, uint16(hcT)); got != 0 {
 			t.Errorf("vc=311 hcT=%d: MemDelay=%d, want 0 (vertical blank)", hcT, got)
 		}
 	}
@@ -91,7 +111,7 @@ func TestContentionUnit_MemDelayVerticalBlank(t *testing.T) {
 //	                   hcT=4: 2 (t=7), 0 (t=8), 6 (t=15), 0     = 8
 //	OddLow   N:4       always                                   = 0
 func TestContentionUnit_IODelay(t *testing.T) {
-	c := NewContentionUnit()
+	c := NewContentionUnit(NewTimingUnit())
 	cases := []struct {
 		mode     ContentionMode
 		vc, hcT  uint16
@@ -111,7 +131,7 @@ func TestContentionUnit_IODelay(t *testing.T) {
 		{ModeOddLow, 0, 5, 0, "N:4 @5"},
 	}
 	for _, tc := range cases {
-		if got := c.IODelay(tc.mode, tc.vc, tc.hcT); got != tc.want {
+		if got := ioAt(c, tc.mode, tc.vc, tc.hcT); got != tc.want {
 			t.Errorf("%s: IODelay(mode=%d, vc=%d, hcT=%d) = %d, want %d",
 				tc.describe, tc.mode, tc.vc, tc.hcT, got, tc.want)
 		}
@@ -121,22 +141,22 @@ func TestContentionUnit_IODelay(t *testing.T) {
 // TestContentionUnit_IODelayVerticalBlank verifies no I/O contention outside
 // the visible area, and that the walk wraps across line/frame boundaries.
 func TestContentionUnit_IODelayVerticalBlank(t *testing.T) {
-	c := NewContentionUnit()
+	c := NewContentionUnit(NewTimingUnit())
 
 	for _, mode := range []ContentionMode{ModeOddHigh, ModeEvenHigh, ModeOddLow, ModeEvenLow} {
-		if got := c.IODelay(mode, 192, 0); got != 0 {
+		if got := ioAt(c, mode, 192, 0); got != 0 {
 			t.Errorf("mode %d vc=192 hcT=0: got %d, want 0", mode, got)
 		}
-		if got := c.IODelay(mode, 250, 100); got != 0 {
+		if got := ioAt(c, mode, 250, 100); got != 0 {
 			t.Errorf("mode %d vc=250 hcT=100: got %d, want 0", mode, got)
 		}
 	}
 	// Last line of paper, last T-state: the C:3 step lands on vc=192 -> 0.
-	if got := c.IODelay(ModeEvenLow, 191, 223); got != 0 {
+	if got := ioAt(c, ModeEvenLow, 191, 223); got != 0 {
 		t.Errorf("EvenLow vc=191 hcT=223: got %d, want 0", got)
 	}
 	// Frame wrap: vc=311 hcT=223, N:1 lands on (vc=0, hcT=0) -> delay 6.
-	if got := c.IODelay(ModeEvenLow, 311, 223); got != 6 {
+	if got := ioAt(c, ModeEvenLow, 311, 223); got != 6 {
 		t.Errorf("EvenLow vc=311 hcT=223 (frame wrap): got %d, want 6", got)
 	}
 }
@@ -174,21 +194,35 @@ func TestContentionUnit_PortMode(t *testing.T) {
 	}
 }
 
-// TestContentionUnit_UpdateRow verifies row pointer update.
-func TestContentionUnit_UpdateRow(t *testing.T) {
+// TestContentionUnit_FollowsTiming verifies MemDelay always reflects the
+// current timing position with no per-line refresh: across the
+// paper/border boundary and the frame wrap driven by Emulate, and after
+// Reset (which moves the counters to vc=248).
+func TestContentionUnit_FollowsTiming(t *testing.T) {
 	u := newTestULA()
 	c := u.contention
 
-	// Update to vc=0: currMemRow should point to memDelay[0].
-	c.updateRow(0)
-	if c.currMemRow != &c.memDelay[0] {
-		t.Errorf("updateRow(0): currMemRow doesn't point to memDelay[0]")
+	steps := []struct {
+		vc, hcT uint16
+		want    uint8
+		what    string
+	}{
+		{191, 0, 6, "last paper line, block start"},
+		{191, 1, 5, "last paper line, hcT=1"},
+		{192, 0, 0, "first border line"},
+		{0, 0, 6, "next frame, first paper line"},
+		{0, 130, 0, "paper line, beyond the fetch window"},
+	}
+	for _, s := range steps {
+		runTo(u, s.vc, s.hcT)
+		if got := c.MemDelay(); got != s.want {
+			t.Errorf("%s (vc=%d hcT=%d): MemDelay=%d, want %d", s.what, s.vc, s.hcT, got, s.want)
+		}
 	}
 
-	// Update to vc=100.
-	c.updateRow(100)
-	if c.currMemRow != &c.memDelay[100] {
-		t.Errorf("updateRow(100): currMemRow doesn't point to memDelay[100]")
+	u.Reset() // counters move to the /INT origin (vc=248): no contention
+	if got := c.MemDelay(); got != 0 {
+		t.Errorf("after Reset (vc=%d): MemDelay=%d, want 0", u.timing.vc, got)
 	}
 }
 
@@ -200,13 +234,13 @@ func TestContentionUnit_MemDelayFullTable(t *testing.T) {
 	pattern := []uint8{6, 5, 4, 3, 2, 1, 0, 0}
 	// Check a few representative scanlines.
 	for _, vc := range []uint16{0, 1, 95, 191, 192, 250, 311} {
-		c.updateRow(vc)
+		rowAt(c, vc)
 		for hcT := 0; hcT < hcMax; hcT++ {
 			expected := uint8(0)
 			if vc < visibleLines && hcT < 128 {
 				expected = pattern[hcT&7]
 			}
-			if got := c.MemDelay(uint16(hcT)); got != expected {
+			if got := memAt(c, uint16(hcT)); got != expected {
 				t.Errorf("vc=%d hcT=%d: MemDelay=%d, want %d", vc, hcT, got, expected)
 			}
 		}

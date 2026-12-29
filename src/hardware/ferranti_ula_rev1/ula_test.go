@@ -82,7 +82,7 @@ func TestIODelay_BlankingDuringVBlank(t *testing.T) {
 
 	// Get I/O delay for a port during blanking
 	// Should return 0 (no contention) because we're in vblank
-	delay := u.contention.IODelay(ModeEvenHigh, u.timing.vc, u.timing.hcT)
+	delay := u.contention.IODelay(ModeEvenHigh)
 
 	if delay != 0 {
 		t.Errorf("IODelay during vblank should be 0, got %d", delay)

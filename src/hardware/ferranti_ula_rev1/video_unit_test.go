@@ -5,7 +5,7 @@ import "testing"
 // TestVideoUnit_InitialState verifies initial video state.
 func TestVideoUnit_InitialState(t *testing.T) {
 	u := newTestULA()
-	v := u.videoUnit
+	v := u.video
 
 	// Latch initialize to 0xFF (idle bus state).
 	if v.bitmapLatch != 0xFF {
@@ -29,7 +29,7 @@ func TestVideoUnit_InitialState(t *testing.T) {
 // TestVideoUnit_Reset verifies reset restores video state.
 func TestVideoUnit_Reset(t *testing.T) {
 	u := newTestULA()
-	v := u.videoUnit
+	v := u.video
 
 	// Set some state.
 	v.bitmapLatch = 0xAB
@@ -63,7 +63,7 @@ func TestVideoUnit_Reset(t *testing.T) {
 // TestVideoUnit_GetFloatingBus verifies floating bus behavior.
 func TestVideoUnit_GetFloatingBus(t *testing.T) {
 	u := newTestULA()
-	v := u.videoUnit
+	v := u.video
 
 	// hcT >= 128: always 0xFF (no contention), regardless of phase.
 	for phase := 0; phase < 8; phase++ {
@@ -103,7 +103,7 @@ func TestVideoUnit_GetFloatingBus(t *testing.T) {
 // TestVideoUnit_GetFetchStats verifies fetch statistics.
 func TestVideoUnit_GetFetchStats(t *testing.T) {
 	u := newTestULA()
-	v := u.videoUnit
+	v := u.video
 
 	fetches, attrFetches, bitmapFetches := v.GetFetchStats()
 	if fetches != 0 || attrFetches != 0 || bitmapFetches != 0 {
@@ -144,7 +144,7 @@ func TestVideoUnit_FetchPhase_NoFetch(t *testing.T) {
 	u.memory.Write(0x5800, 0xCD)
 	u.timing.vc = 0
 
-	v := u.videoUnit
+	v := u.video
 
 	for _, phase := range []uint16{0, 1, 2, 7} {
 		before := v.fetchCount
@@ -162,7 +162,7 @@ func TestVideoUnit_FetchPhase_BitmapFetch(t *testing.T) {
 	u.memory.Write(0x4000, 0xAB) // bitmap col 0, vc=0
 	u.timing.vc = 0
 
-	v := u.videoUnit
+	v := u.video
 	v.bitmapLatch = 0x00
 
 	v.FetchPhase(3, 0) // b=0 -> bitmap col 0
@@ -183,7 +183,7 @@ func TestVideoUnit_FetchPhase_AttrFetch(t *testing.T) {
 	u.memory.Write(0x4001, 0xAB) // bitmap col 1 (fetchata in phase 3 di b=1? no: col 2)
 	u.memory.Write(0x5800, 0xCD) // attr col 0
 
-	v := u.videoUnit
+	v := u.video
 	v.outputAttr = 0x00
 
 	// Con b = 1: phase 3 fetcha bitmap col 2, phase 4 fetcha attr col 2.
@@ -219,7 +219,7 @@ func TestVideoUnit_FetchPhase_Shift(t *testing.T) {
 	u.memory.Write(0x4003, 0xEF) // bitmap col 3, vc=0
 	u.timing.vc = 0
 
-	v := u.videoUnit
+	v := u.video
 	v.shiftReg = 0xFF
 
 	// Phase 5 (b=1): fetcha col 3 in bitmapLatch, poi shiftReg <<= 2.
@@ -252,7 +252,7 @@ func TestVideoUnit_FetchPhase_Guard(t *testing.T) {
 	u := newTestULA()
 	u.timing.vc = 0
 
-	v := u.videoUnit
+	v := u.video
 	before := v.fetchCount
 
 	// b=16 and b=17 should not fetch (guard: if b >= 16 return).
@@ -270,7 +270,7 @@ func TestVideoUnit_FetchPhase_PhaseGuard(t *testing.T) {
 	u := newTestULA()
 	u.timing.vc = 0
 
-	v := u.videoUnit
+	v := u.video
 	before := v.fetchCount
 
 	v.FetchPhase(8, 0)

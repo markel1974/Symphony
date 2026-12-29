@@ -70,13 +70,14 @@ func TestAudioUnit_EarFeedbackLUT_Issue2(t *testing.T) {
 		for mic := uint8(0); mic < 2; mic++ {
 			for tape := uint8(0); tape < 2; tape++ {
 				a := NewAudioUnit(nil)
+				a.SetBoardIssue(2)
 				a.earInput, a.micInput, a.tapeIn = ear, mic, tape
-				a.RebuildEarFeedback()
+				a.rebuildEarFeedback()
 				want := uint8(0)
 				if ear == 1 || mic == 1 || tape == 1 {
 					want = 0x40
 				}
-				if got := a.GetEarFeedback(0); got != want {
+				if got := a.GetEarFeedback(); got != want {
 					t.Errorf("Issue2 ear=%d mic=%d tape=%d: got 0x%02X, want 0x%02X",
 						ear, mic, tape, got, want)
 				}
@@ -88,30 +89,31 @@ func TestAudioUnit_EarFeedbackLUT_Issue2(t *testing.T) {
 // TestAudioUnit_EarFeedbackLUT_Issue34 verifies Issue 3/4 EAR feedback (ear OR tapeIn).
 func TestAudioUnit_EarFeedbackLUT_Issue34(t *testing.T) {
 	a := NewAudioUnit(nil)
+	a.SetBoardIssue(3)
 
 	// Issue 3/4: EAR bit set if ear OR tapeIn.
 	// ear=1, tape=0: EAR bit set.
 	a.earInput = 1
 	a.tapeIn = 0
-	a.RebuildEarFeedback()
-	if a.GetEarFeedback(1) != 0x40 {
-		t.Errorf("Issue3 ear=1 tape=0: got 0x%02X, want 0x40", a.GetEarFeedback(1))
+	a.rebuildEarFeedback()
+	if a.GetEarFeedback() != 0x40 {
+		t.Errorf("Issue3 ear=1 tape=0: got 0x%02X, want 0x40", a.GetEarFeedback())
 	}
 
 	// ear=0, tape=1: EAR bit set.
 	a.earInput = 0
 	a.tapeIn = 1
-	a.RebuildEarFeedback()
-	if a.GetEarFeedback(1) != 0x40 {
-		t.Errorf("Issue3 ear=0 tape=1: got 0x%02X, want 0x40", a.GetEarFeedback(1))
+	a.rebuildEarFeedback()
+	if a.GetEarFeedback() != 0x40 {
+		t.Errorf("Issue3 ear=0 tape=1: got 0x%02X, want 0x40", a.GetEarFeedback())
 	}
 
 	// ear=0, tape=0: no EAR bit.
 	a.earInput = 0
 	a.tapeIn = 0
-	a.RebuildEarFeedback()
-	if a.GetEarFeedback(1) != 0x00 {
-		t.Errorf("Issue3 ear=0 tape=0: got 0x%02X, want 0x00", a.GetEarFeedback(1))
+	a.rebuildEarFeedback()
+	if a.GetEarFeedback() != 0x00 {
+		t.Errorf("Issue3 ear=0 tape=0: got 0x%02X, want 0x00", a.GetEarFeedback())
 	}
 }
 

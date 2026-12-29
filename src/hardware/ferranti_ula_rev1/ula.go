@@ -7,21 +7,6 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
-// itoa is a tiny local integer-to-string helper.
-func itoa(v int) string {
-	if v == 0 {
-		return "0"
-	}
-	var buf [4]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	return string(buf[i:])
-}
-
 // ULA implements the Ferranti ULA (6C001E-7) emulator.
 //
 // Architecture: Paradigma PLA + NZB.
@@ -36,24 +21,20 @@ func itoa(v int) string {
 //     ULA exposes SetBank and reports the active bank to the RAM driver.
 type ULA struct {
 	*component.BaseComponent
-	socket        references.IFerrantiULASocket
-	extIO         references.IFerrantiULAExternalIO
-	videoUnit     *VideoUnit
-	audio         *AudioUnit
-	keyboard      *KeyboardUnit
-	timing        *TimingUnit
-	contention    *ContentionUnit
-	memory        *MemoryUnit
-	boardIssue    uint8 // 2, 3 or 4 (port $1F bit 6 EAR source)
-	vBlankPending bool  // is set when the /INT pulse starts; the socket's  VBlank() fires once per frame at the vc wrap.
-	details       string
+	extIO      references.IFerrantiULAExternalIO
+	video      *VideoUnit
+	audio      *AudioUnit
+	keyboard   *KeyboardUnit
+	timing     *TimingUnit
+	contention *ContentionUnit
+	memory     *MemoryUnit
+	details    string
 }
 
 // NewULA creates a new ULA instance with default configuration.
 func NewULA(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *ULA {
 	ula := &ULA{
 		BaseComponent: component.NewBaseComponent(),
-		boardIssue:    4,
 	}
 	const is128K = false
 	ula.BaseComponent.Register(factory, parent, Identifier(), instance, ula, references.IdIFerrantiULA(ula, label, instance))
@@ -62,8 +43,8 @@ func NewULA(parent references.IComponent, factory references.IComponentFactory, 
 
 	ula.memory = NewMemoryUnit(is128K)
 	ula.timing = NewTimingUnit()
-	ula.contention = NewContentionUnit()
-	ula.videoUnit = NewVideoUnit(ula.memory, ula.timing, display)
+	ula.contention = NewContentionUnit(ula.timing)
+	ula.video = NewVideoUnit(ula.memory, ula.timing, display)
 	ula.audio = NewAudioUnit(player)
 	ula.keyboard = NewKeyboardUnit()
 
@@ -74,11 +55,6 @@ func NewULA(parent references.IComponent, factory references.IComponentFactory, 
 	ula.details = "Ferranti ULA 6C001E-7 (" + mode + ")"
 
 	return ula
-}
-
-// String returns a human-readable description of the ULA instance.
-func (u *ULA) String() string {
-	return u.details
 }
 
 // Setup initializes the ULA.
@@ -92,6 +68,9 @@ func (u *ULA) Setup() error {
 	if err := u.contention.Setup(); err != nil {
 		return err
 	}
+	if err := u.video.Setup(); err != nil {
+		return err
+	}
 	if err := u.audio.Setup(); err != nil {
 		return err
 	}
@@ -102,9 +81,10 @@ func (u *ULA) Setup() error {
 	return nil
 }
 
-// Bind connects the ULA to its socket.
+// Bind connects the ULA to its socket. Every socket notification is
+// time-driven (/INT, CPU stall, VBlank), so the timing unit owns it.
 func (u *ULA) Bind(socket references.IFerrantiULASocket) error {
-	u.socket = socket
+	u.timing.Bind(socket)
 	return nil
 }
 
@@ -130,11 +110,13 @@ func (u *ULA) EmulationRequired() bool {
 func (u *ULA) Reset() {
 	u.keyboard.Reset()
 	u.audio.Reset()
-	u.vBlankPending = false
-	u.timing.resetWithStallClear(u.socket) // Timing: realign on the /INT origin and clear stalls (notify socket if CPU was stalled).
-	u.contention.updateRow(u.timing.vc)
-	u.socket.IRQClear()
-	u.videoUnit.Reset() // after timing: selects the border row for the new vc
+	u.timing.Reset() // realign on the /INT origin, release stall and /INT
+	u.video.Reset()  // after timing: selects the border row for the new vc
+}
+
+// String returns a human-readable description of the ULA instance.
+func (u *ULA) String() string {
+	return u.details
 }
 
 func (u *ULA) SetROMCS(active bool) {
@@ -181,7 +163,7 @@ func (u *ULA) WriteDirect(addr uint16, value uint8) {
 // /RESET pin, so hcT/vc/fc, the video latches in flight, the border and the
 // /INT line keep running; only the CPU stall is cleared (CLKCPU released).
 func (u *ULA) WarmReset() {
-	u.timing.warmResetWithStallClear(u.socket)
+	u.timing.WarmReset()
 }
 
 // Read performs a memory read through the ULA routing tables, requesting
@@ -215,7 +197,7 @@ func (u *ULA) requestMemContention(addr uint16) {
 	if (addr & 0xC000) != 0x4000 {
 		return // ROM, I/O, or $8000+ : never contended.
 	}
-	u.timing.requestStall(u.contention.MemDelay(u.timing.hcT))
+	u.timing.RequestStall(u.contention.MemDelay())
 }
 
 // SetWriteTrigger registers a write callback for the given address.
@@ -227,10 +209,6 @@ func (u *ULA) SetWriteTrigger(addr uint16, trigger func(uint8)) {
 func (u *ULA) RemoveRamTrigger(addr uint16) {
 	u.memory.RemoveRamTrigger(addr)
 }
-
-// ---------------------------------------------------------------------------
-// I/O port decoding ($FE keyboard/mic/ear, $FF floating bus / external IO)
-// ---------------------------------------------------------------------------
 
 // ReadPort reads a byte from I/O ports.
 //
@@ -244,16 +222,7 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 	if lo&1 == 0 {
 		// Even port ($FE and friends): keyboard matrix + EAR + MIC.
 		result := uint8(0xA0) // bits 7 and 5 always read high
-		// EAR feedback in bit 6 (board issue dependent, LUT-driven).
-		// LUT index: issue 2 -> 0, issue 3 -> 1, issue 4 -> 2 (clamped).
-		issueIdx := u.boardIssue
-		if issueIdx < 2 {
-			issueIdx = 2
-		} else if issueIdx > 4 {
-			issueIdx = 4
-		}
-		result |= u.audio.GetEarFeedback(issueIdx - 2)
-		// Keyboard matrix: AND of selected rows.
+		result |= u.audio.GetEarFeedback()
 		result |= u.keyboard.GetScanKey(hi)
 		return result
 	}
@@ -266,7 +235,8 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 	// Floating bus: sequencer-driven value for current T-state (design.md §5.3).
 	// Phase is hcT & 7; GetFloatingBus returns the VRAM byte just fetched
 	// during the fetch window (hcT 0..127), or 0xFF in tail/border/HSync.
-	return u.videoUnit.GetFloatingBus(u.timing.hcT, u.timing.hcT&7)
+	hcT := u.timing.GetHCT()
+	return u.video.GetFloatingBus(hcT, hcT&7)
 }
 
 // WritePort writes a byte to I/O ports.
@@ -274,7 +244,7 @@ func (u *ULA) WritePort(port uint16, value uint8) {
 	lo := uint8(port)
 	if (lo & 1) == 0 {
 		// Even port ($FE): border color + mic + ear.
-		u.videoUnit.SetBorderColor(value)
+		u.video.SetBorderColor(value)
 		u.audio.SetMicEarIn(value)
 		return
 	}
@@ -290,14 +260,14 @@ func (u *ULA) WritePort(port uint16, value uint8) {
 // In reads a byte from an I/O port (Z80 IN instruction path), with I/O
 // contention on even ports in the $4000-$7FFF range (design.md §5.4).
 func (u *ULA) In(port uint16) uint8 {
-	u.timing.requestStall(u.contention.IODelay(PortMode(port), u.timing.vc, u.timing.hcT))
+	u.timing.RequestStall(u.contention.IODelay(PortMode(port)))
 	return u.ReadPort(port)
 }
 
 // Out writes a byte to an I/O port (Z80 OUT instruction path), with the
 // same I/O contention rules as In.
 func (u *ULA) Out(port uint16, value uint8) {
-	u.timing.requestStall(u.contention.IODelay(PortMode(port), u.timing.vc, u.timing.hcT))
+	u.timing.RequestStall(u.contention.IODelay(PortMode(port)))
 	u.WritePort(port, value)
 }
 
@@ -310,15 +280,14 @@ func (u *ULA) InterruptAcknowledge(vector uint16) uint8 {
 // a pending contention stall (master loop gating: while true the Z80 must
 // not be clocked).
 func (u *ULA) IsCPUClockStopped() bool {
-	t := u.timing
-	return t.stallPending || t.stallRemain > 0 || t.cpuStalled
+	return u.timing.IsCPUClockStopped()
 }
 
 // IsIRQActive reports whether /INT is currently asserted: true only during
 // the 32-T-state pulse (design.md §5.1/§5.6). A CPU that keeps interrupts
 // disabled past the pulse misses the interrupt, as on the real machine.
 func (u *ULA) IsIRQActive() bool {
-	return u.timing.intActive
+	return u.timing.IsIRQActive()
 }
 
 // SetFloatingBusByte sets the value returned by undriven reads.
@@ -328,8 +297,7 @@ func (u *ULA) SetFloatingBusByte(value uint8) {
 
 // SetBoardIssue sets the ULA board revision (2, 3 or 4) which changes the EAR feedback behavior.
 func (u *ULA) SetBoardIssue(issue uint8) {
-	u.boardIssue = issue
-	u.audio.RebuildEarFeedback()
+	u.audio.SetBoardIssue(issue)
 }
 
 // SetEarlyTiming selects Early (true) or Late (false) /INT generation.
@@ -355,91 +323,34 @@ func (u *ULA) SetExternalIO(extIO references.IFerrantiULAExternalIO) {
 // Emulate advances the ULA by one T-state (3.5 MHz clock).
 //
 // Event order per design.md §5.5:
-//  1. stall countdown + /INT line management
-//  2. NZB slot dispatch (currLinePhases[hcT]) — no-op in Fase 6, the Z80
-//     drives memory accesses directly through Read/Write/In/Out
+//  1. timing: stall countdown, /INT edges, CPU stall edge (BeginTState)
+//  2. video slot: fetch + pixel/border emission, line commit at hcT 155
 //  3. audio accumulate
-//  4. counter advance (hcT/vc/fc) with per-line state updates on vc wrap
+//  4. timing: counter advance (Advance, VBlank at the frame wrap), then the
+//     per-line state of the other units follows the new vc
 //
-// Important: the ULA's raster engine, video fetches, audio generation, and
-// /INT scheduling run independently of CPU stalls. When the CPU is stalled
-// due to contention, the ULA continues advancing at 3.5 MHz; only the CPU
-// clock is gated by IsCPUClockStopped() in the board master loop.
+// The ULA keeps running during CPU stalls: only the CPU clock is gated by
+// IsCPUClockStopped() in the board master loop.
 func (u *ULA) Emulate() {
 	t := u.timing
-	//u.tStateCount++
+	t.BeginTState()
 
-	// 1. stall countdown --------------------------------------------
-	// The stall countdown runs first: a stall queued by the previous T-state
-	// (memory/I-O contention) holds the CPU for stallRemain T-states.
-	// The ULA counters, /INT, audio, and video all keep advancing — the
-	// CPU is the one that waits (design.md §5.5).
-	stallActive := t.stallStep()
-
-	// 2. /INT line management ---------------------------------------
-	// /INT is generated at (vc=248, hcT=intStart..intStart+31): asserted LOW
-	// for 32 T-states (design.md §5.6). It runs even while stalled.
-	if t.intShouldStart(t.vc, t.hcT) {
-		t.intActive = true
-		t.intEndHC = t.hcT + interruptWidth
-		u.socket.IRQTrigger()
-		u.vBlankPending = true
+	hcT := t.GetHCT()
+	if t.IsVisibleLine() {
+		u.video.FetchPhase(hcT&7, hcT>>3) // phase in the micro-cycle, block
 	}
-	if t.intShouldEnd(t.hcT) {
-		t.intActive = false
-		u.socket.IRQClear()
+	u.video.EmitBorder(hcT)
+	if hcT == commitHC {
+		u.video.CommitLine() // vc→framebuffer row mapping lives in CommitLine
 	}
 
-	// 3. CPU stall notification -------------------------------------
-	// The board master loop gates the Z80 clock with IsCPUClockStopped();
-	// the socket edge notifies any direct listener (e.g. test harness).
-	if stallActive != t.cpuStalled {
-		t.cpuStalled = stallActive
-		u.socket.CPUStall(stallActive)
-	}
-
-	// 4. NZB slot dispatch: video fetch sequencer -------------------
-	// La pipeline fetch 8-T-state (design.md §5.3) acquisisce bitmap e
-	// attributi VRAM nei T-state corretti. Solo per linee visibili (vc < 192).
-	// La finestra di fetch è hcT = 0..127: b = hcT>>3 vale 0..15 e il
-	// sequencer scarta b >= 16 (coda hcT 128..131, bordo e HSync non fetch).
-	// Il bordo è emesso T-state per T-state con il colore corrente
-	// (design.md §5.2): un OUT $FE a metà riga cambia il colore dal pixel
-	// successivo. A fine hcT 155 il bordo DX è completo: commit della riga.
-	if t.vc < visibleLines {
-		b := t.hcT >> 3    // Blocco corrente
-		phase := t.hcT & 7 // Fase nel microciclo (0..7)
-		u.videoUnit.FetchPhase(phase, b)
-	}
-	u.videoUnit.EmitBorder(t.hcT)
-	if t.hcT == commitHC {
-		// Il mapping vc→riga framebuffer vive in CommitLine.
-		u.videoUnit.CommitLine()
-	}
-
-	// 5. audio accumulate -------------------------------------------
 	u.audio.AccumulateAudio()
 
-	// 6. counter advance (never frozen — ULA keeps running) ---------
-	t.hcT++
-	if t.hcT >= hcMax {
-		t.hcT = 0
-		t.vc++
-		if t.vc >= vcMax {
-			t.vc = 0
-			t.fc = (t.fc + 1) & 31
-			t.frameCount++
-			// Flash inverts every 16 frames, driven by fc >> 4
-			// (design.md §5.5): fc 0..15 inactive, 16..31 active.
-			u.videoUnit.SetFlashActive(t.flashActive())
-			// VBlank notification once per frame.
-			if u.vBlankPending {
-				u.vBlankPending = false
-				u.socket.VBlank()
-			}
-		}
-		// Per-line state: contention row and border emission table follow vc.
-		u.contention.updateRow(t.vc)
-		u.videoUnit.UpdateLine(t.vc)
+	newLine, newFrame := t.Advance()
+	if newFrame {
+		u.video.NewFrame()
+	}
+	if newLine {
+		u.video.UpdateLine()
 	}
 }

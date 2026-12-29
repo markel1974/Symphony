@@ -33,6 +33,41 @@ const (
 	lineBytes = scanlinePx * 4 * scale
 )
 
+// Emissione del bordo per T-state (design.md §5.2). Ogni T-state produce 2
+// pixel; borderX[hcT] è la x logica del primo dei due (-1 = nessun pixel di
+// bordo in quel T-state). Le righe paper e le righe di bordo differiscono
+// solo nella regione hcT 4..131, che sulle righe paper è emessa da
+// FetchPhase.
+//
+//	hcT 204..223: bordo SX della riga successiva, x = 0..39
+//	hcT   0..3  : bordo SX, x = 40..47
+//	hcT   4..131: (solo righe di bordo) x = 48..303
+//	hcT 132..155: bordo DX, x = 304..351; a fine hcT 155 CommitLine
+//	hcT 156..203: HBlank/HSync, nessuna emissione
+const commitHC = 155
+
+var _borderXPaper, _borderXBlank = buildBorderX()
+
+func buildBorderX() (paper, blank [hcMax]int16) {
+	for hcT := 0; hcT < hcMax; hcT++ {
+		x := int16(-1)
+		switch {
+		case hcT <= 3:
+			x = int16(40 + hcT*2)
+		case hcT >= 132 && hcT <= 155:
+			x = int16(304 + (hcT-132)*2)
+		case hcT >= 204:
+			x = int16((hcT - 204) * 2)
+		}
+		paper[hcT] = x
+		blank[hcT] = x
+		if hcT >= 4 && hcT <= 131 {
+			blank[hcT] = int16(48 + (hcT-4)*2)
+		}
+	}
+	return paper, blank
+}
+
 // packRGBA packs four 8-bit channels into a uint32 in memory order
 // R,G,B,A (little-endian) so that writing the uint32 to a byte slice
 // yields the correct RGBA byte stream.

@@ -20,7 +20,6 @@ func TestReadContentionStall(t *testing.T) {
 	// Place hcT at 0 (start of visible area, delay = 6).
 	u.timing.hcT = 0
 	u.timing.vc = 5 // visible area
-	u.contention.updateRow(u.timing.vc)
 
 	// Perform a contended read at $4000.
 	_ = u.Read(0x4000)
@@ -43,7 +42,6 @@ func TestReadDirectNoContention(t *testing.T) {
 
 	u.timing.hcT = 0
 	u.timing.vc = 5
-	u.contention.updateRow(u.timing.vc)
 
 	_ = u.ReadDirect(0x4000)
 	u.WriteDirect(0x4000, 0x11)
@@ -64,7 +62,6 @@ func TestWriteContentionStall(t *testing.T) {
 	// hcT=3 (delay = 3).
 	u.timing.hcT = 3
 	u.timing.vc = 10
-	u.contention.updateRow(u.timing.vc)
 
 	u.Write(0x5000, 0xAB)
 
@@ -87,7 +84,6 @@ func TestReadNoContentionOutsideVisible(t *testing.T) {
 	// vc = 200 (blanking area): no memory contention.
 	u.timing.hcT = 0
 	u.timing.vc = 200
-	u.contention.updateRow(u.timing.vc)
 	_ = u.Read(0x4000)
 	if u.timing.stallPending || u.timing.stallRemain != 0 {
 		t.Fatalf("expected no stall outside visible area")
@@ -96,7 +92,6 @@ func TestReadNoContentionOutsideVisible(t *testing.T) {
 	// hcT = 130 in visible area: no memory contention (hcT >= 128).
 	u.timing.hcT = 130
 	u.timing.vc = 5
-	u.contention.updateRow(u.timing.vc)
 	_ = u.Read(0x4000)
 	if u.timing.stallPending || u.timing.stallRemain != 0 {
 		t.Fatalf("expected no stall at hcT >= 128")
@@ -110,7 +105,7 @@ func TestInContentionStallEvenPort(t *testing.T) {
 
 	// hcT=5 (delay=1), port $40FE (even, high).
 	u.timing.hcT = 5
-	u.contention.updateRow(50) // visible area
+	rowAt(u.contention, 50) // visible area
 
 	_ = u.In(0x40FE)
 
@@ -131,7 +126,7 @@ func TestInNoContentionOddLowPort(t *testing.T) {
 	u := newTestULA()
 
 	u.timing.hcT = 0
-	u.contention.updateRow(50)
+	rowAt(u.contention, 50)
 
 	_ = u.In(0x00FF)
 
@@ -146,7 +141,7 @@ func TestInContentionOddHighPort(t *testing.T) {
 	u := newTestULA()
 
 	u.timing.hcT = 0
-	u.contention.updateRow(0)
+	rowAt(u.contention, 0)
 
 	_ = u.In(0x40FF)
 
@@ -161,7 +156,7 @@ func TestInContentionULAPortLow(t *testing.T) {
 	u := newTestULA()
 
 	u.timing.hcT = 0
-	u.contention.updateRow(0)
+	rowAt(u.contention, 0)
 
 	_ = u.In(0x00FE)
 
@@ -178,7 +173,6 @@ func TestStallCountdownKeepsCountersRunning(t *testing.T) {
 
 	u.timing.hcT = 0
 	u.timing.vc = 10
-	u.contention.updateRow(u.timing.vc)
 
 	_ = u.Read(0x4000) // queues 6 T-states
 
@@ -230,10 +224,9 @@ func TestStallWithINT(t *testing.T) {
 	// Place ULA at (vc=248, hcT=0) — the start of the /INT window.
 	u.timing.vc = interruptLine
 	u.timing.hcT = 0
-	u.contention.updateRow(u.timing.vc)
 
 	// Queue a 4-T-state stall.
-	u.timing.requestStall(4)
+	u.timing.RequestStall(4)
 
 	// Run 1 T-state: /INT should trigger even though stalled.
 	u.Emulate()
@@ -282,8 +275,7 @@ func TestStallWarmResetClears(t *testing.T) {
 
 	u.timing.hcT = 10
 	u.timing.vc = 100
-	u.contention.updateRow(u.timing.vc)
-	u.timing.requestStall(6)
+	u.timing.RequestStall(6)
 
 	u.WarmReset()
 

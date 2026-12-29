@@ -223,27 +223,27 @@ func TestTimingInterruptPerFrame(t *testing.T) {
 // TestContentionMemDelay verifies the memory contention pattern:
 // 6,5,4,3,2,1,0,0 repeating on hcT 0..127 for vc 0..191; zero elsewhere.
 func TestContentionMemDelay(t *testing.T) {
-	c := NewContentionUnit()
+	c := NewContentionUnit(NewTimingUnit())
 
 	// Visible line: pattern on hcT 0..127.
 	pattern := []uint8{6, 5, 4, 3, 2, 1, 0, 0}
 	for hcT := uint16(0); hcT < 128; hcT++ {
 		want := pattern[hcT&7]
-		if got := c.MemDelay(hcT); got != want {
+		if got := memAt(c, hcT); got != want {
 			t.Errorf("vc=0 hcT=%d: MemDelay=%d, want %d", hcT, got, want)
 		}
 	}
 	// hcT >= 128: never contended.
 	for hcT := uint16(128); hcT < hcMax; hcT++ {
-		if got := c.MemDelay(hcT); got != 0 {
+		if got := memAt(c, hcT); got != 0 {
 			t.Errorf("vc=0 hcT=%d: MemDelay=%d, want 0", hcT, got)
 		}
 	}
 
 	// Non-visible line (vc=200): no contention anywhere.
-	c.updateRow(200)
+	rowAt(c, 200)
 	for hcT := uint16(0); hcT < hcMax; hcT++ {
-		if got := c.MemDelay(hcT); got != 0 {
+		if got := memAt(c, hcT); got != 0 {
 			t.Errorf("vc=200 hcT=%d: MemDelay=%d, want 0", hcT, got)
 		}
 	}
@@ -293,7 +293,7 @@ func TestContentionIOMode(t *testing.T) {
 // non-zero (6,5,4,... counts down by one per idle T-state), so it does not
 // reuse the "jump by delay" arithmetic of the implementation.
 func TestContentionIODelay(t *testing.T) {
-	c := NewContentionUnit()
+	c := NewContentionUnit(NewTimingUnit())
 	pattern := [8]uint8{6, 5, 4, 3, 2, 1, 0, 0}
 	delayAt := func(vc, hcT int) uint8 {
 		if vc < visibleLines && hcT < 128 {
@@ -327,7 +327,7 @@ func TestContentionIODelay(t *testing.T) {
 	for _, m := range []ContentionMode{ModeOddHigh, ModeEvenHigh, ModeOddLow, ModeEvenLow} {
 		for hcT := 0; hcT < 200; hcT++ { // stays on the line (no wrap)
 			want := simulate(m, 100, hcT)
-			if got := c.IODelay(m, 100, uint16(hcT)); got != want {
+			if got := ioAt(c, m, 100, uint16(hcT)); got != want {
 				t.Errorf("mode %d hcT=%d: %d, want %d", m, hcT, got, want)
 			}
 		}
@@ -430,8 +430,8 @@ func TestTimingFlash(t *testing.T) {
 		}
 	}
 	// After 16 frames, frameCount=16 => phase 1 => flashActive true.
-	if !u.videoUnit.flashActive {
-		t.Errorf("flashActive after 16 frames: %v, want true", u.videoUnit.flashActive)
+	if !u.video.flashActive {
+		t.Errorf("flashActive after 16 frames: %v, want true", u.video.flashActive)
 	}
 
 	// Frames 16..31: phase 1 covers frames 16-31, but frameCount is now 32.
@@ -441,7 +441,7 @@ func TestTimingFlash(t *testing.T) {
 			u.Emulate()
 		}
 	}
-	if u.videoUnit.flashActive {
+	if u.video.flashActive {
 		t.Error("flashActive after 32 frames: want false (phase 0, frameCount=32)")
 	}
 
@@ -454,7 +454,7 @@ func TestTimingFlash(t *testing.T) {
 			u.Emulate()
 		}
 	}
-	if !u.videoUnit.flashActive {
+	if !u.video.flashActive {
 		t.Error("flashActive after 48 frames: want true (phase 1, frameCount=48)")
 	}
 }

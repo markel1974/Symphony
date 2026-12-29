@@ -37,17 +37,20 @@ type AudioUnit struct {
 	// earFeedbackLUT[issue][mic]: bit 6 of port $FE reads. It does not
 	// depend on the port high byte, so no 256-entry dimension.
 	earFeedbackLUT [3][2]uint8
+
+	boardIssue uint8 // 2, 3 or 4 (port $1F bit 6 EAR source)
 }
 
 // NewAudioUnit creates an AudioUnit that writes rendered audio to the provided player.
 func NewAudioUnit(player references.IAudioRender) *AudioUnit {
 	return &AudioUnit{
-		player: player,
+		player:     player,
+		boardIssue: 4,
 	}
 }
 
 func (u *AudioUnit) Setup() error {
-	u.RebuildEarFeedback()
+	u.rebuildEarFeedback()
 	return nil
 }
 
@@ -56,7 +59,7 @@ func (u *AudioUnit) Reset() {
 	u.micInput = 0
 	u.earInput = 0
 	u.tapeIn = 0
-	u.RebuildEarFeedback()
+	u.rebuildEarFeedback()
 	u.updateAudioLevel()
 	u.audioAcc = 0
 	u.audioCount = 0
@@ -70,7 +73,7 @@ func (u *AudioUnit) Reset() {
 //	Issue 2: EAR bit (6) = ear OR mic OR tapeIn  (design.md §3.1:
 //	         (PortFE & 0x18) != 0 in assenza di TAPE_IN)
 //	Issue 3/4: EAR bit (6) = ear OR tapeIn  (mic-independent)
-func (u *AudioUnit) RebuildEarFeedback() {
+func (u *AudioUnit) rebuildEarFeedback() {
 	for issue := 0; issue < 3; issue++ {
 		for mic := 0; mic < 2; mic++ {
 			var earBit uint8
@@ -94,15 +97,20 @@ func (u *AudioUnit) RebuildEarFeedback() {
 func (u *AudioUnit) SetMicEarIn(value uint8) {
 	u.micInput = (value >> 3) & 1
 	u.earInput = (value >> 4) & 1
-	u.RebuildEarFeedback()
+	u.rebuildEarFeedback()
 	u.updateAudioLevel()
 }
 
 // SetTapeIn sets the tape input level (logical level: 1 = tape signal present).
 func (u *AudioUnit) SetTapeIn(value uint8) {
 	u.tapeIn = value & 1
-	u.RebuildEarFeedback()
+	u.rebuildEarFeedback()
 	u.updateAudioLevel()
+}
+
+func (u *AudioUnit) SetBoardIssue(issue uint8) {
+	u.boardIssue = issue
+	u.rebuildEarFeedback()
 }
 
 // GetTapeIn returns the current tape input level.
@@ -118,8 +126,16 @@ func (u *AudioUnit) GetMicIn() uint8 {
 // GetEarFeedback returns the precomputed EAR feedback bit (bit 6) for the
 // board issue index (0 = Issue 2, 1 = Issue 3, 2 = Issue 4) and the current
 // mic input.
-func (u *AudioUnit) GetEarFeedback(issueIdx uint8) uint8 {
-	return u.earFeedbackLUT[issueIdx][u.micInput]
+func (u *AudioUnit) GetEarFeedback() uint8 {
+	// EAR feedback in bit 6 (board issue dependent, LUT-driven).
+	// LUT index: issue 2 -> 0, issue 3 -> 1, issue 4 -> 2 (clamped).
+	issueIdx := u.boardIssue
+	if issueIdx < 2 {
+		issueIdx = 2
+	} else if issueIdx > 4 {
+		issueIdx = 4
+	}
+	return u.earFeedbackLUT[issueIdx-2][u.micInput]
 }
 
 // updateAudioLevel recomputes the DAC level from (ear, mic, tapeIn):
