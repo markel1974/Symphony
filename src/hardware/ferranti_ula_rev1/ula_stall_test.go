@@ -25,11 +25,11 @@ func TestReadContentionStall(t *testing.T) {
 	_ = u.Read(0x4000)
 
 	// stallPending should be true, stallRemain = 6.
-	if !u.timing.stallPending {
+	if !u.contention.stallPending {
 		t.Fatalf("expected stallPending after contended read at hcT=0")
 	}
-	if u.timing.stallRemain != 6 {
-		t.Fatalf("expected stallRemain=6, got %d", u.timing.stallRemain)
+	if u.contention.stallRemain != 6 {
+		t.Fatalf("expected stallRemain=6, got %d", u.contention.stallRemain)
 	}
 	if !u.IsCPUClockStopped() {
 		t.Fatalf("expected IsCPUClockStopped() true after contended read")
@@ -46,7 +46,7 @@ func TestReadDirectNoContention(t *testing.T) {
 	_ = u.ReadDirect(0x4000)
 	u.WriteDirect(0x4000, 0x11)
 
-	if u.timing.stallPending || u.timing.stallRemain != 0 {
+	if u.contention.stallPending || u.contention.stallRemain != 0 {
 		t.Fatalf("expected ReadDirect/WriteDirect to bypass contention")
 	}
 	if u.IsCPUClockStopped() {
@@ -65,11 +65,11 @@ func TestWriteContentionStall(t *testing.T) {
 
 	u.Write(0x5000, 0xAB)
 
-	if !u.timing.stallPending {
+	if !u.contention.stallPending {
 		t.Fatalf("expected stallPending after contended write at hcT=3")
 	}
-	if u.timing.stallRemain != 3 {
-		t.Fatalf("expected stallRemain=3, got %d", u.timing.stallRemain)
+	if u.contention.stallRemain != 3 {
+		t.Fatalf("expected stallRemain=3, got %d", u.contention.stallRemain)
 	}
 	if !u.IsCPUClockStopped() {
 		t.Fatalf("expected IsCPUClockStopped() true after contended write")
@@ -85,7 +85,7 @@ func TestReadNoContentionOutsideVisible(t *testing.T) {
 	u.timing.hcT = 0
 	u.timing.vc = 200
 	_ = u.Read(0x4000)
-	if u.timing.stallPending || u.timing.stallRemain != 0 {
+	if u.contention.stallPending || u.contention.stallRemain != 0 {
 		t.Fatalf("expected no stall outside visible area")
 	}
 
@@ -93,7 +93,7 @@ func TestReadNoContentionOutsideVisible(t *testing.T) {
 	u.timing.hcT = 130
 	u.timing.vc = 5
 	_ = u.Read(0x4000)
-	if u.timing.stallPending || u.timing.stallRemain != 0 {
+	if u.contention.stallPending || u.contention.stallRemain != 0 {
 		t.Fatalf("expected no stall at hcT >= 128")
 	}
 }
@@ -109,11 +109,11 @@ func TestInContentionStallEvenPort(t *testing.T) {
 
 	_ = u.In(0x40FE)
 
-	if !u.timing.stallPending {
+	if !u.contention.stallPending {
 		t.Fatalf("expected stallPending after IN at hcT=5 on even port")
 	}
-	if u.timing.stallRemain != 1 {
-		t.Fatalf("expected stallRemain=1, got %d", u.timing.stallRemain)
+	if u.contention.stallRemain != 1 {
+		t.Fatalf("expected stallRemain=1, got %d", u.contention.stallRemain)
 	}
 	if !u.IsCPUClockStopped() {
 		t.Fatalf("expected IsCPUClockStopped() true after contended IN")
@@ -130,7 +130,7 @@ func TestInNoContentionOddLowPort(t *testing.T) {
 
 	_ = u.In(0x00FF)
 
-	if u.timing.stallPending || u.timing.stallRemain != 0 {
+	if u.contention.stallPending || u.contention.stallRemain != 0 {
 		t.Fatalf("expected no stall for IN on odd low port")
 	}
 }
@@ -145,8 +145,8 @@ func TestInContentionOddHighPort(t *testing.T) {
 
 	_ = u.In(0x40FF)
 
-	if u.timing.stallRemain != 12 {
-		t.Fatalf("expected stallRemain=12 for IN $40FF at hcT=0, got %d", u.timing.stallRemain)
+	if u.contention.stallRemain != 12 {
+		t.Fatalf("expected stallRemain=12 for IN $40FF at hcT=0, got %d", u.contention.stallRemain)
 	}
 }
 
@@ -160,8 +160,8 @@ func TestInContentionULAPortLow(t *testing.T) {
 
 	_ = u.In(0x00FE)
 
-	if u.timing.stallRemain != 5 {
-		t.Fatalf("expected stallRemain=5 for IN $00FE at hcT=0, got %d", u.timing.stallRemain)
+	if u.contention.stallRemain != 5 {
+		t.Fatalf("expected stallRemain=5 for IN $00FE at hcT=0, got %d", u.contention.stallRemain)
 	}
 }
 
@@ -188,8 +188,8 @@ func TestStallCountdownKeepsCountersRunning(t *testing.T) {
 	if u.timing.hcT == hc0 && u.timing.vc == vc0 {
 		t.Fatalf("expected counters to advance during stall, got hcT=%d vc=%d", u.timing.hcT, u.timing.vc)
 	}
-	if u.timing.stallRemain != 2 {
-		t.Fatalf("expected stallRemain=2 after 4 T-states, got %d", u.timing.stallRemain)
+	if u.contention.stallRemain != 2 {
+		t.Fatalf("expected stallRemain=2 after 4 T-states, got %d", u.contention.stallRemain)
 	}
 	if !u.IsCPUClockStopped() {
 		t.Fatalf("expected IsCPUClockStopped() still true")
@@ -203,8 +203,8 @@ func TestStallCountdownKeepsCountersRunning(t *testing.T) {
 	if u.timing.hcT == hc0 && u.timing.vc == vc0 {
 		t.Fatalf("expected counters to advance after stall")
 	}
-	if u.timing.stallRemain != 0 {
-		t.Fatalf("expected stallRemain=0 after full countdown, got %d", u.timing.stallRemain)
+	if u.contention.stallRemain != 0 {
+		t.Fatalf("expected stallRemain=0 after full countdown, got %d", u.contention.stallRemain)
 	}
 	// cpuStalled reflects the previous T-state; after the stall exhausts,
 	// one more Emulate() is needed to observe cpuStalled=false.
@@ -226,7 +226,7 @@ func TestStallWithINT(t *testing.T) {
 	u.timing.hcT = 0
 
 	// Queue a 4-T-state stall.
-	u.timing.RequestStall(4)
+	u.contention.RequestStall(4)
 
 	// Run 1 T-state: /INT should trigger even though stalled.
 	u.Emulate()
@@ -275,11 +275,11 @@ func TestStallWarmResetClears(t *testing.T) {
 
 	u.timing.hcT = 10
 	u.timing.vc = 100
-	u.timing.RequestStall(6)
+	u.contention.RequestStall(6)
 
 	u.WarmReset()
 
-	if u.timing.stallPending || u.timing.stallRemain != 0 {
+	if u.contention.stallPending || u.contention.stallRemain != 0 {
 		t.Fatalf("expected WarmReset to clear stall state")
 	}
 	if u.timing.hcT != 10 || u.timing.vc != 100 {

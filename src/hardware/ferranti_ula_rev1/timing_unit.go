@@ -13,19 +13,18 @@
 //       Early           : vc=248, hcT=1..32
 //     T-states to /INT start: 14336 (Late) / 14335 (Early).
 //
-//   - CPU stall (design.md §5.4/§5.5): contention delays queued by the ULA
-//     bus paths; the CPU clock is gated while the stall counts down.
-//
 // Encapsulation: every timing state field is private to this unit. The
-// unit owns the socket notifications that are pure functions of time
-// (IRQTrigger / IRQClear / CPUStall / VBlank); the ULA drives it through
-// BeginTState() and Advance() and reads it through the query methods.
+// unit owns the socket notifications driven by the counters (IRQTrigger /
+// IRQClear / VBlank); the ULA drives it through BeginTState() and Advance()
+// and the other blocks read the position through the query methods. The
+// CPU clock gating (stall) is the contention block's (ContentionUnit).
 //
 // Per T-state (design.md §5.5), the ULA calls:
 //
-//  1. BeginTState(): stall countdown, /INT edges, CPU stall edge
-//  2. (video / audio slots, reading HC/VC)
-//  3. Advance(): hcT/vc/fc advance, VBlank once per frame
+//  1. contention.BeginTState(): stall countdown, CPU stall edge
+//  2. timing.BeginTState(): /INT edges
+//  3. (video / audio slots, reading HC/VC)
+//  4. timing.Advance(): hcT/vc/fc advance, VBlank once per frame
 
 package ferranti_ula_rev1
 
@@ -51,8 +50,9 @@ const (
 // Timing state
 // ---------------------------------------------------------------------------
 
-// TimingUnit owns the frame/line/field counters, the /INT generator, the
-// CPU stall countdown and the time-driven socket notifications.
+// TimingUnit owns the frame/line/field counters, the /INT generator and
+// the VBlank notification. The CPU clock gating (stall) belongs to the
+// contention block (ContentionUnit), as on the chip.
 type TimingUnit struct {
 	socket        references.IFerrantiULASocket
 	hcT           uint16 // 0..223: T-state within scanline
@@ -63,9 +63,6 @@ type TimingUnit struct {
 	intActive     bool   // true while /INT is asserted (LOW on the socket)
 	intEndHC      uint16 // hcT at which the current /INT pulse ends
 	vBlankPending bool   // set at /INT start; VBlank() fires at the frame wrap
-	stallRemain   uint8  // contention stall T-states remaining
-	stallPending  bool   // a stall is queued (consumed by the next T-state)
-	cpuStalled    bool   // last CPUStall() state (socket notified on change)
 }
 
 // NewTimingUnit creates a timing unit in Late profile, counters at origin.
@@ -93,24 +90,13 @@ func (t *TimingUnit) SetEarlyTiming(early bool) {
 // Reset semantics (design.md §4.4)
 // ---------------------------------------------------------------------------
 
-// Reset performs the power-on reset: releases a stalled CPU, releases /INT
-// and realigns the counters on the /INT origin, so the first T-state after
-// Reset() is tFrame = 0 (the /INT falling edge).
+// Reset performs the power-on reset: releases /INT and realigns the
+// counters on the /INT origin, so the first T-state after Reset() is
+// tFrame = 0 (the /INT falling edge). WarmReset has no timing counterpart:
+// the real chip has no /RESET pin, counters and /INT keep running.
 func (t *TimingUnit) Reset() {
-	if t.cpuStalled {
-		t.socket.CPUStall(false)
-	}
 	t.reset()
 	t.socket.IRQClear()
-}
-
-// WarmReset releases a stalled CPU and clears the stall state; counters and
-// /INT keep running (the real chip has no /RESET pin).
-func (t *TimingUnit) WarmReset() {
-	if t.cpuStalled {
-		t.socket.CPUStall(false)
-	}
-	t.warmReset()
 }
 
 // reset realigns the counters on the /INT origin (design.md §4.4, D5):
@@ -123,14 +109,6 @@ func (t *TimingUnit) reset() {
 	t.intActive = false
 	t.intEndHC = 0
 	t.vBlankPending = false
-	t.warmReset()
-}
-
-// warmReset clears the stall state only.
-func (t *TimingUnit) warmReset() {
-	t.stallRemain = 0
-	t.stallPending = false
-	t.cpuStalled = false
 }
 
 // ---------------------------------------------------------------------------
@@ -156,11 +134,6 @@ func (t *TimingUnit) IsVisibleLine() bool {
 	return t.vc < visibleLines
 }
 
-// IsCPUClockStopped reports whether the CPU clock is gated by a stall.
-func (t *TimingUnit) IsCPUClockStopped() bool {
-	return t.stallPending || t.stallRemain > 0 || t.cpuStalled
-}
-
 // IsIRQActive reports whether /INT is currently asserted.
 func (t *TimingUnit) IsIRQActive() bool {
 	return t.intActive
@@ -170,21 +143,15 @@ func (t *TimingUnit) IsIRQActive() bool {
 // Per-T-state machine
 // ---------------------------------------------------------------------------
 
-// BeginTState runs the time-driven events at the start of a T-state
-// (design.md §5.5 steps 1-2): stall countdown, /INT assert/release and the
-// CPU stall edge notification. /INT runs even while the CPU is stalled.
+// BeginTState runs the /INT line management at the start of a T-state
+// (design.md §5.5 step 2): assert at the pulse start, release after 32
+// T-states. /INT runs even while the CPU is stalled.
 func (t *TimingUnit) BeginTState() {
-	stalled := t.stallStep()
-
 	if t.intStart() {
 		t.socket.IRQTrigger()
 	}
 	if t.intEnd() {
 		t.socket.IRQClear()
-	}
-	if stalled != t.cpuStalled {
-		t.cpuStalled = stalled
-		t.socket.CPUStall(stalled)
 	}
 }
 
@@ -209,33 +176,6 @@ func (t *TimingUnit) Advance() (newLine bool, newFrame bool) {
 		t.socket.VBlank()
 	}
 	return true, true
-}
-
-// ---------------------------------------------------------------------------
-// Contention stall (design.md §5.4/§5.5)
-// ---------------------------------------------------------------------------
-
-// RequestStall queues a contention stall of n T-states. n==0 is a no-op.
-// The stall is consumed starting from the next T-state, so the CPU clock
-// freezes for exactly n T-states while audio and /INT keep running.
-func (t *TimingUnit) RequestStall(n uint8) {
-	if n == 0 {
-		return
-	}
-	t.stallRemain += n
-	t.stallPending = true
-}
-
-// stallStep consumes one T-state of the pending stall and reports whether
-// the CPU clock must remain stopped this T-state. The T-state where
-// stallRemain transitions from 1 to 0 is still a stall T-state.
-func (t *TimingUnit) stallStep() bool {
-	t.stallPending = false
-	if t.stallRemain == 0 {
-		return false
-	}
-	t.stallRemain--
-	return true
 }
 
 // ---------------------------------------------------------------------------

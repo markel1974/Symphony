@@ -59,7 +59,7 @@ func TestContendedRAM_OnlyInTargetRange(t *testing.T) {
 			u.Read(tt.addr)
 
 			// Check if a stall was requested
-			stalled := u.timing.stallPending || u.timing.stallRemain > 0
+			stalled := u.contention.stallPending || u.contention.stallRemain > 0
 
 			if stalled != tt.expectDelay {
 				t.Errorf("Read($%04X): expected stall=%v, got stall=%v",
@@ -142,7 +142,7 @@ func TestContendedRAM_128KInactiveBank(t *testing.T) {
 
 			u.Read(tt.addr)
 
-			stalled := u.timing.stallPending || u.timing.stallRemain > 0
+			stalled := u.contention.stallPending || u.contention.stallRemain > 0
 
 			if stalled != tt.expectDelay {
 				t.Errorf("Read($%04X): expected stall=%v (%s), got stall=%v",

@@ -239,7 +239,7 @@ func TestWarmResetKeepsVideoState(t *testing.T) {
 	runTo(u, 50, 10)
 	u.WritePort(0x00FE, 0x05)
 	u.video.bitmapLatch, u.video.attrLatch = 0x12, 0x34
-	u.timing.RequestStall(4)
+	u.contention.RequestStall(4)
 
 	u.WarmReset()
 

@@ -255,34 +255,22 @@ func TestContentionIOMode(t *testing.T) {
 		port uint16
 		mode ContentionMode
 	}{
-		{0xFE, ModeEvenHigh},   // $00FE: even, in $4000-$7FFF? No! $00FE & 0xC000 = 0
-		{0x40FE, ModeEvenHigh}, // $40FE: even, high region
-		{0x7FFE, ModeEvenHigh}, // $7FFE: even, high region
-		{0xBFFE, ModeEvenHigh}, // $BFFE: even, high region (0xBFFE & 0xC000 = 0x8000? no)
+		{0x00FE, ModeEvenLow},  // ULA port, low region
+		{0x00FF, ModeOddLow},   // odd, low region
+		{0x3FFF, ModeOddLow},   // last address below the contended window
+		{0x4000, ModeEvenHigh}, // first address of the contended window
+		{0x40FE, ModeEvenHigh}, // ULA port, high region
+		{0x40FF, ModeOddHigh},  // odd, high region
+		{0x7FFE, ModeEvenHigh}, // last even address of the window
+		{0x7FFF, ModeOddHigh},  // last address of the window
+		{0x8000, ModeEvenLow},  // first address above the window
+		{0xBFFE, ModeEvenLow},  // $8000-$BFFF is not contended
+		{0xFFFF, ModeOddLow},   // top of the address space
 	}
-	// Wait — let me recompute: 0xFE & 0xC000 = 0x0000 => not high.
-	// 0x40FE & 0xC000 = 0x4000 => high.
-	// 0x7FFE & 0xC000 = 0x4000? 0x7FFE = 0111 1111 1111 1110; & 0xC000 = 0100 0000 0000 0000 = 0x4000 => high.
-	// 0xBFFE & 0xC000 = 0xBFFE = 1011 1111 1111 1110; & 0xC000 = 1000 0000 0000 0000 = 0x8000 => not high.
-	_ = cases
-
-	if PortMode(0x00FE) != ModeEvenLow {
-		t.Errorf("$00FE: mode=%d, want EvenLow", PortMode(0x00FE))
-	}
-	if PortMode(0x40FE) != ModeEvenHigh {
-		t.Errorf("$40FE: mode=%d, want EvenHigh", PortMode(0x40FE))
-	}
-	if PortMode(0x7FFE) != ModeEvenHigh {
-		t.Errorf("$7FFE: mode=%d, want EvenHigh", PortMode(0x7FFE))
-	}
-	if PortMode(0x00FF) != ModeOddLow {
-		t.Errorf("$00FF: mode=%d, want OddLow", PortMode(0x00FF))
-	}
-	if PortMode(0x40FF) != ModeOddHigh {
-		t.Errorf("$40FF: mode=%d, want OddHigh", PortMode(0x40FF))
-	}
-	if PortMode(0xBFFE) != ModeEvenLow {
-		t.Errorf("$BFFE: mode=%d, want EvenLow", PortMode(0xBFFE))
+	for _, tc := range cases {
+		if got := PortMode(tc.port); got != tc.mode {
+			t.Errorf("PortMode($%04X) = %d, want %d", tc.port, got, tc.mode)
+		}
 	}
 }
 
@@ -410,7 +398,7 @@ func TestTimingWarmReset(t *testing.T) {
 	if u.timing.hcT != 0 || u.timing.vc != 100 {
 		t.Errorf("after WarmReset: hcT=%d vc=%d, want 0/100 (counters kept)", u.timing.hcT, u.timing.vc)
 	}
-	if u.timing.stallRemain != 0 || u.timing.stallPending {
+	if u.contention.stallRemain != 0 || u.contention.stallPending {
 		t.Error("stall state not cleared by WarmReset")
 	}
 }

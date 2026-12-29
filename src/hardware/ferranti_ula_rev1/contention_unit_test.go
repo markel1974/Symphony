@@ -246,3 +246,107 @@ func TestContentionUnit_MemDelayFullTable(t *testing.T) {
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// CPU clock gating (stall)
+// ---------------------------------------------------------------------------
+
+// TestContentionUnit_RequestStall verifies stall request behavior.
+func TestContentionUnit_RequestStall(t *testing.T) {
+	c := newTestULA().contention
+
+	// n=0 is no-op.
+	c.RequestStall(0)
+	if c.stallRemain != 0 || c.stallPending != false {
+		t.Errorf("RequestStall(0): stallRemain=%d stallPending=%v, want 0/false",
+			c.stallRemain, c.stallPending)
+	}
+
+	// n=3 queues stall.
+	c.RequestStall(3)
+	if c.stallRemain != 3 || !c.stallPending {
+		t.Errorf("RequestStall(3): stallRemain=%d stallPending=%v, want 3/true", c.stallRemain, c.stallPending)
+	}
+
+	// Multiple requests accumulate.
+	c.RequestStall(2)
+	if c.stallRemain != 5 {
+		t.Errorf("RequestStall(2) after 3: stallRemain=%d, want 5", c.stallRemain)
+	}
+}
+
+// TestContentionUnit_StallStep verifies stall consumption.
+func TestContentionUnit_StallStep(t *testing.T) {
+	c := newTestULA().contention
+
+	if c.stallStep() {
+		t.Errorf("stallStep with no stall: got true, want false")
+	}
+
+	c.RequestStall(2)
+	for i, wantRemain := range []uint8{1, 0} {
+		if !c.stallStep() {
+			t.Errorf("stallStep %d: got false, want true", i+1)
+		}
+		if c.stallRemain != wantRemain {
+			t.Errorf("stallRemain after step %d: got %d, want %d", i+1, c.stallRemain, wantRemain)
+		}
+	}
+	if c.stallStep() {
+		t.Errorf("stallStep after exhaustion: got true, want false")
+	}
+}
+
+// TestContentionUnit_BeginTStateNotifiesEdges verifies the CPU stall edges
+// reach the socket exactly once each, and the clock gating window.
+func TestContentionUnit_BeginTStateNotifiesEdges(t *testing.T) {
+	u := newTestULA()
+	sock := &fakeIntSocket{}
+	u.Bind(sock)
+	c := u.contention
+
+	c.RequestStall(3)
+	if !c.IsCPUClockStopped() {
+		t.Fatal("clock not stopped right after RequestStall")
+	}
+	c.BeginTState() // stall on
+	if sock.stallCalls != 1 || !sock.cpuStallState {
+		t.Fatalf("after first T-state: stallCalls=%d state=%v, want 1/true", sock.stallCalls, sock.cpuStallState)
+	}
+	c.BeginTState()
+	c.BeginTState() // last stalled T-state: no new edge
+	if sock.stallCalls != 1 {
+		t.Fatalf("edge notified more than once: stallCalls=%d", sock.stallCalls)
+	}
+	c.BeginTState() // stall off
+	if sock.stallCalls != 2 || sock.cpuStallState {
+		t.Fatalf("after release: stallCalls=%d state=%v, want 2/false", sock.stallCalls, sock.cpuStallState)
+	}
+	if c.IsCPUClockStopped() {
+		t.Fatal("clock still stopped after release")
+	}
+}
+
+// TestContentionUnit_WarmReset verifies the warm reset releases a stalled
+// CPU (notifying CPUStall(false)) and leaves the timing counters untouched.
+func TestContentionUnit_WarmReset(t *testing.T) {
+	u := newTestULA()
+	sock := &fakeIntSocket{}
+	u.Bind(sock)
+	c := u.contention
+	u.timing.vc, u.timing.hcT = 50, 100
+
+	c.RequestStall(4)
+	c.BeginTState() // CPU stalled
+	c.WarmReset()
+
+	if c.stallRemain != 0 || c.stallPending || c.cpuStalled {
+		t.Errorf("stall state not cleared: remain=%d pending=%v stalled=%v", c.stallRemain, c.stallPending, c.cpuStalled)
+	}
+	if sock.cpuStallState || sock.stallCalls != 2 {
+		t.Errorf("CPU not released on the socket: stallCalls=%d state=%v, want 2/false", sock.stallCalls, sock.cpuStallState)
+	}
+	if u.timing.vc != 50 || u.timing.hcT != 100 {
+		t.Errorf("timing counters changed: vc=%d hcT=%d, want 50/100", u.timing.vc, u.timing.hcT)
+	}
+}

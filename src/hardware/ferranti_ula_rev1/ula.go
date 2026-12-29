@@ -81,10 +81,12 @@ func (u *ULA) Setup() error {
 	return nil
 }
 
-// Bind connects the ULA to its socket. Every socket notification is
-// time-driven (/INT, CPU stall, VBlank), so the timing unit owns it.
+// Bind connects the ULA to its socket. The blocks that drive the socket
+// lines own the notifications: timing (/INT, VBlank) and contention (CPU
+// stall).
 func (u *ULA) Bind(socket references.IFerrantiULASocket) error {
 	u.timing.Bind(socket)
+	u.contention.Bind(socket)
 	return nil
 }
 
@@ -110,8 +112,9 @@ func (u *ULA) EmulationRequired() bool {
 func (u *ULA) Reset() {
 	u.keyboard.Reset()
 	u.audio.Reset()
-	u.timing.Reset() // realign on the /INT origin, release stall and /INT
-	u.video.Reset()  // after timing: selects the border row for the new vc
+	u.contention.Reset() // release a stalled CPU
+	u.timing.Reset()     // realign on the /INT origin, release /INT
+	u.video.Reset()      // after timing: selects the border row for the new vc
 }
 
 // String returns a human-readable description of the ULA instance.
@@ -163,41 +166,23 @@ func (u *ULA) WriteDirect(addr uint16, value uint8) {
 // /RESET pin, so hcT/vc/fc, the video latches in flight, the border and the
 // /INT line keep running; only the CPU stall is cleared (CLKCPU released).
 func (u *ULA) WarmReset() {
-	u.timing.WarmReset()
+	u.contention.WarmReset()
 }
 
-// Read performs a memory read through the ULA routing tables, requesting
-// the memory contention stall for the current T-state (design.md §5.4).
-// Contention applies only to the $4000-$7FFF RAM region: in 128K mode the
-// physical bank behind that window may be either bank (depending on the
-// paging model the board implements), so the contention decision is based on
-// the physical RAM location actually accessed, not on the bank selector.
-// ReadDirect bypasses contention and is used by the Z80 bus for direct
-// memory access.
+// Read performs a CPU memory read: the contention block queues the stall
+// for the current T-state (design.md §5.4), then the memory block serves
+// the read. ReadDirect bypasses contention.
 func (u *ULA) Read(addr uint16) uint8 {
-	u.requestMemContention(addr)
+	u.contention.RequestMem(addr)
 	return u.memory.Read(addr)
 }
 
-// Write performs a memory write through the ULA routing tables (with
-// contention stall), then dispatches any registered write triggers for the
-// address. WriteDirect bypasses contention.
+// Write performs a CPU memory write: the contention block queues the stall,
+// then the memory block writes and dispatches any registered write
+// triggers. WriteDirect bypasses contention and triggers.
 func (u *ULA) Write(addr uint16, value uint8) {
-	u.requestMemContention(addr)
+	u.contention.RequestMem(addr)
 	u.memory.Write(addr, value)
-}
-
-// requestMemContention queues the memory contention stall for the given
-// access. Contention applies to the $4000-$7FFF window only: the ULA steals
-// T-states while it fetches video from the RAM bank mapped there. The
-// decision uses the physical address routed through the dispatch tables
-// (ramRead/ramWrite) so the current bank mapping is the single source of
-// truth; no separate bank-model inference is made here.
-func (u *ULA) requestMemContention(addr uint16) {
-	if (addr & 0xC000) != 0x4000 {
-		return // ROM, I/O, or $8000+ : never contended.
-	}
-	u.timing.RequestStall(u.contention.MemDelay())
 }
 
 // SetWriteTrigger registers a write callback for the given address.
@@ -257,17 +242,17 @@ func (u *ULA) WritePort(port uint16, value uint8) {
 	// Writes to $FF with no external device: no effect.
 }
 
-// In reads a byte from an I/O port (Z80 IN instruction path), with I/O
-// contention on even ports in the $4000-$7FFF range (design.md §5.4).
+// In reads a byte from an I/O port (Z80 IN instruction path), with the I/O
+// contention of design.md §5.4 queued by the contention block.
 func (u *ULA) In(port uint16) uint8 {
-	u.timing.RequestStall(u.contention.IODelay(PortMode(port)))
+	u.contention.RequestIO(port)
 	return u.ReadPort(port)
 }
 
 // Out writes a byte to an I/O port (Z80 OUT instruction path), with the
 // same I/O contention rules as In.
 func (u *ULA) Out(port uint16, value uint8) {
-	u.timing.RequestStall(u.contention.IODelay(PortMode(port)))
+	u.contention.RequestIO(port)
 	u.WritePort(port, value)
 }
 
@@ -280,7 +265,7 @@ func (u *ULA) InterruptAcknowledge(vector uint16) uint8 {
 // a pending contention stall (master loop gating: while true the Z80 must
 // not be clocked).
 func (u *ULA) IsCPUClockStopped() bool {
-	return u.timing.IsCPUClockStopped()
+	return u.contention.IsCPUClockStopped()
 }
 
 // IsIRQActive reports whether /INT is currently asserted: true only during
@@ -323,16 +308,18 @@ func (u *ULA) SetExternalIO(extIO references.IFerrantiULAExternalIO) {
 // Emulate advances the ULA by one T-state (3.5 MHz clock).
 //
 // Event order per design.md §5.5:
-//  1. timing: stall countdown, /INT edges, CPU stall edge (BeginTState)
-//  2. video slot: fetch + pixel/border emission, line commit at hcT 155
-//  3. audio accumulate
-//  4. timing: counter advance (Advance, VBlank at the frame wrap), then the
+//  1. contention: stall countdown, CPU stall edge (BeginTState)
+//  2. timing: /INT edges (BeginTState)
+//  3. video slot: fetch + pixel/border emission, line commit at hcT 155
+//  4. audio accumulate
+//  5. timing: counter advance (Advance, VBlank at the frame wrap), then the
 //     per-line state of the other units follows the new vc
 //
 // The ULA keeps running during CPU stalls: only the CPU clock is gated by
 // IsCPUClockStopped() in the board master loop.
 func (u *ULA) Emulate() {
 	t := u.timing
+	u.contention.BeginTState()
 	t.BeginTState()
 
 	hcT := t.GetHCT()

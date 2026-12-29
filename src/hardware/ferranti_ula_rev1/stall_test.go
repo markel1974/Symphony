@@ -10,7 +10,7 @@ func TestStall_StateConsistency(t *testing.T) {
 	u := newTestULA()
 
 	// Request a stall of 3 T-states.
-	u.timing.RequestStall(3)
+	u.contention.RequestStall(3)
 
 	// Before any step: stall is pending.
 	if !u.IsCPUClockStopped() {
@@ -19,13 +19,13 @@ func TestStall_StateConsistency(t *testing.T) {
 
 	// Stall T-states: StallStep() must return true exactly 3 times.
 	for i := 1; i <= 3; i++ {
-		if !u.timing.stallStep() {
+		if !u.contention.stallStep() {
 			t.Fatalf("StallStep %d should return true", i)
 		}
 	}
 
 	// CPU resumed: no more stall.
-	if u.timing.stallStep() {
+	if u.contention.stallStep() {
 		t.Fatal("StallStep after exhaustion should return false")
 	}
 	if u.IsCPUClockStopped() {

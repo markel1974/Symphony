@@ -26,12 +26,6 @@ func TestTimingUnit_InitialState(t *testing.T) {
 	if tim.intActive != false {
 		t.Errorf("intActive initial: got %v, want false", tim.intActive)
 	}
-	if tim.stallRemain != 0 {
-		t.Errorf("stallRemain initial: got %d, want 0", tim.stallRemain)
-	}
-	if tim.stallPending != false {
-		t.Errorf("stallPending initial: got %v, want false", tim.stallPending)
-	}
 }
 
 // TestTimingUnit_NewTimingUnit verifies standalone constructor.
@@ -59,8 +53,6 @@ func TestTimingUnit_Reset(t *testing.T) {
 	tim.fc = 10
 	tim.frameCount = 5
 	tim.intActive = true
-	tim.stallRemain = 3
-	tim.stallPending = true
 
 	tim.reset()
 
@@ -77,104 +69,6 @@ func TestTimingUnit_Reset(t *testing.T) {
 	}
 	if tim.intActive != false {
 		t.Errorf("intActive after reset: got %v, want false", tim.intActive)
-	}
-	if tim.stallRemain != 0 {
-		t.Errorf("stallRemain after reset: got %d, want 0", tim.stallRemain)
-	}
-	if tim.stallPending != false {
-		t.Errorf("stallPending after reset: got %v, want false", tim.stallPending)
-	}
-}
-
-// TestTimingUnit_WarmReset verifies warm reset keeps counters.
-func TestTimingUnit_WarmReset(t *testing.T) {
-	u := newTestULA()
-	tim := u.timing
-
-	// Set counters and stall state.
-	tim.hcT = 100
-	tim.vc = 50
-	tim.fc = 10
-	tim.frameCount = 5
-	tim.stallRemain = 3
-	tim.stallPending = true
-
-	tim.warmReset()
-
-	// Counters should be preserved.
-	if tim.hcT != 100 || tim.vc != 50 || tim.fc != 10 || tim.frameCount != 5 {
-		t.Errorf("after warmReset: hcT=%d vc=%d fc=%d frameCount=%d, want preserved (100, 50, 10, 5)",
-			tim.hcT, tim.vc, tim.fc, tim.frameCount)
-	}
-	// Stall state should be cleared.
-	if tim.stallRemain != 0 {
-		t.Errorf("stallRemain after warmReset: got %d, want 0", tim.stallRemain)
-	}
-	if tim.stallPending != false {
-		t.Errorf("stallPending after warmReset: got %v, want false", tim.stallPending)
-	}
-}
-
-// TestTimingUnit_RequestStall verifies stall request behavior.
-func TestTimingUnit_RequestStall(t *testing.T) {
-	u := newTestULA()
-	tim := u.timing
-
-	// n=0 is no-op.
-	tim.RequestStall(0)
-	if tim.stallRemain != 0 || tim.stallPending != false {
-		t.Errorf("RequestStall(0): stallRemain=%d stallPending=%v, want 0/false",
-			tim.stallRemain, tim.stallPending)
-	}
-
-	// n=3 queues stall.
-	tim.RequestStall(3)
-	if tim.stallRemain != 3 {
-		t.Errorf("RequestStall(3): stallRemain=%d, want 3", tim.stallRemain)
-	}
-	if tim.stallPending != true {
-		t.Errorf("RequestStall(3): stallPending=%v, want true", tim.stallPending)
-	}
-
-	// Multiple requests accumulate.
-	tim.RequestStall(2)
-	if tim.stallRemain != 5 {
-		t.Errorf("RequestStall(2) after 3: stallRemain=%d, want 5", tim.stallRemain)
-	}
-}
-
-// TestTimingUnit_StallStep verifies stall consumption.
-func TestTimingUnit_StallStep(t *testing.T) {
-	u := newTestULA()
-	tim := u.timing
-
-	// No stall pending: should not stall.
-	if stalled := tim.stallStep(); stalled != false {
-		t.Errorf("StallStep with no stall: got %v, want false", stalled)
-	}
-
-	// Queue stall of 2.
-	tim.RequestStall(2)
-
-	// First StallStep: stalled=true, stallRemain goes 2->1.
-	if stalled := tim.stallStep(); stalled != true {
-		t.Errorf("first StallStep: got %v, want true", stalled)
-	}
-	if tim.stallRemain != 1 {
-		t.Errorf("stallRemain after first step: got %d, want 1", tim.stallRemain)
-	}
-
-	// Second StallStep: stalled=true, stallRemain goes 1->0.
-	if stalled := tim.stallStep(); stalled != true {
-		t.Errorf("second StallStep: got %v, want true", stalled)
-	}
-	if tim.stallRemain != 0 {
-		t.Errorf("stallRemain after second step: got %d, want 0", tim.stallRemain)
-	}
-
-	// Third StallStep: no more stall.
-	if stalled := tim.stallStep(); stalled != false {
-		t.Errorf("third StallStep: got %v, want false", stalled)
 	}
 }
 
