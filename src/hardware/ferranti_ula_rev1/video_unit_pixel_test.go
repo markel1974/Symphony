@@ -131,7 +131,7 @@ func TestFloatingBus_BorderLines(t *testing.T) {
 	for u.timing.hcT != 3 {
 		u.Emulate()
 	}
-	u.video.FetchPhase(3, 0)
+	fetchAt(u.video, 3, 0)
 	if got := u.ReadPort(0x00FF); got != 0x3C {
 		t.Errorf("paper line vc=0 hcT=3: got 0x%02X, want 0x3C", got)
 	}

@@ -63,6 +63,7 @@ type TimingUnit struct {
 	intActive     bool   // true while /INT is asserted (LOW on the socket)
 	intEndHC      uint16 // hcT at which the current /INT pulse ends
 	vBlankPending bool   // set at /INT start; VBlank() fires at the frame wrap
+	clock         uint64 // T-states since construction: monotonic, never rewound (not even by Reset)
 }
 
 // NewTimingUnit creates a timing unit in Late profile, counters at origin.
@@ -115,6 +116,13 @@ func (t *TimingUnit) reset() {
 // Queries
 // ---------------------------------------------------------------------------
 
+// GetClock returns the absolute T-state count since construction. It is
+// monotonic across Reset, so the timestamps given to the socket (AudioOut)
+// never go backwards.
+func (t *TimingUnit) GetClock() uint64 {
+	return t.clock
+}
+
 // GetHCT returns the current T-state within the scanline (0..223).
 func (t *TimingUnit) GetHCT() uint16 {
 	return t.hcT
@@ -127,11 +135,6 @@ func (t *TimingUnit) GetVC() uint16 {
 
 func (t *TimingUnit) GetFC() uint8 {
 	return t.fc
-}
-
-// IsVisibleLine reports whether the current scanline is a paper line.
-func (t *TimingUnit) IsVisibleLine() bool {
-	return t.vc < visibleLines
 }
 
 // IsIRQActive reports whether /INT is currently asserted.
@@ -159,6 +162,7 @@ func (t *TimingUnit) BeginTState() {
 // running during CPU stalls). It reports whether a new scanline and/or a
 // new frame started; at the frame wrap it notifies VBlank once per frame.
 func (t *TimingUnit) Advance() (newLine bool, newFrame bool) {
+	t.clock++
 	t.hcT++
 	if t.hcT < hcMax {
 		return false, false

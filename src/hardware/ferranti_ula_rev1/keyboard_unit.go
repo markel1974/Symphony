@@ -49,14 +49,14 @@ func (u *KeyboardUnit) SetKeyRow(row uint8, value uint8) {
 
 // SetKey sets a whole keyboard row according to the IFerrantiULA interface
 // (keyIndex selects a row 0..7; pressed drives all 5 bits low).
-func (u *KeyboardUnit) SetKey(keyIndex uint8, pressed bool) {
-	if keyIndex > 7 {
+func (u *KeyboardUnit) SetKey(row uint8, pressed bool) {
+	if row > 7 {
 		return
 	}
 	if pressed {
-		u.keyRows[keyIndex] = 0x00
+		u.keyRows[row] = 0x00
 	} else {
-		u.keyRows[keyIndex] = 0x1F
+		u.keyRows[row] = 0x1F
 	}
 	u.rebuildScanKey()
 }

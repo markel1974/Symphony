@@ -32,7 +32,7 @@ Questo documento definisce il modello completo, verificabile e approvabile prima
 | **D1** | **Chip e Macchina di riferimento** | **Ferranti `6C001E-7`** su **Sinclair ZX Spectrum 48K PAL** (`69.888` T-state/frame), con opzioni configurabili a setup (senza branch runtime) per: **(a)** timing *Late* (`14336 T`, default `6C001E-7`) vs *Early* (`14335 T`), e **(b)** feedback `EAR/MIC` *Issue 3+* (`6C001E-6/-7`, default) vs *Issue 2* (`5C112E`). |
 | **D2** | **Dominio di clock di `Emulate()`** | **3.5000 MHz (1 T-state CPU)** per chiamata, allineato 1:1 con `z80.Emulate()`. In ciascun T-state la ULA processa l'attività di bus/contesa/interrupt del T-state ed emette **2 pixel** a 7.0000 MHz. |
 | **D3** | **Ruolo sul Bus Memoria e I/O** | La ULA funge anche da **router memoria a 4 banchi da 16 KB** (`addr >> 14`, implementando `references.IZ80Bus` + `WriteTriggers` a costo zero quando inattivi) e da **router I/O** (`port & 1`), integrandosi con `src/hardware/z80` tramite interfaccia opzionale asserita in `z80/bus.go` senza modificare `references.IZ80Bus`. |
-| **D4** | **Output Video e Audio** | Framebuffer **`352×288` RGBA** (`256×192` area attiva centrata con `48 px` di bordo PAL sui 4 lati) verso `references.IDisplayBuffer`, più sintesi/ricampionamento **audio 1-bit `EAR`/`MIC`/`TAPE_IN`** (`44.100 Hz`, chunk da `882` campioni `float32` a frame 50 Hz) verso `references.IAudioRender`. |
+| **D4** | **Output Video e Audio** | Framebuffer **`352×288` RGBA** (`256×192` area attiva centrata con `48 px` di bordo PAL sui 4 lati) verso `references.IDisplayBuffer`, più lo stato del nodo **audio `EAR`/`MIC`/`TAPE_IN`** (pin 28) notificato sul socket (`AudioOut(t, ear, mic, tape)`, solo ai cambiamenti più una sincronizzazione per frame, `t` = T-state assoluto). Tensioni del nodo, risposta analogica e ricampionamento a `44.100 Hz` verso `references.IAudioRender` appartengono alla board (`zx_audio_stage_rev1`, `references.IZXAudioStage`). |
 | **D5** | **Semantica di Reset** | `Reset()` esegue un **Power-On Reset deterministico** (azzera/riallinea contatori `HC/VC/FC`, latch porta `0xFE`, pipeline video, `/INT`, `FloatingBus = 0xFF` e contesa); `WarmReset()` preserva i contatori video free-running (`HC/VC/FC`) come sul silicio reale privo di pin `/RESET`, azzerando solo gli stati transitori di stallo CPU. |
 
 ---
@@ -241,10 +241,10 @@ Ogni chiamata a `ULA.Emulate()` esegue nell'ordine:
 3. **Esecuzione dello slot NZB `currLinePhases[hcT]()`:**
    - Aggiorna `floatingBusByte` (ed effettua eventuale fetch `ramLowRead(vramAddr)` in `bitmapLatch` o `attrLatch`).
    - Carica/shifta `shiftReg` e depone esattamente **2 pixel RGBA** nel buffer di scanline di `RasterBeam` (oppure `Commit()` a `hcT == 155`, o no-op video durante HBlank/VBlank).
-4. **Accumulo Audio del T-state:** accumula il livello analogico corrente `audioLevel` (precalcolato su scrittura porta `0xFE` o cambio `tapeIn`, **zero calcoli per T-state!**) nel decimatore frazionario `3.500.000 Hz -> 44.100 Hz`.
+4. **Audio:** nessun lavoro per T-state. Il nodo `EAR`/`MIC`/`TAPE_IN` è notificato sul socket (`AudioOut`) dai percorsi porta `0xFE` / `SetTapeIn` solo quando cambia, con il T-state assoluto; al wrap di frame viene ri-notificato per far avanzare il tempo dello stadio analogico della board.
 5. **Avanzamento Contatori (`hcT++`):**
    - Se `hcT < 224`: termina il ciclo.
-   - Se `hcT == 224`: `hcT = 0`, avanza `vc` (`0..311`), aggiorna i puntatori precalcolati della nuova scanline (`currLinePhases`, `currContentionRow`, `currVRAMRow`, `yOut`); al wrap di fine frame incrementa `fc = (fc + 1) & 0x1F`, aggiorna il puntatore LUT palette `currAttrLUT = &attrPairRGBA[fc >> 4]`, invia il chunk audio a `IAudioRender` e notifica `vBlankTrigger()`.
+   - Se `hcT == 224`: `hcT = 0`, avanza `vc` (`0..311`), aggiorna i puntatori precalcolati della nuova scanline (`currLinePhases`, `currContentionRow`, `currVRAMRow`, `yOut`); al wrap di fine frame incrementa `fc = (fc + 1) & 0x1F`, aggiorna il puntatore LUT palette `currAttrLUT = &attrPairRGBA[fc >> 4]`, ri-notifica il nodo audio (`AudioOut`) e notifica `vBlankTrigger()`.
 
 ---
 
@@ -294,7 +294,7 @@ flowchart TD
    - **Ottimizzazione NZB Tastiera:** mantiene una LUT `keyScanLUT[256]uint8` ricalcolata **solo** quando cambia lo stato di un tasto (`SetKeyRow` / `SetKey`, evento umano raro a $<100\text{ Hz}$) che per ogni possibile byte alto `A8..A15` (`port >> 8`) contiene già il risultato combinato in AND delle 8 mezze-righe (`bits 4..0`)! Di conseguenza `ReadPortFE(port)` diventa una singola istruzione branchless:
      `return 0xA0 | u.earBit6Mask | u.keyScanLUT[port>>8]`!
    - **Ottimizzazione NZB Audio & Feedback `EAR/MIC`:** una LUT `earFeedbackLUT[2][32][2]uint8` (`[issueProfile][portFELatch][tapeIn]`) aggiorna `earBit6Mask` (`0x00` o `0x40`) e `currentAudioSample` (`float32` da tabella DAC a 4 livelli `[EAR][MIC]`) **solo** quando cambia `OUT (0xFE)` o `SetTapeIn`, rendendo sia `IN (0xFE)` sia il campionamento audio per T-state privi di `if`!
-   - **Resampling Audio verso `IAudioRender`:** usa un accumulatore di fase intera (`step = 44100`, soglia `3500000`, media box-filter anti-aliasing sui ~79.365 T-state per campione + filtro high-pass DC blocker leggero) che riempie chunk da `882` `float32` (`44100 / 50`) e li invia a `player.Write(&chunk, 882)` quando disponibile (headless-safe se `player == nil`).
+   - **Uscita audio:** la ULA espone solo lo stato del pin 28 (`AudioOut` sul socket, a fronti). Lo stadio analogico è un componente di board separato (`zx_audio_stage_rev1`): tensioni del nodo per Issue, filtro RC del circuito altoparlante risolto in forma chiusa tra i fronti, media esatta per finestra di campione a `44.100 Hz`, DC blocker e chunk da `882` `float32` verso `IAudioRender`.
 
 ### 6.3 Routing Memoria a 4 Banchi da 16 KB (Pattern PLA)
 

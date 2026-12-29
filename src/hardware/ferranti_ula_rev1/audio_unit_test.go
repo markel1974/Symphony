@@ -4,18 +4,15 @@ import "testing"
 
 // TestAudioUnit_InitialState verifies initial state of audio unit.
 func TestAudioUnit_InitialState(t *testing.T) {
-	a := NewAudioUnit(nil)
+	a := newTestULA().audio
 	if a.micInput != 0 || a.earInput != 0 || a.tapeIn != 0 {
 		t.Errorf("initial inputs not zero: mic=%d ear=%d tape=%d", a.micInput, a.earInput, a.tapeIn)
-	}
-	if a.audioFill != 0 {
-		t.Errorf("audioFill not zero: got %d", a.audioFill)
 	}
 }
 
 // TestAudioUnit_SetMicEarIn verifies setting mic and ear inputs.
 func TestAudioUnit_SetMicEarIn(t *testing.T) {
-	a := NewAudioUnit(nil)
+	a := newTestULA().audio
 
 	// Set mic=1, ear=0 (bit 3 high).
 	a.SetMicEarIn(0x08)
@@ -38,7 +35,7 @@ func TestAudioUnit_SetMicEarIn(t *testing.T) {
 
 // TestAudioUnit_SetTapeIn verifies setting tape input.
 func TestAudioUnit_SetTapeIn(t *testing.T) {
-	a := NewAudioUnit(nil)
+	a := newTestULA().audio
 
 	a.SetTapeIn(1)
 	if a.tapeIn != 1 {
@@ -69,7 +66,7 @@ func TestAudioUnit_EarFeedbackLUT_Issue2(t *testing.T) {
 	for ear := uint8(0); ear < 2; ear++ {
 		for mic := uint8(0); mic < 2; mic++ {
 			for tape := uint8(0); tape < 2; tape++ {
-				a := NewAudioUnit(nil)
+				a := newTestULA().audio
 				a.SetBoardIssue(2)
 				a.earInput, a.micInput, a.tapeIn = ear, mic, tape
 				a.rebuildEarFeedback()
@@ -88,7 +85,7 @@ func TestAudioUnit_EarFeedbackLUT_Issue2(t *testing.T) {
 
 // TestAudioUnit_EarFeedbackLUT_Issue34 verifies Issue 3/4 EAR feedback (ear OR tapeIn).
 func TestAudioUnit_EarFeedbackLUT_Issue34(t *testing.T) {
-	a := NewAudioUnit(nil)
+	a := newTestULA().audio
 	a.SetBoardIssue(3)
 
 	// Issue 3/4: EAR bit set if ear OR tapeIn.
@@ -119,7 +116,7 @@ func TestAudioUnit_EarFeedbackLUT_Issue34(t *testing.T) {
 
 // TestAudioUnit_GetGetters verifies getter methods.
 func TestAudioUnit_Getters(t *testing.T) {
-	a := NewAudioUnit(nil)
+	a := newTestULA().audio
 
 	a.micInput = 1
 	a.earInput = 0
@@ -133,122 +130,102 @@ func TestAudioUnit_Getters(t *testing.T) {
 	}
 }
 
-// TestAudioUnit_AccumulateAudio_Basic verifies basic audio accumulation.
-// The integer phase accumulator emits the first sample after 80 T-states
-// (79*44100 = 3483900 < 3500000; 80*44100 = 3528000 >= 3500000).
-func TestAudioUnit_AccumulateAudio_Basic(t *testing.T) {
-	a := NewAudioUnit(nil)
-	a.SetMicEarIn(0x10) // EAR only: level = 0.33
-	a.audioAcc = 0
-	a.audioCount = 0
-	a.audioFill = 0
-	a.audioPhaseAcc = 0
+// newAudioWithSocket returns a ULA and the socket recording its AudioOut
+// notifications.
+func newAudioWithSocket() (*ULA, *fakeIntSocket) {
+	u := newTestULA()
+	sock := &fakeIntSocket{}
+	u.Bind(sock)
+	return u, sock
+}
 
-	// 79 T-states: phase = 3483900 < 3500000, no sample yet.
-	for i := 0; i < 79; i++ {
-		a.AccumulateAudio()
-	}
-	if a.audioFill != 0 {
-		t.Errorf("audioFill after 79 T-states: got %d, want 0 (phase below threshold)", a.audioFill)
-	}
+// TestAudioUnit_NotifiesOnChangeOnly verifies AudioOut fires only when the
+// EAR/MIC/TAPE node changes: $FE writes that only touch the border bits
+// (every border change goes through the same path) report nothing.
+func TestAudioUnit_NotifiesOnChangeOnly(t *testing.T) {
+	u, sock := newAudioWithSocket()
+	a := u.audio
 
-	// 80th T-state: phase = 3528000 >= 3500000, one sample emitted.
-	a.AccumulateAudio()
-	if a.audioFill != 1 {
-		t.Errorf("audioFill after 80 T-states: got %d, want 1", a.audioFill)
+	steps := []struct {
+		apply func()
+		what  string
+		want  []audioEvent // events added by the step
+	}{
+		{func() { a.SetMicEarIn(0x10) }, "EAR on", []audioEvent{{0, true, false, false}}},
+		{func() { a.SetMicEarIn(0x17) }, "border bits only", nil},
+		{func() { a.SetMicEarIn(0x08) }, "EAR off, MIC on", []audioEvent{{0, false, true, false}}},
+		{func() { a.SetTapeIn(1) }, "tape on", []audioEvent{{0, false, true, true}}},
+		{func() { a.SetTapeIn(0xFF) }, "tape unchanged", nil},
+		{func() { a.SetBoardIssue(2) }, "issue change (not a node change)", nil},
 	}
-	if a.audioCount != 0 {
-		t.Errorf("audioCount after 80 T-states: got %d, want 0 (reset)", a.audioCount)
-	}
-
-	// Sample should be approximately 0.33 (box-averaged over 80 T-states).
-	sample := a.audioBuffer[0]
-	if sample < 0.3 || sample > 0.36 {
-		t.Errorf("sample value: got %.3f, want ~0.33", sample)
+	for _, s := range steps {
+		before := len(sock.audio)
+		s.apply()
+		got := sock.audio[before:]
+		if len(got) != len(s.want) {
+			t.Fatalf("%s: %d AudioOut calls, want %d (%v)", s.what, len(got), len(s.want), got)
+		}
+		for i := range got {
+			if got[i] != s.want[i] {
+				t.Errorf("%s: got %+v, want %+v", s.what, got[i], s.want[i])
+			}
+		}
 	}
 }
 
-// TestAudioUnit_AccumulateAudio_ExactRate verifies the integer phase
-// accumulator produces exactly the right mean sample rate: 5000 T-states
-// inject 5000*44100 = 220500000 phase units = exactly 63 * 3500000, so
-// exactly 63 samples are emitted (63/5000 * 3.5MHz = 44100 Hz exactly).
-func TestAudioUnit_AccumulateAudio_ExactRate(t *testing.T) {
-	a := NewAudioUnit(nil)
-	a.audioFill = 0
-	a.audioPhaseAcc = 0
-
-	for i := 0; i < 5000; i++ {
-		a.AccumulateAudio()
+// TestAudioUnit_TimestampsAreTStates verifies AudioOut carries the absolute
+// T-state at which the port write happens.
+func TestAudioUnit_TimestampsAreTStates(t *testing.T) {
+	u, sock := newAudioWithSocket()
+	for i := 0; i < 1234; i++ {
+		u.Emulate()
 	}
-	if a.audioFill != 63 {
-		t.Errorf("samples after 5000 T-states: got %d, want 63 (exact 44100 Hz)", a.audioFill)
-	}
-	if a.audioPhaseAcc != 0 {
-		t.Errorf("phase accumulator not exactly drained: got %d, want 0", a.audioPhaseAcc)
+	u.Out(0x00FE, 0x10)
+	if len(sock.audio) != 1 || sock.audio[0].t != 1234 || !sock.audio[0].ear {
+		t.Fatalf("AudioOut after 1234 T-states: %+v, want one EAR event at t=1234", sock.audio)
 	}
 }
 
-// TestAudioUnit_AccumulateAudio_Flush verifies audio flush at 882 samples.
-func TestAudioUnit_AccumulateAudio_Flush(t *testing.T) {
-	a := NewAudioUnit(&nopAudioRender{})
-	a.SetMicEarIn(0x10)
-	a.audioFill = 881 // one sample away from flush
-	a.audioPhaseAcc = 0
-
-	// Accumulate 80 T-states: the first sample brings fill to 882 -> flush.
-	for i := 0; i < 80; i++ {
-		a.AccumulateAudio()
+// TestAudioUnit_SyncOncePerFrame verifies the audio path does no
+// per-T-state work: with a constant node only the per-frame sync reaches
+// the socket, at the frame wrap.
+func TestAudioUnit_SyncOncePerFrame(t *testing.T) {
+	u, sock := newAudioWithSocket()
+	frame := uint64(vcMax * hcMax)
+	for i := uint64(0); i < 2*frame; i++ {
+		u.Emulate()
 	}
-
-	// audioFill should be reset to 0 after flush.
-	if a.audioFill != 0 {
-		t.Errorf("audioFill after flush: got %d, want 0", a.audioFill)
+	if len(sock.audio) != 2 {
+		t.Fatalf("AudioOut calls over 2 frames: %d, want 2 (one sync per frame)", len(sock.audio))
 	}
-}
-
-// TestAudioUnit_AccumulateAudio_MultipleInputs verifies accumulation with multiple inputs.
-func TestAudioUnit_AccumulateAudio_MultipleInputs(t *testing.T) {
-	a := NewAudioUnit(nil)
-
-	// ear=1, mic=1, tape=0: level = 0.33 + 0.33 = 0.66
-	a.SetMicEarIn(0x18)
-	a.SetTapeIn(0)
-
-	// Accumulate 80 T-states (first sample window).
-	for i := 0; i < 80; i++ {
-		a.AccumulateAudio()
-	}
-
-	sample := a.audioBuffer[0]
-	if sample < 0.63 || sample > 0.69 {
-		t.Errorf("sample with ear+mic: got %.3f, want ~0.66", sample)
+	for i, ev := range sock.audio {
+		if want := uint64(i+1) * frame; ev.t != want {
+			t.Errorf("sync %d at t=%d, want %d", i, ev.t, want)
+		}
 	}
 }
 
-// TestAudioUnit_Reset verifies reset clears all state.
+// TestAudioUnit_Reset verifies Reset releases the node, reports it, and
+// keeps the absolute clock monotonic.
 func TestAudioUnit_Reset(t *testing.T) {
-	a := NewAudioUnit(nil)
+	u, sock := newAudioWithSocket()
+	a := u.audio
+	for i := 0; i < 500; i++ {
+		u.Emulate()
+	}
+	a.SetMicEarIn(0x18)
+	a.SetTapeIn(1)
 
-	// Set some state.
-	a.micInput = 1
-	a.earInput = 1
-	a.tapeIn = 1
-	a.audioFill = 100
-	a.audioCount = 50
-	a.audioAcc = 1.23
-	a.audioPhaseAcc = 12345
+	u.Reset()
 
-	// Reset.
-	a.Reset()
-
-	// All should be cleared.
 	if a.micInput != 0 || a.earInput != 0 || a.tapeIn != 0 {
-		t.Errorf("inputs not cleared after Reset")
+		t.Errorf("inputs not cleared after Reset: mic=%d ear=%d tape=%d", a.micInput, a.earInput, a.tapeIn)
 	}
-	if a.audioFill != 0 || a.audioCount != 0 || a.audioAcc != 0 {
-		t.Errorf("audio state not cleared after Reset")
+	last := sock.audio[len(sock.audio)-1]
+	if (last != audioEvent{500, false, false, false}) {
+		t.Errorf("node after Reset: got %+v, want idle at t=500", last)
 	}
-	if a.audioPhaseAcc != 0 {
-		t.Errorf("phase accumulator not cleared after Reset: got %d", a.audioPhaseAcc)
+	if c := u.timing.GetClock(); c != 500 {
+		t.Errorf("clock after Reset: %d, want 500 (monotonic)", c)
 	}
 }

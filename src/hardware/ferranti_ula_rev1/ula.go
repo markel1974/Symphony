@@ -39,13 +39,12 @@ func NewULA(parent references.IComponent, factory references.IComponentFactory, 
 	const is128K = false
 	ula.BaseComponent.Register(factory, parent, Identifier(), instance, ula, references.IdIFerrantiULA(ula, label, instance))
 	display := ula.GetFactory().GetIDisplayBuffer()
-	player := ula.GetFactory().GetIAudioRender()
 
 	ula.memory = NewMemoryUnit(is128K)
 	ula.timing = NewTimingUnit()
 	ula.contention = NewContentionUnit(ula.timing)
 	ula.video = NewVideoUnit(ula.memory, ula.timing, display)
-	ula.audio = NewAudioUnit(player)
+	ula.audio = NewAudioUnit(ula.timing)
 	ula.keyboard = NewKeyboardUnit()
 
 	mode := "48K"
@@ -82,11 +81,12 @@ func (u *ULA) Setup() error {
 }
 
 // Bind connects the ULA to its socket. The blocks that drive the socket
-// lines own the notifications: timing (/INT, VBlank) and contention (CPU
-// stall).
+// lines own the notifications: timing (/INT, VBlank), contention (CPU
+// stall) and the EAR/MIC/TAPE interface (AudioOut).
 func (u *ULA) Bind(socket references.IFerrantiULASocket) error {
 	u.timing.Bind(socket)
 	u.contention.Bind(socket)
+	u.audio.Bind(socket)
 	return nil
 }
 
@@ -126,7 +126,8 @@ func (u *ULA) SetROMCS(active bool) {
 	u.memory.SetROMCS(active)
 }
 
-// SetTapeIn sets the tape input level and updates audio and EAR feedback state.
+// SetTapeIn sets the tape input level: updates the EAR feedback and reports
+// the EAR/MIC/TAPE node on the socket.
 func (u *ULA) SetTapeIn(value uint8) {
 	u.audio.SetTapeIn(value)
 }
@@ -217,11 +218,10 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 			return v
 		}
 	}
-	// Floating bus: sequencer-driven value for current T-state (design.md §5.3).
-	// Phase is hcT & 7; GetFloatingBus returns the VRAM byte just fetched
-	// during the fetch window (hcT 0..127), or 0xFF in tail/border/HSync.
-	hcT := u.timing.GetHCT()
-	return u.video.GetFloatingBus(hcT, hcT&7)
+	// Floating bus: sequencer-driven value for the current T-state
+	// (design.md §5.3): the VRAM byte just fetched during the fetch window
+	// (hcT 0..127), or 0xFF in tail/border/HSync.
+	return u.video.GetFloatingBus()
 }
 
 // WritePort writes a byte to I/O ports.
@@ -311,31 +311,31 @@ func (u *ULA) SetExternalIO(extIO references.IFerrantiULAExternalIO) {
 //  1. contention: stall countdown, CPU stall edge (BeginTState)
 //  2. timing: /INT edges (BeginTState)
 //  3. video slot: fetch + pixel/border emission, line commit at hcT 155
-//  4. audio accumulate
-//  5. timing: counter advance (Advance, VBlank at the frame wrap), then the
-//     per-line state of the other units follows the new vc
+//  4. timing: counter advance (Advance, VBlank at the frame wrap), then the
+//     per-line state of the other units follows the new vc; at the frame
+//     wrap the EAR/MIC/TAPE node is re-reported (AudioOut) so the board
+//     analog stage advances time. Audio needs no per-T-state work: the node
+//     is reported on change by the port/tape paths.
 //
 // The ULA keeps running during CPU stalls: only the CPU clock is gated by
 // IsCPUClockStopped() in the board master loop.
 func (u *ULA) Emulate() {
-	t := u.timing
 	u.contention.BeginTState()
-	t.BeginTState()
+	u.timing.BeginTState()
 
-	hcT := t.GetHCT()
-	if t.IsVisibleLine() {
-		u.video.FetchPhase(hcT&7, hcT>>3) // phase in the micro-cycle, block
+	if u.video.IsVisibleLine() {
+		u.video.FetchPhase()
 	}
-	u.video.EmitBorder(hcT)
-	if hcT == commitHC {
-		u.video.CommitLine() // vc→framebuffer row mapping lives in CommitLine
+	if x := u.video.BorderX(); x >= 0 {
+		u.video.EmitBorder(x)
 	}
-
-	u.audio.AccumulateAudio()
-
-	newLine, newFrame := t.Advance()
+	if u.video.CanCommitLine() {
+		u.video.CommitLine()
+	}
+	newLine, newFrame := u.timing.Advance()
 	if newFrame {
 		u.video.NewFrame()
+		u.audio.Sync()
 	}
 	if newLine {
 		u.video.UpdateLine()

@@ -121,6 +121,27 @@ func newTestULA() *ULA {
 // testRAM returns the fake RAM attached by newTestULA.
 func testRAM(u *ULA) *fakeRam { return u.memory.ram.(*fakeRam) }
 
+// recordFetches starts recording every RAM read (the video fetches go
+// through the same RAM device as the CPU).
+func recordFetches(u *ULA) {
+	ram := testRAM(u)
+	ram.reads = nil
+	ram.record = true
+}
+
+// fetchCounts classifies the RAM reads recorded since recordFetches by
+// VRAM region: bitmap $4000-$57FF, attributes $5800-$5AFF.
+func fetchCounts(u *ULA) (bitmap, attr int) {
+	for _, r := range testRAM(u).reads {
+		if r.addr < 0x5800 {
+			bitmap++
+		} else {
+			attr++
+		}
+	}
+	return bitmap, attr
+}
+
 // nopAudioRender is a no-op IAudioRender for tests (no player attached).
 type nopAudioRender struct{}
 
@@ -596,38 +617,31 @@ func TestFunctionalRenderLine(t *testing.T) {
 	}
 }
 
-// TestFunctionalAudioDecimator verifies the decimator emits samples at the
-// expected rate and flushes chunks of 882 samples.
-func TestFunctionalAudioDecimator(t *testing.T) {
+// TestFunctionalAudioOut verifies the beeper square wave reaches the
+// socket as edges through the CPU port path, with exact T-state stamps.
+func TestFunctionalAudioOut(t *testing.T) {
 	u := newTestULA()
+	sock := &fakeIntSocket{}
+	u.Bind(sock)
 
-	// Silence: no samples should be pushed (level 0 => acc stays 0, but
-	// samples are still emitted as 0.0; the chunk flush is what matters).
-	// With integer phase accumulator: 70,000 T-states * 44,100 phase units =
-	// 3,087,000,000 phase units = exactly 882 * 3,500,000, so 882 samples
-	// emitted and buffer flushed.
-	for i := 0; i < 70000; i++ {
-		u.Emulate()
+	// Toggle EAR every 100 T-states (on, off, on, ...), rewriting the same
+	// border each time.
+	for i := 0; i < 10; i++ {
+		for k := 0; k < 100; k++ {
+			u.Emulate()
+		}
+		u.Out(0x00FE, uint8((i+1)&1)<<4|0x02)
 	}
-	if u.audio.audioFill != 0 {
-		t.Errorf("audioFill after full chunk: %d, want 0 (flushed)", u.audio.audioFill)
+	if len(sock.audio) != 10 {
+		t.Fatalf("edges: got %d, want 10", len(sock.audio))
 	}
-
-	// Loud (ear+mic+tapeIn all high): every emitted sample must be ~1.0.
-	u2 := newTestULA()
-	u2.WritePort(0x00FE, 0x18) // EAR (bit 4) + MIC (bit 3)
-	u2.SetTapeIn(1)
-	// With integer phase accumulator: 800 T-states = 800*44100 = 35,280,000 phase
-	// units = exactly 10 * 3,500,000 + remainder 280,000, so 10 samples emitted.
-	for i := 0; i < 800; i++ {
-		u2.Emulate()
-	}
-	if u2.audio.audioFill != 10 {
-		t.Errorf("loud samples: got %d, want 10", u2.audio.audioFill)
-	}
-	for i := 0; i < u2.audio.audioFill; i++ {
-		if s := u2.audio.audioBuffer[i]; s < 0.99 {
-			t.Errorf("loud sample %d: got %f, want ~1.0", i, s)
+	for i, ev := range sock.audio {
+		if want := uint64(i+1) * 100; ev.t != want {
+			t.Errorf("edge %d at t=%d, want %d", i, ev.t, want)
+		}
+		wantEar := i&1 == 0
+		if ev.ear != wantEar || ev.mic || ev.tape {
+			t.Errorf("edge %d: got %+v, want ear=%v only", i, ev, wantEar)
 		}
 	}
 }

@@ -2,37 +2,24 @@ package ferranti_ula_rev1
 
 import "github.com/markel1974/symphony/src/references"
 
-// Decimator constants for the exact 3.5 MHz -> 44.1 kHz conversion:
-// per T-state the phase accumulator gains 44100; when it reaches 3500000
-// one sample is emitted and the threshold is subtracted. 3500000/44100 =
-// 79.365... T-states per sample, so the mean output rate is exactly
-// 44100 Hz with zero numeric drift (integer-only).
-const (
-	audioPhaseInc = 44100
-	audioPhaseMax = 3500000
-)
-
-// AudioUnit manages beeper audio state, tape and port input levels, EAR feedback, and sample rendering.
+// AudioUnit is the EAR/MIC/TAPE interface block of the chip (pin 28): it
+// latches the EAR and MIC levels written to port $FE, receives the tape
+// input, computes the EAR feedback read back in bit 6 of port $FE and
+// reports the node state on the socket (AudioOut).
+//
+// On the chip the audio output is a pin level, nothing more: the node
+// voltages, the analog response of the speaker network and the resampling
+// to the host rate belong to the board (references.IZXAudioStage). The unit
+// therefore does no per-T-state work: it notifies the socket only when the
+// node changes, plus once per frame (Sync) so the analog stage can advance
+// time during silence.
 type AudioUnit struct {
-	player references.IAudioRender
+	timing *TimingUnit
+	socket references.IFerrantiULASocket
 
-	micInput uint8 // microphone input level (bit 3 of $FE write)
-	earInput uint8 // ear input level (bit 4 of $FE write)
+	micInput uint8 // microphone output level (bit 3 of $FE write)
+	earInput uint8 // ear output level (bit 4 of $FE write)
 	tapeIn   uint8 // tape input level (SetTapeIn)
-
-	// audioLevel is the analog level of the 1-bit beeper DAC for the
-	// current (ear, mic, tapeIn), precomputed on every input change so the
-	// per-T-state accumulator does no arithmetic on it (design.md §5.5).
-	audioLevel float32
-	// audioAcc accumulates the decimated fractional residue.
-	audioAcc   float32
-	audioCount int
-	// audioPhaseAcc is the integer phase accumulator driving the exact
-	// 3.5 MHz -> 44.1 kHz decimation (see AccumulateAudio).
-	audioPhaseAcc uint32
-	// audioBuffer holds up to one output chunk (882 samples = 20 ms @44.1k).
-	audioBuffer [882]float32
-	audioFill   int
 
 	// earFeedbackLUT[issue][mic]: bit 6 of port $FE reads. It does not
 	// depend on the port high byte, so no 256-entry dimension.
@@ -41,34 +28,37 @@ type AudioUnit struct {
 	boardIssue uint8 // 2, 3 or 4 (port $1F bit 6 EAR source)
 }
 
-// NewAudioUnit creates an AudioUnit that writes rendered audio to the provided player.
-func NewAudioUnit(player references.IAudioRender) *AudioUnit {
+// NewAudioUnit creates the unit; time stamps come from the timing unit.
+func NewAudioUnit(timing *TimingUnit) *AudioUnit {
 	return &AudioUnit{
-		player:     player,
+		timing:     timing,
 		boardIssue: 4,
 	}
 }
 
+// Setup builds the EAR feedback LUT.
 func (u *AudioUnit) Setup() error {
 	u.rebuildEarFeedback()
 	return nil
 }
 
-// Reset clears audio inputs, rebuilds feedback and DAC state, and clears pending audio accumulation.
+// Bind attaches the socket that receives the node state (AudioOut).
+func (u *AudioUnit) Bind(socket references.IFerrantiULASocket) {
+	u.socket = socket
+}
+
+// Reset releases EAR, MIC and the tape input, rebuilds the feedback LUT and
+// reports the idle node to the socket.
 func (u *AudioUnit) Reset() {
 	u.micInput = 0
 	u.earInput = 0
 	u.tapeIn = 0
 	u.rebuildEarFeedback()
-	u.updateAudioLevel()
-	u.audioAcc = 0
-	u.audioCount = 0
-	u.audioPhaseAcc = 0
-	u.audioFill = 0
+	u.notify()
 }
 
-// RebuildEarFeedback recomputes the EAR feedback LUT for all board
-// issues, ports and mic states:
+// rebuildEarFeedback recomputes the EAR feedback LUT for all board issues
+// and mic states:
 //
 //	Issue 2: EAR bit (6) = ear OR mic OR tapeIn  (design.md §3.1:
 //	         (PortFE & 0x18) != 0 in assenza di TAPE_IN)
@@ -92,25 +82,48 @@ func (u *AudioUnit) rebuildEarFeedback() {
 	}
 }
 
-// SetMicEarIn updates microphone and EAR input levels from bits 3 and 4 of value,
-// rebuilds the EAR feedback LUT (Issue 2 depends on earInput), and refreshes the audio DAC.
+// SetMicEarIn latches the MIC and EAR output levels from bits 3 and 4 of a
+// port $FE write. Every $FE write lands here (border changes too): the
+// feedback LUT is rebuilt and the socket notified only when the node
+// actually changes.
 func (u *AudioUnit) SetMicEarIn(value uint8) {
-	u.micInput = (value >> 3) & 1
-	u.earInput = (value >> 4) & 1
+	mic := (value >> 3) & 1
+	ear := (value >> 4) & 1
+	if mic == u.micInput && ear == u.earInput {
+		return
+	}
+	u.micInput = mic
+	u.earInput = ear
 	u.rebuildEarFeedback()
-	u.updateAudioLevel()
+	u.notify()
 }
 
-// SetTapeIn sets the tape input level (logical level: 1 = tape signal present).
+// SetTapeIn sets the tape input level (1 = tape signal present).
 func (u *AudioUnit) SetTapeIn(value uint8) {
-	u.tapeIn = value & 1
+	tape := value & 1
+	if tape == u.tapeIn {
+		return
+	}
+	u.tapeIn = tape
 	u.rebuildEarFeedback()
-	u.updateAudioLevel()
+	u.notify()
 }
 
+// SetBoardIssue selects the board issue (2, 3 or 4) for the EAR feedback.
 func (u *AudioUnit) SetBoardIssue(issue uint8) {
 	u.boardIssue = issue
 	u.rebuildEarFeedback()
+}
+
+// Sync reports the (unchanged) node state at the current T-state; called
+// once per frame so the analog stage advances time even without edges.
+func (u *AudioUnit) Sync() {
+	u.notify()
+}
+
+// notify reports the node state at the current absolute T-state.
+func (u *AudioUnit) notify() {
+	u.socket.AudioOut(u.timing.GetClock(), u.earInput == 1, u.micInput == 1, u.tapeIn == 1)
 }
 
 // GetTapeIn returns the current tape input level.
@@ -118,16 +131,14 @@ func (u *AudioUnit) GetTapeIn() uint8 {
 	return u.tapeIn
 }
 
-// GetMicIn returns the current microphone input level.
+// GetMicIn returns the current microphone output level.
 func (u *AudioUnit) GetMicIn() uint8 {
 	return u.micInput
 }
 
 // GetEarFeedback returns the precomputed EAR feedback bit (bit 6) for the
-// board issue index (0 = Issue 2, 1 = Issue 3, 2 = Issue 4) and the current
-// mic input.
+// current board issue and mic output.
 func (u *AudioUnit) GetEarFeedback() uint8 {
-	// EAR feedback in bit 6 (board issue dependent, LUT-driven).
 	// LUT index: issue 2 -> 0, issue 3 -> 1, issue 4 -> 2 (clamped).
 	issueIdx := u.boardIssue
 	if issueIdx < 2 {
@@ -136,55 +147,4 @@ func (u *AudioUnit) GetEarFeedback() uint8 {
 		issueIdx = 4
 	}
 	return u.earFeedbackLUT[issueIdx-2][u.micInput]
-}
-
-// updateAudioLevel recomputes the DAC level from (ear, mic, tapeIn):
-// 4-level mapping (design.md §4.7): ear +0.33, mic +0.33, tape +0.34.
-func (u *AudioUnit) updateAudioLevel() {
-	var level float32
-	if u.earInput == 1 {
-		level += 0.33
-	}
-	if u.micInput == 1 {
-		level += 0.33
-	}
-	if u.tapeIn == 1 {
-		level += 0.34
-	}
-	u.audioLevel = level
-}
-
-// AccumulateAudio performs the decimation of the T-rate square wave into
-// 44.1 kHz samples (box-averaging). Every 882 samples (20 ms) a chunk is
-// pushed to IAudioRender.Write.
-//
-// The 3.5 MHz / 44.1 kHz ratio is ~79.365, not an integer. We use an
-// integer phase accumulator: +44100 per T-state, and on reaching 3500000 a
-// sample is emitted and 3500000 is subtracted. This yields an exact mean
-// frequency (79 or 80 T-states per sample in the correct ratio) with no
-// floating-point drift.
-func (u *AudioUnit) AccumulateAudio() {
-	u.audioAcc += u.audioLevel
-	u.audioCount++
-	// Integer phase accumulation: the sample window ends when the phase reaches 3500000 (79.365... T-states of the 3.5 MHz clock).
-	u.audioPhaseAcc += audioPhaseInc
-	if u.audioPhaseAcc >= audioPhaseMax {
-		u.audioPhaseAcc -= audioPhaseMax
-		u.audioBuffer[u.audioFill] = u.audioAcc / float32(u.audioCount)
-		u.audioFill++
-		u.audioAcc = 0
-		u.audioCount = 0
-		if u.audioFill >= 882 {
-			u.flushAudio()
-		}
-	}
-}
-
-// FlushAudio pushes the accumulated audio chunk to the renderer.
-func (u *AudioUnit) flushAudio() {
-	if u.audioFill > 0 {
-		buf := u.audioBuffer[:u.audioFill]
-		u.player.Write(&buf, len(buf))
-	}
-	u.audioFill = 0
 }

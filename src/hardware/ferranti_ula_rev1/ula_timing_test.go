@@ -80,6 +80,13 @@ type fakeIntSocket struct {
 	vBlankCount   int
 	stallCalls    int
 	cpuStallState bool
+	audio         []audioEvent // every AudioOut call, in order
+}
+
+// audioEvent is one AudioOut notification (EAR/MIC/TAPE node state).
+type audioEvent struct {
+	t              uint64
+	ear, mic, tape bool
 }
 
 func (s *fakeIntSocket) IRQTrigger() { s.irqTriggered++ }
@@ -89,6 +96,9 @@ func (s *fakeIntSocket) CPUStall(stall bool) {
 	s.cpuStallState = stall
 }
 func (s *fakeIntSocket) VBlank() { s.vBlankCount++ }
+func (s *fakeIntSocket) AudioOut(t uint64, ear, mic, tape bool) {
+	s.audio = append(s.audio, audioEvent{t, ear, mic, tape})
+}
 
 // TestTimingInterruptLate verifies the Late profile /INT pulse:
 // asserted at (vc=248, hcT=0), released after 32 T-states.

@@ -44,17 +44,18 @@ type VideoUnit struct {
 	shiftReg    uint8 // Registro di shift per emissione pixel
 	outputAttr  uint8 // Attributi in output
 
+	// Colori della colonna in uscita, risolti da outputAttr (ink/paper,
+	// bright, flash) una volta al caricamento dello shift register: ogni
+	// pixel sceglie solo fra i due.
+	inkRGBA   uint32
+	paperRGBA uint32
+
 	// Per-line render buffer: ogni T-state vi depone 2 pixel (bordo via
 	// EmitBorder, area attiva via FetchPhase).
 	//
 	// Layout: scanlinePx = 352 px logici (48 bordo SX + 256 attivi + 48
 	// bordo DX), RGBA 4 byte per px, scale px per px logico.
 	renderBuf [lineBytes]uint8
-
-	// Contatori di fetch per debug/test (un incremento per fetch reale)
-	fetchCount    int
-	attrFetches   int
-	bitmapFetches int
 
 	// Port state (written via $FE)
 	borderColor uint8  // 3-bit border color
@@ -86,33 +87,42 @@ func (v *VideoUnit) Setup() error {
 	return nil
 }
 
+// IsVisibleLine reports whether the current scanline is a paper line.
+func (v *VideoUnit) IsVisibleLine() bool {
+	return v.timing.GetVC() < visibleLines
+}
+
 // UpdateLine seleziona la tabella di emissione del bordo per la riga vc.
 // Chiamata a ogni avanzamento di vc e al Reset.
 func (v *VideoUnit) UpdateLine() {
-	vc := v.timing.GetVC()
-	if vc < visibleLines {
+	if v.IsVisibleLine() {
 		v.borderRow = &_borderXPaper
 	} else {
 		v.borderRow = &_borderXBlank
 	}
 }
 
-// EmitBorder depone i 2 pixel di bordo del T-state hcT (se previsti) con il
-// colore corrente: un cambio di bordo a metà riga è visibile dal T-state
-// successivo, come sul silicio.
-func (v *VideoUnit) EmitBorder(hcT uint16) {
-	x := v.borderRow[hcT]
-	if x < 0 {
-		return
-	}
+// BorderX restituisce il pixel logico (x nel render buffer) in cui il
+// T-state corrente depone i suoi 2 pixel di bordo, oppure -1 se in questo
+// T-state non c'è bordo da emettere (area paper, HBlank, righe non
+// visualizzate).
+func (v *VideoUnit) BorderX() int16 {
+	return v.borderRow[v.timing.GetHCT()]
+}
+
+// EmitBorder depone i 2 pixel di bordo al pixel logico x (ottenuto da
+// BorderX, x >= 0) con il colore corrente: un cambio di bordo a metà riga è
+// visibile dal T-state successivo, come sul silicio.
+func (v *VideoUnit) EmitBorder(x int16) {
 	off := int(x) * scale * 4
 	for i := 0; i < 2*scale; i++ {
 		binary.LittleEndian.PutUint32(v.renderBuf[off+i*4:], v.borderRGBA)
 	}
 }
 
-// FetchPhase gestisce una fase della pipeline fetch 8-T-state.
-// phase: hcT & 7 (0..7); b: hcT >> 3 (blocco corrente, 0..16).
+// FetchPhase esegue lo slot video del T-state corrente della pipeline
+// fetch 8-T-state, leggendo la posizione dal timing: phase = hcT & 7
+// (0..7), b = hcT >> 3 (blocco corrente).
 //
 // Finestra di fetch (design.md §5.3): hcT = 0..127 (b = 0..15) genera i
 // fetch di fase 3..6; la coda hcT = 128..131 (b = 16) completa la colonna
@@ -131,12 +141,11 @@ func (v *VideoUnit) EmitBorder(hcT uint16) {
 //     px 0,1; hcT 129..131 (phase 1..3) shifta ed emette px 2..7
 //
 // I pixel emessi sono sempre i bit 7,6 dello shift register.
-func (v *VideoUnit) FetchPhase(phase uint16, b uint16) {
+func (v *VideoUnit) FetchPhase() {
+	hcT := v.timing.GetHCT()
+	phase, b := hcT&7, hcT>>3
 	if b > 16 {
 		return // oltre la finestra di fetch
-	}
-	if phase > 7 {
-		return
 	}
 
 	vc := v.timing.GetVC()
@@ -150,27 +159,19 @@ func (v *VideoUnit) FetchPhase(phase uint16, b uint16) {
 		case 3:
 			// Fetch bitmap colonna 2*b — bus mostra il byte fetchato.
 			v.bitmapLatch = v.memory.ReadBitmap(vc, col0)
-			v.fetchCount++
-			v.bitmapFetches++
 
 		case 4:
 			// Fetch attribute colonna 2*b — bus mostra il byte fetchato.
 			v.attrLatch = v.memory.ReadAttribute(vc, col0)
-			v.fetchCount++
-			v.attrFetches++
 
 		case 5:
 			// Fetch bitmap colonna 2*b+1 — alimenta la pipeline della
 			// colonna dispari nel blocco successivo.
 			v.bitmapLatch = v.memory.ReadBitmap(vc, col1)
-			v.fetchCount++
-			v.bitmapFetches++
 
 		case 6:
 			// Fetch attribute colonna 2*b+1.
 			v.attrLatch = v.memory.ReadAttribute(vc, col1)
-			v.fetchCount++
-			v.attrFetches++
 
 		default:
 			// Phase 0, 1, 2, 7: bus DRAM libero — nessun fetch.
@@ -199,57 +200,62 @@ func (v *VideoUnit) FetchPhase(phase uint16, b uint16) {
 		col = int(b) * 2
 	}
 	if pair == 0 {
-		v.shiftReg = v.bitmapLatch
-		v.outputAttr = v.attrLatch
+		v.loadShiftReg()
 	} else {
 		v.shiftReg <<= 2
 	}
-	v.emitPixel(col, pair*2, (v.shiftReg>>7)&1, v.outputAttr)
-	v.emitPixel(col, pair*2+1, (v.shiftReg>>6)&1, v.outputAttr)
+	v.emitPair(col, pair*2)
 }
 
-// emitPixel scrive un pixel (1 bit: 0=paper, 1=ink) nel render buffer
-// alla posizione (col, px). Applica il flash se attivo.
-func (v *VideoUnit) emitPixel(col, px int, bits uint8, attr uint8) {
-	// Estrai ink, paper, bright, flash dall'attributo corrente.
-	ink := attr & 0x07
-	paper := (attr >> 3) & 0x07
-	bright := (attr >> 6) & 0x01
-	flash := (attr >> 7) & 0x01
-
-	// Applica il flash se attivo.
-	if flash == 1 && v.flashActive {
+// loadShiftReg carica shift register e attributo di uscita dai latch e
+// risolve i due colori della colonna: ink/paper scambiati se il bit flash
+// è attivo nella fase corrente, bright come bit 3 dell'indice palette.
+// flashActive cambia solo a inizio frame, mai a metà colonna.
+func (v *VideoUnit) loadShiftReg() {
+	v.shiftReg = v.bitmapLatch
+	attr := v.attrLatch
+	v.outputAttr = attr
+	ink, paper := attr&0x07, (attr>>3)&0x07
+	if attr&0x80 != 0 && v.flashActive {
 		ink, paper = paper, ink
 	}
+	bright := (attr >> 3) & 0x08
+	v.inkRGBA = zxPalette[ink|bright]
+	v.paperRGBA = zxPalette[paper|bright]
+}
 
-	// Colore dalla LUT statica: bit 0 = paper, bit 1 = ink.
-	idx := paper
-	if bits != 0 {
-		idx = ink
+// emitPair scrive nel render buffer i 2 pixel del T-state (bit 7,6 dello
+// shift register: 1 = ink, 0 = paper) alle posizioni px, px+1 della
+// colonna col. Ogni pixel logico occupa scale px fisici RGBA; l'offset
+// include il bordo sinistro (48 px logici, design.md §5.2).
+func (v *VideoUnit) emitPair(col, px int) {
+	c0, c1 := v.paperRGBA, v.paperRGBA
+	if v.shiftReg&0x80 != 0 {
+		c0 = v.inkRGBA
 	}
-	color := zxPalette[idx|bright<<3]
-
-	// Scrivi nel buffer: ogni pixel logico occupa scale px fisici, ciascuno
-	// RGBA (4 byte). L'offset include il bordo sinistro (48 px logici,
-	// design.md §5.2).
+	if v.shiftReg&0x40 != 0 {
+		c1 = v.inkRGBA
+	}
 	base := (leftBorderPx + col*8 + px) * scale * 4
 	for s := 0; s < scale; s++ {
-		binary.LittleEndian.PutUint32(v.renderBuf[base+s*4:], color)
+		binary.LittleEndian.PutUint32(v.renderBuf[base+s*4:], c0)
+		binary.LittleEndian.PutUint32(v.renderBuf[base+(scale+s)*4:], c1)
 	}
 }
 
-// GetFloatingBus restituisce il byte del FloatingBus corrente per il T-state
-// corrente della riga. hcT: T-state orizzontale corrente; phase: hcT & 7.
+// GetFloatingBus restituisce il byte del FloatingBus nel T-state corrente,
+// letto dal timing (phase = hcT & 7).
 //
 // Il bus mostra il byte VRAM appena fetchato solo nella finestra di fetch
 // delle righe attive (vc 0..191, hcT 0..127, phase 3..6); in coda
 // (hcT 128..131), bordo, HSync e sulle righe di bordo/VBlank il bus è 0xFF
 // anche se i latch trattengono ancora gli ultimi byte (design.md §5.3).
-func (v *VideoUnit) GetFloatingBus(hcT uint16, phase uint16) uint8 {
-	if hcT >= 128 || !v.timing.IsVisibleLine() {
+func (v *VideoUnit) GetFloatingBus() uint8 {
+	hcT := v.timing.GetHCT()
+	if hcT >= 128 || !v.IsVisibleLine() {
 		return 0xFF
 	}
-	switch phase {
+	switch hcT & 7 {
 	case 3, 5:
 		return v.bitmapLatch
 	case 4, 6:
@@ -265,9 +271,6 @@ func (v *VideoUnit) Reset() {
 	v.attrLatch = 0xFF
 	v.shiftReg = 0xFF
 	v.outputAttr = 0xFF
-	v.fetchCount = 0
-	v.attrFetches = 0
-	v.bitmapFetches = 0
 	v.SetBorderColor(0)
 	v.flashActive = false
 	v.UpdateLine()
@@ -287,6 +290,10 @@ func (v *VideoUnit) NewFrame() {
 func (v *VideoUnit) SetBorderColor(value uint8) {
 	v.borderColor = value & 0x07
 	v.borderRGBA = zxPalette[v.borderColor]
+}
+
+func (v *VideoUnit) CanCommitLine() bool {
+	return v.timing.GetHCT() == commitHC
 }
 
 // CommitLine pusha il render buffer accumulato nel display buffer alla riga
@@ -310,12 +317,6 @@ func (v *VideoUnit) CommitLine() {
 	default:
 		return // margine verticale: non committato
 	}
-	// Pusha al display buffer.
 	offset := row * lineBytes
 	v.display.SetArray(offset, v.renderBuf[:], lineBytes)
-}
-
-// GetFetchStats restituisce le statistiche di fetch (per debug/test).
-func (v *VideoUnit) GetFetchStats() (fetches, attrFetches, bitmapFetches int) {
-	return v.fetchCount, v.attrFetches, v.bitmapFetches
 }

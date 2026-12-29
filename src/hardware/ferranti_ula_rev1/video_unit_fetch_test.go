@@ -6,6 +6,14 @@ package ferranti_ula_rev1
 
 import "testing"
 
+// fetchAt positions the timing at block b, phase of the 8-T-state
+// micro-cycle (hcT = 8*b + phase) and runs that T-state's video slot, as
+// Emulate does.
+func fetchAt(v *VideoUnit, phase, b uint16) {
+	v.timing.hcT = b<<3 | phase
+	v.FetchPhase()
+}
+
 // testDisplayCapture is a minimal IDisplayBuffer that records SetArray calls.
 type testDisplayCapture struct {
 	data []uint8
@@ -49,7 +57,7 @@ func TestVideoUnit_FetchWindow(t *testing.T) {
 		b := hcT >> 3
 		phase := hcT & 7
 		before := len(ram.reads)
-		v.FetchPhase(uint16(phase), uint16(b))
+		fetchAt(v, uint16(phase), uint16(b))
 		if len(ram.reads) > before {
 			fetchesAt = append(fetchesAt, hcT)
 		}
@@ -77,15 +85,9 @@ func TestVideoUnit_FetchWindow(t *testing.T) {
 		t.Errorf("attrLatch after line: got 0x%02X, want 0x%02X", v.attrLatch, 0x10|31)
 	}
 
-	// Counters: 32 bitmap + 32 attribute fetches per line.
-	if v.bitmapFetches != 32 {
-		t.Errorf("bitmapFetches: got %d, want 32", v.bitmapFetches)
-	}
-	if v.attrFetches != 32 {
-		t.Errorf("attrFetches: got %d, want 32", v.attrFetches)
-	}
-	if v.fetchCount != 64 {
-		t.Errorf("fetchCount: got %d, want 64", v.fetchCount)
+	// 32 bitmap + 32 attribute fetches per line.
+	if bm, at := fetchCounts(u); bm != 32 || at != 32 {
+		t.Errorf("fetches per line: bitmap=%d attr=%d, want 32/32", bm, at)
 	}
 
 	// No fetch at hcT >= 128 (tail and blanking): the loop above covers
@@ -114,36 +116,36 @@ func TestVideoUnit_FetchLatchValues(t *testing.T) {
 	ram.data[u.memory.bitmapAddress(0, 3)] = 0xC3
 	ram.data[u.memory.attributeAddress(0, 3)] = 0x13
 
-	v.FetchPhase(3, 1) // fetch Bitmap(2)
+	fetchAt(v, 3, 1) // fetch Bitmap(2)
 	if v.bitmapLatch != 0xC2 {
 		t.Errorf("phase 3: bitmapLatch got 0x%02X, want 0xC2", v.bitmapLatch)
 	}
-	v.FetchPhase(4, 1) // fetch Attr(2)
+	fetchAt(v, 4, 1) // fetch Attr(2)
 	if v.attrLatch != 0x12 {
 		t.Errorf("phase 4: attrLatch got 0x%02X, want 0x12", v.attrLatch)
 	}
-	v.FetchPhase(5, 1) // fetch Bitmap(3)
+	fetchAt(v, 5, 1) // fetch Bitmap(3)
 	if v.bitmapLatch != 0xC3 {
 		t.Errorf("phase 5: bitmapLatch got 0x%02X, want 0xC3", v.bitmapLatch)
 	}
-	v.FetchPhase(6, 1) // fetch Attr(3)
+	fetchAt(v, 6, 1) // fetch Attr(3)
 	if v.attrLatch != 0x13 {
 		t.Errorf("phase 6: attrLatch got 0x%02X, want 0x13", v.attrLatch)
 	}
 
 	// Phases 0,1,2,7 must not fetch: latch unchanged.
 	beforeBM, beforeAttr := v.bitmapLatch, v.attrLatch
-	v.FetchPhase(0, 2)
-	v.FetchPhase(1, 2)
-	v.FetchPhase(2, 2)
-	v.FetchPhase(7, 2)
+	fetchAt(v, 0, 2)
+	fetchAt(v, 1, 2)
+	fetchAt(v, 2, 2)
+	fetchAt(v, 7, 2)
 	if v.bitmapLatch != beforeBM || v.attrLatch != beforeAttr {
 		t.Errorf("phases 0/1/2/7 must not fetch: bitmapLatch 0x%02X attrLatch 0x%02X",
 			v.bitmapLatch, v.attrLatch)
 	}
 
 	// b = 16 (tail) must not fetch either.
-	v.FetchPhase(3, 16)
+	fetchAt(v, 3, 16)
 	if v.bitmapLatch != beforeBM {
 		t.Errorf("tail block must not fetch: bitmapLatch 0x%02X", v.bitmapLatch)
 	}
@@ -160,16 +162,16 @@ func TestVideoUnit_FloatingBusSchedule(t *testing.T) {
 	v.attrLatch = 0x5A
 
 	// hcT >= 128: bus is 0xFF (no ULA memory activity).
-	for _, hcT := range []int{128, 131, 155, 200} {
-		phase := hcT & 7
-		if got := v.GetFloatingBus(uint16(hcT), uint16(phase)); got != 0xFF {
+	for _, hcT := range []uint16{128, 131, 155, 200} {
+		u.timing.hcT = hcT
+		if got := v.GetFloatingBus(); got != 0xFF {
 			t.Errorf("hcT=%d: floating bus got 0x%02X, want 0xFF", hcT, got)
 		}
 	}
 
 	// Phases 3,5: bitmap latch; phases 4,6: attr latch; else 0xFF.
 	cases := []struct {
-		hcT  int
+		hcT  uint16
 		want uint8
 	}{
 		{0, 0xFF}, // phase 0
@@ -183,8 +185,8 @@ func TestVideoUnit_FloatingBusSchedule(t *testing.T) {
 		{8, 0xFF}, // phase 0 of next block
 	}
 	for _, c := range cases {
-		phase := c.hcT & 7
-		if got := v.GetFloatingBus(uint16(c.hcT), uint16(phase)); got != c.want {
+		u.timing.hcT = c.hcT
+		if got := v.GetFloatingBus(); got != c.want {
 			t.Errorf("hcT=%d: floating bus got 0x%02X, want 0x%02X", c.hcT, got, c.want)
 		}
 	}
@@ -216,7 +218,7 @@ func TestVideoUnit_EmitPixelPipeline(t *testing.T) {
 	// sequencer runs, so the border region keeps the reset value (black).
 	// Walk hcT 0..223 (b 0..15 + tail at b 16), phases 0..7.
 	for hcT := 0; hcT < 224; hcT++ {
-		v.FetchPhase(uint16(hcT&7), uint16(hcT>>3))
+		fetchAt(v, uint16(hcT&7), uint16(hcT>>3))
 	}
 	v.CommitLine()
 

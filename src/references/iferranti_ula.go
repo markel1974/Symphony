@@ -49,11 +49,20 @@ type IFerrantiULA interface {
 }
 
 // IFerrantiULASocket provides socket interface for ULA communication.
+//
+// AudioOut reports the state of the EAR/MIC/TAPE node (ULA pin 28) at the
+// absolute T-state t (monotonic, ULA clock): ear and mic are the levels the
+// ULA drives (port $FE bits 4 and 3), tape is the cassette input sharing the
+// node. It is called on every change and at least once per frame (frame
+// wrap) so the downstream analog stage can advance time; no per-T-state
+// call. The analog response (voltages, filtering, resampling) belongs to the
+// board (see IZXAudioStage).
 type IFerrantiULASocket interface {
 	IRQTrigger()
 	IRQClear()
 	CPUStall(stall bool)
 	VBlank()
+	AudioOut(t uint64, ear, mic, tape bool)
 }
 
 // IFerrantiULARom represents a ROM device connected to the ULA.
