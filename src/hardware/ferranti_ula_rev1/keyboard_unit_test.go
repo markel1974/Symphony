@@ -28,13 +28,13 @@ func TestKeyboardUnit_SetKeyRow(t *testing.T) {
 
 	// Verify LUT: when row 2 is selected (hi bit 2 = 0), the LUT should show 0x15.
 	// hi byte with bit 2 = 0: e.g., 0xFB (11111011).
-	lutVal := k.GetKeyScanLUT(0xFB)
+	lutVal := k.GetScanKey(0xFB)
 	if lutVal != 0x15 {
 		t.Errorf("LUT[0xFB] after setting row 2: got 0x%02X, want 0x15", lutVal)
 	}
 
 	// Other rows should not be affected: row 2 not selected => all released.
-	lutVal2 := k.GetKeyScanLUT(0x00) // all rows selected
+	lutVal2 := k.GetScanKey(0x00) // all rows selected
 	// All rows selected: AND of all rows = 0x1F & 0x1F & ... & 0x15 & ... = 0x15
 	// Actually: all rows except row 2 are 0x1F, so AND = 0x1F & 0x1F & 0x15 & ... = 0x15
 	if lutVal2 != 0x15 {
@@ -142,7 +142,7 @@ func TestKeyboardUnit_Reset(t *testing.T) {
 	}
 
 	// LUT should be rebuilt: all rows selected => 0x1F.
-	lutVal := k.GetKeyScanLUT(0x00)
+	lutVal := k.GetScanKey(0x00)
 	if lutVal != 0x1F {
 		t.Errorf("LUT[0x00] after Reset: got 0x%02X, want 0x1F", lutVal)
 	}
@@ -159,25 +159,25 @@ func TestKeyboardUnit_RebuildLUT(t *testing.T) {
 	k.SetKeyRow(1, 0x10)
 
 	// LUT[0x00]: all rows selected => AND(0x0F, 0x10, 0x1F, 0x1F, ...) = 0x00
-	lutVal := k.GetKeyScanLUT(0x00)
+	lutVal := k.GetScanKey(0x00)
 	if lutVal != 0x00 {
 		t.Errorf("LUT[0x00] with rows 0x0F,0x10: got 0x%02X, want 0x00", lutVal)
 	}
 
 	// LUT[0xFE]: row 0 selected (bit 0 = 0), others not => 0x0F
-	lutVal = k.GetKeyScanLUT(0xFE)
+	lutVal = k.GetScanKey(0xFE)
 	if lutVal != 0x0F {
 		t.Errorf("LUT[0xFE] with row 0=0x0F: got 0x%02X, want 0x0F", lutVal)
 	}
 
 	// LUT[0xFD]: row 1 selected (bit 1 = 0) => 0x10
-	lutVal = k.GetKeyScanLUT(0xFD)
+	lutVal = k.GetScanKey(0xFD)
 	if lutVal != 0x10 {
 		t.Errorf("LUT[0xFD] with row 1=0x10: got 0x%02X, want 0x10", lutVal)
 	}
 
 	// LUT[0xFC]: rows 0 and 1 selected => AND(0x0F, 0x10) = 0x00
-	lutVal = k.GetKeyScanLUT(0xFC)
+	lutVal = k.GetScanKey(0xFC)
 	if lutVal != 0x00 {
 		t.Errorf("LUT[0xFC] with rows 0x0F,0x10: got 0x%02X, want 0x00", lutVal)
 	}
@@ -189,7 +189,7 @@ func TestKeyboardUnit_LUTAllReleased(t *testing.T) {
 
 	// With all rows 0x1F, any selection should give 0x1F.
 	for hi := 0; hi < 256; hi++ {
-		lutVal := k.GetKeyScanLUT(uint8(hi))
+		lutVal := k.GetScanKey(uint8(hi))
 		if lutVal != 0x1F {
 			t.Errorf("LUT[%d] with all rows released: got 0x%02X, want 0x1F", hi, lutVal)
 			break

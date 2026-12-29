@@ -28,8 +28,8 @@ func (u *KeyboardUnit) Reset() {
 	u.RebuildKeyScanLUT()
 }
 
-// GetKeyScanLUT returns the precomputed keyboard scan bits for the given port high byte.
-func (u *KeyboardUnit) GetKeyScanLUT(hi uint8) uint8 {
+// GetScanKey returns the precomputed keyboard scan bits for the given port high byte.
+func (u *KeyboardUnit) GetScanKey(hi uint8) uint8 {
 	return u.keyScanLUT[hi]
 }
 

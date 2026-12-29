@@ -134,29 +134,35 @@ func TestTimingInterruptLate(t *testing.T) {
 // asserted at (vc=248, hcT=1), released at hcT=33.
 func TestTimingInterruptEarly(t *testing.T) {
 	u := newTestULA()
-	u.earlyTiming = true
+	u.SetEarlyTiming(true)
 	sock := &fakeIntSocket{}
 	u.Bind(sock)
 
-	// Run to (vc=248, hcT=0): 248*224 T-states.
+	// Run up to (vc=248, hcT=0) not yet executed: 248*224 T-states.
 	for i := 0; i < 248*hcMax; i++ {
 		u.Emulate()
 	}
+
+	// Execute (vc=248, hcT=0): Early must NOT assert here.
+	u.Emulate()
 	if sock.irqTriggered != 0 {
 		t.Error("Early profile: IRQ triggered at hcT=0, want hcT=1")
 	}
 
-	// (vc=248, hcT=1): /INT asserts.
+	// Execute (vc=248, hcT=1): /INT asserts.
 	u.Emulate()
 	if sock.irqTriggered != 1 {
 		t.Errorf("Early: IRQ not triggered at hcT=1: %d", sock.irqTriggered)
 	}
 
-	// Released at hcT=33 (32 T-states later).
+	// hcT=2..32: still asserted (32 T-states total: hcT 1..32).
 	for i := 0; i < 31; i++ {
 		u.Emulate()
 	}
-	u.Emulate() // hcT=33
+	if !u.timing.intActive {
+		t.Error("Early: intActive released before hcT=33")
+	}
+	u.Emulate() // execute hcT=33: released
 	if u.timing.intActive {
 		t.Error("Early: intActive still true at hcT=33")
 	}
@@ -250,23 +256,49 @@ func TestContentionIOMode(t *testing.T) {
 	}
 }
 
-// TestContentionIODelay verifies only ModeEvenHigh contends.
+// TestContentionIODelay checks IODelay against an independent T-state by
+// T-state simulation of the §5.4 patterns over a full visible line, plus
+// the beyond-window region. The reference walks one T-state at a time: on a
+// contended step it idles while the ULA delay at the current T-state is
+// non-zero (6,5,4,... counts down by one per idle T-state), so it does not
+// reuse the "jump by delay" arithmetic of the implementation.
 func TestContentionIODelay(t *testing.T) {
 	c := newContentionUnit()
-
-	// EvenHigh contends on hcT 0..127 in visible area.
-	pattern := []uint8{6, 5, 4, 3, 2, 1, 0, 0}
-	for hcT := uint16(0); hcT < 128; hcT++ {
-		want := pattern[hcT&7]
-		if got := c.IODelay(ModeEvenHigh, 100, hcT); got != want {
-			t.Errorf("EvenHigh hcT=%d: %d, want %d", hcT, got, want)
+	pattern := [8]uint8{6, 5, 4, 3, 2, 1, 0, 0}
+	delayAt := func(vc, hcT int) uint8 {
+		if vc < visibleLines && hcT < 128 {
+			return pattern[hcT&7]
 		}
+		return 0
 	}
-	// Other modes never contend.
-	for _, m := range []ContentionMode{ModeOddHigh, ModeEvenLow, ModeOddLow} {
-		for hcT := uint16(0); hcT < hcMax; hcT++ {
-			if got := c.IODelay(m, 100, hcT); got != 0 {
-				t.Errorf("mode %d hcT=%d: %d, want 0", m, hcT, got)
+	type step struct {
+		cont bool
+		n    int
+	}
+	ref := map[ContentionMode][]step{
+		ModeOddLow:   {{false, 4}},
+		ModeEvenLow:  {{false, 1}, {true, 3}},
+		ModeOddHigh:  {{true, 1}, {true, 1}, {true, 1}, {true, 1}},
+		ModeEvenHigh: {{true, 1}, {true, 3}},
+	}
+	simulate := func(m ContentionMode, vc, hcT int) uint8 {
+		var extra uint8
+		for _, s := range ref[m] {
+			if s.cont {
+				for delayAt(vc, hcT) != 0 {
+					extra++
+					hcT++
+				}
+			}
+			hcT += s.n
+		}
+		return extra
+	}
+	for _, m := range []ContentionMode{ModeOddHigh, ModeEvenHigh, ModeOddLow, ModeEvenLow} {
+		for hcT := 0; hcT < 200; hcT++ { // stays on the line (no wrap)
+			want := simulate(m, 100, hcT)
+			if got := c.IODelay(m, 100, uint16(hcT)); got != want {
+				t.Errorf("mode %d hcT=%d: %d, want %d", m, hcT, got, want)
 			}
 		}
 	}

@@ -59,7 +59,8 @@ func (u *AudioUnit) Reset() {
 // RebuildEarFeedback recomputes the EAR feedback LUT for all board
 // issues, ports and mic states:
 //
-//	Issue 2: EAR bit (6) = ear AND mic
+//	Issue 2: EAR bit (6) = ear OR mic OR tapeIn  (design.md §3.1:
+//	         (PortFE & 0x18) != 0 in assenza di TAPE_IN)
 //	Issue 3/4: EAR bit (6) = ear OR tapeIn  (mic-independent)
 func (u *AudioUnit) RebuildEarFeedback() {
 	for issue := 0; issue < 3; issue++ {
@@ -68,7 +69,7 @@ func (u *AudioUnit) RebuildEarFeedback() {
 				var earBit uint8
 				switch issue {
 				case 0: // Issue 2
-					if u.earInput == 1 && mic == 1 {
+					if u.earInput == 1 || mic == 1 || u.tapeIn == 1 {
 						earBit = 0x40
 					}
 				default: // Issue 3 / 4

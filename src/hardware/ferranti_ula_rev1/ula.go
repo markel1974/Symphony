@@ -36,64 +36,28 @@ func itoa(v int) string {
 //     ULA exposes SetBank and reports the active bank to the RAM driver.
 type ULA struct {
 	*component.BaseComponent
-
-	// Socket interface
-	socket references.IFerrantiULASocket
-
-	// Memory
-	ram       references.IFerrantiULARam
-	rom       references.IFerrantiULARom
-	extIO     references.IFerrantiULAExternalIO
-	wTriggers *WriteTriggers
-
-	// NZB routing tables (rebuilt only on configuration change)
-	memRead  [4]func(uint16) uint8
-	memWrite [4]func(uint16, uint8)
-
-	// readHook, when non-nil, observes every memory read performed through
-	// Read/ReadDirect (addr, value). Nil by default: production leaves it
-	// untouched; tests install it to record VRAM fetches (the video
-	// sequencer tags kind via VideoUnit.SetReadKind).
-	readHook func(addr uint16, value uint8)
-	// memWriteHasTriggers is set when any write path may dispatch to
-	// registered write triggers (checked once per write, outside the loop).
-	memWriteHasTriggers bool
-
-	// Configuration
-	is128K      bool
-	romCS       bool
-	boardIssue  uint8 // 2, 3 or 4 (port $1F bit 6 EAR source)
-	earlyTiming bool
-	currentBank uint8 // 128K: active RAM bank (0 or 1)
-
-	// earFeedbackLUT[issue][port>>8][mic] — precomputed per board issue:
-	//   Issue 2: bit 6 set when ear AND mic.
-	//   Issue 3/4: bit 6 set when ear OR tapeIn (mic-independent).
-	//earFeedbackLUT [3][256][2]uint8
-
-	// FloatingBusByte: open-bus value returned by undriven reads.
-	floatingBusByte uint8
-
-	// Video (see raster_beam.go)
-	raster       *RasterBeam
-	videoUnit    *VideoUnit // Fetch sequencer 8-T-state (design.md §5.3)
-	audioUnit    *AudioUnit
-	keyboardUnit *KeyboardUnit
-
-	// T-state counter (used by timing in Fase 6)
-	//tStateCount uint32
-	//frameCount uint32
-
-	// Fase 6: timing and contention engines
-	timing     *TimingUnit
-	contention *ContentionUnit
-
-	// vBlankPending is set when the /INT pulse starts; the socket's
-	// VBlank() fires once per frame at the vc wrap.
-	vBlankPending bool
-
-	// IRQ state
-	irqPending bool
+	socket              references.IFerrantiULASocket
+	ram                 references.IFerrantiULARam
+	rom                 references.IFerrantiULARom
+	extIO               references.IFerrantiULAExternalIO
+	wTriggers           *WriteTriggers
+	raster              *RasterBeam
+	videoUnit           *VideoUnit // Fetch sequencer 8-T-state (design.md §5.3)
+	audioUnit           *AudioUnit
+	keyboardUnit        *KeyboardUnit
+	timing              *TimingUnit
+	contention          *ContentionUnit
+	memRead             [4]func(uint16) uint8  // routing tables (rebuilt only on configuration change)
+	memWrite            [4]func(uint16, uint8) // routing tables (rebuilt only on configuration change)
+	readHook            func(uint16, uint8)    // when non-nil, observes every memory read performed through untouched
+	memWriteHasTriggers bool                   // is set when any write path may dispatch to registered write triggers (checked once per write, outside the loop).
+	is128K              bool                   // Configuration
+	romCS               bool                   // Configuration
+	boardIssue          uint8                  // 2, 3 or 4 (port $1F bit 6 EAR source)
+	currentBank         uint8                  // 128K: active RAM bank (0 or 1)
+	floatingBusByte     uint8                  // FloatingBusByte: open-bus value returned by undriven reads.
+	vBlankPending       bool                   // is set when the /INT pulse starts; the socket's  VBlank() fires once per frame at the vc wrap.
+	irqPending          bool                   // IRQ state
 }
 
 // NewULA creates a new ULA instance with default configuration.
@@ -102,7 +66,6 @@ func NewULA(parent references.IComponent, factory references.IComponentFactory, 
 		BaseComponent:   component.NewBaseComponent(),
 		wTriggers:       NewWriteTriggers(),
 		boardIssue:      4,
-		earlyTiming:     false, // Late timing (default)
 		is128K:          false, // 48K default
 		romCS:           true,  // ROM chip enabled by default
 		floatingBusByte: 0xFF,
@@ -135,7 +98,7 @@ func (u *ULA) String() string {
 		mode = "128K"
 	}
 	timing := "Late"
-	if u.earlyTiming {
+	if u.timing.earlyTiming {
 		timing = "Early"
 	}
 	return "Ferranti ULA 6C001E-7 (" + mode + " " + timing + ", Issue " + itoa(int(u.boardIssue)) + ")"
@@ -186,7 +149,6 @@ func (u *ULA) Reset() {
 	u.socket.IRQClear()
 	u.raster.Reset()
 	u.videoUnit.Reset()
-
 }
 
 // SetTapeIn sets the tape input level and updates audio and EAR feedback state.
@@ -227,7 +189,9 @@ func (u *ULA) rebuildRouting() {
 	// Bank 0 ($0000-$3FFF): ROM when selected, floating bus otherwise.
 	u.memRead[0] = u.romRead
 	u.memWrite[0] = u.romWrite
-	u.memWriteHasTriggers = false
+	// The trigger flag reflects the registered triggers, not the routing:
+	// a ROMCS change must not silence triggers already installed.
+	u.memWriteHasTriggers = u.wTriggers.Len() > 0
 }
 
 // SetROMCS enables/disables the ROM chip select. Triggers a routing rebuild
@@ -363,7 +327,7 @@ func (u *ULA) Read(addr uint16) uint8 {
 func (u *ULA) Write(addr uint16, value uint8) {
 	u.requestMemContention(addr)
 	u.memWrite[addr>>14](addr, value)
-	if u.memWriteHasTriggers && u.wTriggers.Len() > 0 {
+	if u.memWriteHasTriggers {
 		u.wTriggers.Exec(addr, value)
 	}
 }
@@ -421,7 +385,7 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 		}
 		result |= u.audioUnit.GetEarFeedback(issueIdx-2, hi)
 		// Keyboard matrix: AND of selected rows.
-		result |= u.keyboardUnit.GetKeyScanLUT(hi)
+		result |= u.keyboardUnit.GetScanKey(hi)
 		return result
 	}
 	// Odd port: external IO first, floating bus otherwise.
@@ -439,7 +403,7 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 // WritePort writes a byte to I/O ports.
 func (u *ULA) WritePort(port uint16, value uint8) {
 	lo := uint8(port)
-	if lo&1 == 0 {
+	if (lo & 1) == 0 {
 		// Even port ($FE): border color + mic + ear.
 		u.videoUnit.SetBorderColor(value)
 		u.audioUnit.SetMicEarIn(value)
@@ -491,8 +455,7 @@ func (u *ULA) SetFloatingBusByte(value uint8) {
 	u.floatingBusByte = value
 }
 
-// SetBoardIssue sets the ULA board revision (2, 3 or 4) which changes the
-// EAR feedback behaviour.
+// SetBoardIssue sets the ULA board revision (2, 3 or 4) which changes the EAR feedback behavior.
 func (u *ULA) SetBoardIssue(issue uint8) {
 	u.boardIssue = issue
 	u.audioUnit.RebuildEarFeedback()
@@ -500,7 +463,6 @@ func (u *ULA) SetBoardIssue(issue uint8) {
 
 // SetEarlyTiming selects Early (true) or Late (false) /INT generation.
 func (u *ULA) SetEarlyTiming(early bool) {
-	u.earlyTiming = early
 	u.timing.earlyTiming = early
 }
 

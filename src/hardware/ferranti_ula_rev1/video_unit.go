@@ -88,17 +88,18 @@ func (v *VideoUnit) SetReadKind(kind uint8) { v.fetchKind = kind }
 // 31 senza fetch; hcT >= 132 non fa nulla.
 //
 // Emissione pixel (§5.3, tabella phase 0..7):
-//   - b == 0: il fetch avviene ma l'emissione è omessa (le colonne 0,1 sono
-//     coperte dal bordo sinistro di StartLine(), stesso colore: si omettono)
+//   - b == 0, phase 0..3: bordo SX (già scritto da StartLine), nessuna
+//     emissione
 //   - b > 0, phase 0: carica shiftReg = bitmapLatch e outputAttr =
 //     attrLatch (colonna 2*b-1, latch del blocco b-1) ed emette px 0,1
 //   - b > 0, phase 1..3: shift <<2 ed emette px 2,3 / 4,5 / 6,7
-//   - phase 4: fetch Attr(2*b), carica shiftReg = bitmapLatch e
-//     outputAttr = attrLatch (colonna 2*b) ed emette px 0,1 SENZA shift
-//   - phase 5..7: shift <<2 ed emette px 2,3 / 4,5 / 6,7 (shift singolo
-//     in phase 7)
+//   - phase 4 (anche b == 0): fetch Attr(2*b), carica shiftReg e
+//     outputAttr (colonna 2*b) ed emette px 0,1 SENZA shift
+//   - phase 5..7: shift <<2 ed emette px 2,3 / 4,5 / 6,7
 //   - coda b == 16: hcT=128 (phase 0) carica la colonna 31 ed emette
 //     px 0,1; hcT 129..131 (phase 1..3) shifta ed emette px 2..7
+//
+// I pixel emessi sono sempre i bit 7,6 dello shift register.
 func (v *VideoUnit) FetchPhase(phase uint16, b uint16) {
 	if b > 16 {
 		return // oltre la finestra di fetch
@@ -154,70 +155,34 @@ func (v *VideoUnit) FetchPhase(phase uint16, b uint16) {
 	}
 
 	// --- Caricamento shift register e emissione pixel ----------------
-	// La colonna emessa e la coppia di pixel (0..3) derivano dallo schedule
-	// §5.3. Il blocco b == 0 non emette (bordo sinistro già nel buffer).
-	if b == 0 {
-		return
+	// Schedule §5.3:
+	//   - phase 0..3: colonna dispari 2*b-1 (latch del blocco b-1); nel
+	//     blocco b == 0 queste phase sono bordo SX (già nel buffer).
+	//   - phase 4..7: colonna pari 2*b (bitmap phase 3, attr phase 4).
+	//   - coda b == 16: phase 0..3 emettono la colonna 31, poi bordo.
+	// Al caricamento si emettono i bit 7,6; ogni shift <<2 porta la coppia
+	// successiva in posizione 7,6. pair = numero di shift dal caricamento.
+	var col int
+	pair := int(phase & 3)
+	if phase < 4 {
+		if b == 0 {
+			return // bordo SX
+		}
+		col = int(b)*2 - 1 // b == 16 => colonna 31
+	} else {
+		if b == 16 {
+			return // coda conclusa: bordo DX
+		}
+		col = int(b) * 2
 	}
-	var col int  // colonna attiva 0..31 (bordoSX omessa)
-	var pair int // coppia di pixel nella colonna 0..3 (px = pair*2, pair*2+1)
-	switch {
-	case b < 16 && phase == 0:
-		// Fase 0 di blocco b > 0: carica la colonna 2*b-1 (latch del
-		// blocco precedente) ed emette px 0,1.
+	if pair == 0 {
 		v.shiftReg = v.bitmapLatch
 		v.outputAttr = v.attrLatch
-		col = int(b)*2 - 1
-		pair = 0
-
-	case b < 16 && phase >= 1 && phase <= 3:
-		// Fase 1..3: shift ed emette px 2,3 / 4,5 / 6,7 della colonna
-		// 2*b-1 caricata in phase 0.
+	} else {
 		v.shiftReg <<= 2
-		col = int(b)*2 - 1
-		pair = int(phase)
-
-	case b < 16 && phase == 4:
-		// Fase 4: carica la colonna 2*b (bitmap fetchata in phase 3,
-		// attr fetchata ora) ed emette px 0,1 SENZA shift.
-		v.shiftReg = v.bitmapLatch
-		v.outputAttr = v.attrLatch
-		col = int(b) * 2
-		pair = 0
-
-	case b < 16 && phase >= 5:
-		// Fase 5..7: shift ed emette px 2,3 / 4,5 / 6,7 della colonna
-		// 2*b (shift singolo in phase 7).
-		v.shiftReg <<= 2
-		col = int(b) * 2
-		pair = int(phase - 3)
-
-	default: // b == 16 (coda hcT 128..131)
-		// hcT=128 (phase 0): carica la colonna 31 (latch del blocco 15)
-		// ed emette px 0,1; hcT 129..131 (phase 1..3): shifta ed emette
-		// px 2..7.
-		if phase == 0 {
-			v.shiftReg = v.bitmapLatch
-			v.outputAttr = v.attrLatch
-		} else {
-			v.shiftReg <<= 2
-		}
-		col = 31
-		pair = int(phase)
-		// La coda dura 4 microcicli (hcT 128..131): le phase 0..3
-		// emettono px 0..7, le phase 4..7 non emettono nulla (bordo).
-		if phase > 3 {
-			return
-		}
 	}
-
-	// Emissione della coppia di pixel: la coppia pair usa i bit 7..4 dello
-	// shift register (px pair*2 = bit 7-pair*2, px pair*2+1 = bit 6-pair*2).
-	// Ogni pixel è 1 bit: shiftReg >>= 2 per ogni coppia (2 pixel).
-	hi := uint8((v.shiftReg >> uint(7-pair*2)) & 0x01)
-	lo := uint8((v.shiftReg >> uint(6-pair*2)) & 0x01)
-	v.emitPixel(col, pair*2, hi, v.outputAttr)
-	v.emitPixel(col, pair*2+1, lo, v.outputAttr)
+	v.emitPixel(col, pair*2, (v.shiftReg>>7)&1, v.outputAttr)
+	v.emitPixel(col, pair*2+1, (v.shiftReg>>6)&1, v.outputAttr)
 }
 
 // emitPixel scrive un pixel (1 bit: 0=paper, 1=ink) nel render buffer
@@ -259,10 +224,11 @@ func (v *VideoUnit) emitPixel(col, px int, bits uint8, attr uint8) {
 // corrente della riga. hcT: T-state orizzontale corrente; phase: hcT & 7.
 //
 // Il bus mostra il byte VRAM appena fetchato solo nella finestra di fetch
-// (hcT 0..127, phase 3..6); in coda (hcT 128..131), bordo e HSync il bus è
-// 0xFF anche se i latch trattengono ancora i byte di col 31 (design.md §5.3).
+// delle righe attive (vc 0..191, hcT 0..127, phase 3..6); in coda
+// (hcT 128..131), bordo, HSync e sulle righe di bordo/VBlank il bus è 0xFF
+// anche se i latch trattengono ancora gli ultimi byte (design.md §5.3).
 func (v *VideoUnit) GetFloatingBus(hcT uint16, phase uint16) uint8 {
-	if hcT >= 128 {
+	if hcT >= 128 || v.timing.vc >= visibleLines {
 		return 0xFF
 	}
 	switch phase {

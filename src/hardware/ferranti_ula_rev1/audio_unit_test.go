@@ -62,24 +62,26 @@ func TestAudioUnit_SetTapeIn(t *testing.T) {
 	}
 }
 
-// TestAudioUnit_EarFeedbackLUT_Issue2 verifies Issue 2 EAR feedback (ear AND mic).
+// TestAudioUnit_EarFeedbackLUT_Issue2 verifies Issue 2 EAR feedback
+// (design.md §3.1: bit 6 = EAR OR MIC, i.e. (PortFE & 0x18) != 0, with
+// TAPE_IN also pulling the line high). Exhaustive over (ear, mic, tape).
 func TestAudioUnit_EarFeedbackLUT_Issue2(t *testing.T) {
-	a := NewAudioUnit(nil)
-	a.earInput = 1
-	a.tapeIn = 0
-	a.RebuildEarFeedback()
-
-	// Issue 2: EAR bit set only if ear AND mic.
-	// mic=0: no EAR bit.
-	if a.GetEarFeedback(0, 0x00) != 0x00 {
-		t.Errorf("Issue2 ear=1 mic=0: got 0x%02X, want 0x00", a.GetEarFeedback(0, 0x00))
-	}
-
-	// mic=1: EAR bit set.
-	a.micInput = 1
-	a.RebuildEarFeedback()
-	if a.GetEarFeedback(0, 0x00) != 0x40 {
-		t.Errorf("Issue2 ear=1 mic=1: got 0x%02X, want 0x40", a.GetEarFeedback(0, 0x00))
+	for ear := uint8(0); ear < 2; ear++ {
+		for mic := uint8(0); mic < 2; mic++ {
+			for tape := uint8(0); tape < 2; tape++ {
+				a := NewAudioUnit(nil)
+				a.earInput, a.micInput, a.tapeIn = ear, mic, tape
+				a.RebuildEarFeedback()
+				want := uint8(0)
+				if ear == 1 || mic == 1 || tape == 1 {
+					want = 0x40
+				}
+				if got := a.GetEarFeedback(0, 0x00); got != want {
+					t.Errorf("Issue2 ear=%d mic=%d tape=%d: got 0x%02X, want 0x%02X",
+						ear, mic, tape, got, want)
+				}
+			}
+		}
 	}
 }
 

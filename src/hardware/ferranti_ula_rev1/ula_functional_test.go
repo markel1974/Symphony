@@ -76,7 +76,6 @@ func newTestULA() *ULA {
 	u := &ULA{
 		wTriggers:       NewWriteTriggers(),
 		boardIssue:      4,
-		earlyTiming:     false,
 		is128K:          false,
 		romCS:           true,
 		floatingBusByte: 0xFF,
@@ -283,19 +282,20 @@ func TestFunctionalPortFE(t *testing.T) {
 		t.Errorf("Issue4 EAR quiet: got $%02X, want bit6 clear", got)
 	}
 
-	// Issue 2: EAR = ear AND mic.
+	// Issue 2: EAR = ear OR mic (design.md §3.1: (PortFE & 0x18) != 0).
 	u4 := newTestULA()
 	u4.SetBoardIssue(2)
-	u4.audioUnit.earInput = 1
-	u4.audioUnit.micInput = 1
-	u4.audioUnit.RebuildEarFeedback()
+	u4.WritePort(0x00FE, 0x08) // MIC only
 	if got := u4.ReadPort(0xFEFE); got&0x40 == 0 {
-		t.Errorf("Issue2 EAR ear&&mic: got $%02X, want bit6 set", got)
+		t.Errorf("Issue2 EAR mic only: got $%02X, want bit6 set", got)
 	}
-	u4.audioUnit.micInput = 0
-	u4.audioUnit.RebuildEarFeedback()
+	u4.WritePort(0x00FE, 0x10) // EAR only
+	if got := u4.ReadPort(0xFEFE); got&0x40 == 0 {
+		t.Errorf("Issue2 EAR ear only: got $%02X, want bit6 set", got)
+	}
+	u4.WritePort(0x00FE, 0x00) // both low
 	if got := u4.ReadPort(0xFEFE); got&0x40 != 0 {
-		t.Errorf("Issue2 EAR mic low: got $%02X, want bit6 clear", got)
+		t.Errorf("Issue2 EAR both low: got $%02X, want bit6 clear", got)
 	}
 
 	// Issue 3 behaves like Issue 4.

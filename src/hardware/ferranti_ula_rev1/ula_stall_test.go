@@ -125,19 +125,48 @@ func TestInContentionStallEvenPort(t *testing.T) {
 	}
 }
 
-// TestInNoContentionOddPort verifies that an IN on an odd port (or outside
-// $4000-$7FFF) does not queue contention.
-func TestInNoContentionOddPort(t *testing.T) {
+// TestInNoContentionOddLowPort verifies that an IN on an odd port outside
+// $4000-$7FFF (pattern N:4) does not queue contention.
+func TestInNoContentionOddLowPort(t *testing.T) {
 	u := newTestULA()
 
 	u.timing.hcT = 0
 	u.contention.updateRow(50)
 
-	// Port $40FF (odd) — no I/O contention.
-	_ = u.In(0x40FF)
+	_ = u.In(0x00FF)
 
 	if u.timing.stallPending || u.timing.stallRemain != 0 {
-		t.Fatalf("expected no stall for IN on odd port")
+		t.Fatalf("expected no stall for IN on odd low port")
+	}
+}
+
+// TestInContentionOddHighPort verifies the C:1,C:1,C:1,C:1 pattern on an odd
+// port in $4000-$7FFF: at hcT=0 the stall is 6+0+6+0 = 12 T-states.
+func TestInContentionOddHighPort(t *testing.T) {
+	u := newTestULA()
+
+	u.timing.hcT = 0
+	u.contention.updateRow(0)
+
+	_ = u.In(0x40FF)
+
+	if u.timing.stallRemain != 12 {
+		t.Fatalf("expected stallRemain=12 for IN $40FF at hcT=0, got %d", u.timing.stallRemain)
+	}
+}
+
+// TestInContentionULAPortLow verifies the N:1,C:3 pattern on port $FE
+// (even, outside $4000-$7FFF): at hcT=0 the C:3 step lands on hcT=1 -> 5.
+func TestInContentionULAPortLow(t *testing.T) {
+	u := newTestULA()
+
+	u.timing.hcT = 0
+	u.contention.updateRow(0)
+
+	_ = u.In(0x00FE)
+
+	if u.timing.stallRemain != 5 {
+		t.Fatalf("expected stallRemain=5 for IN $00FE at hcT=0, got %d", u.timing.stallRemain)
 	}
 }
 

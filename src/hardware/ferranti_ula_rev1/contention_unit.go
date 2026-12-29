@@ -6,12 +6,13 @@
 //     T-states from memory accesses with the classic 6,5,4,3,2,1,0,0 pattern
 //     on hcT 0..127 (hcT >= 128 is never contended).
 //
-//   - I/O contention: even port accesses in the $4000-$7FFF range are
-//     delayed by the same pattern, scaled by the port class
-//     (ioMode = highContended<<1 | evenPort).
+//   - I/O contention: the 4-T-state I/O cycle follows one of four patterns
+//     selected by (highContended, evenPort): N:4, N:1 C:3, C:1×4, C:1 C:3.
+//     Each contended step waits the memory delay of the T-state it lands
+//     on (see IODelay).
 //
-// The delay tables are precomputed at construction time so the hot path is a
-// single table read per access — no multiplication, no per-T-state branch.
+// The memory delay table is precomputed at construction time so the memory
+// hot path is a single table read per access.
 
 package ferranti_ula_rev1
 
@@ -25,21 +26,34 @@ const (
 	ModeEvenLow  ContentionMode = 3 // ModeEvenLow: even port outside the contended region — no contention.
 )
 
+// ioStep is one segment of the 4-T-state Z80 I/O cycle (design.md §5.4):
+// contended steps first wait delay(t), then advance length T-states.
+type ioStep struct {
+	contended bool
+	length    uint16
+}
+
+// ioPatterns[mode] is the hardware pattern of the §5.4 table:
+//
+//	ModeOddLow   (00b): N:4              — no contention
+//	ModeEvenLow  (01b): N:1, C:3
+//	ModeOddHigh  (10b): C:1, C:1, C:1, C:1
+//	ModeEvenHigh (11b): C:1, C:3
+var ioPatterns = [4][]ioStep{
+	ModeOddHigh:  {{true, 1}, {true, 1}, {true, 1}, {true, 1}},
+	ModeEvenHigh: {{true, 1}, {true, 3}},
+	ModeOddLow:   {{false, 4}},
+	ModeEvenLow:  {{false, 1}, {true, 3}},
+}
+
 // ContentionUnit owns the delay tables and the per-line row pointers.
 type ContentionUnit struct {
 	// memDelay[vc] gives the memory contention delay for each hcT of that
 	// scanline. Rows for vc >= visibleLines are all zero.
 	memDelay [vcMax][hcMax]uint8
 
-	// ioDelay[mode] gives the I/O contention delay for each hcT of a
-	// scanline in the visible area, per ContentionMode.
-	ioDelay [4][hcMax]uint8
-
 	// currMemRow points at the delay row of the current scanline.
 	currMemRow *[hcMax]uint8
-	// currIORow points at the I/O delay row of the current scanline for
-	// each mode (the row depends only on vc, shared across modes).
-	currIORow *[hcMax]uint8
 }
 
 // newContentionUnit builds the contention tables.
@@ -50,7 +64,7 @@ func newContentionUnit() *ContentionUnit {
 	return c
 }
 
-// buildTables fills memDelay and ioDelay.
+// buildTables fills memDelay.
 //
 // Memory contention pattern (design.md §5.4): hcT 0..127 on visible lines
 // uses 6,5,4,3,2,1,0,0 repeating; hcT >= 128 never contends.
@@ -59,33 +73,17 @@ func (c *ContentionUnit) buildTables() {
 	// Use a lookup table to avoid the uint8 wraparound issue with (6 - i).
 	pattern := [8]uint8{6, 5, 4, 3, 2, 1, 0, 0}
 
-	for vc := 0; vc < vcMax; vc++ {
-		if vc < visibleLines {
-			for hcT := 0; hcT < hcMax; hcT++ {
-				if hcT < 128 {
-					c.memDelay[vc][hcT] = pattern[hcT&7]
-				}
-			}
-		}
-	}
-	// I/O contention: even ports in $4000-$7FFF contend with the same
-	// pattern; other modes never contend.
-	for mode := 0; mode < 4; mode++ {
-		if ContentionMode(mode) == ModeEvenHigh {
-			for hcT := 0; hcT < hcMax; hcT++ {
-				if hcT < 128 {
-					c.ioDelay[mode][hcT] = pattern[hcT&7]
-				}
-			}
+	for vc := 0; vc < visibleLines; vc++ {
+		for hcT := 0; hcT < 128; hcT++ {
+			c.memDelay[vc][hcT] = pattern[hcT&7]
 		}
 	}
 }
 
-// updateRow repoints currMemRow/currIORow at the current scanline.
+// updateRow repoints currMemRow at the current scanline.
 // Called on every vc advance (hcT wrap) and on reset.
 func (c *ContentionUnit) updateRow(vc uint16) {
 	c.currMemRow = &c.memDelay[vc]
-	c.currIORow = &c.ioDelay[ModeEvenHigh]
 }
 
 // MemDelay returns the memory contention delay for the current scanline at
@@ -94,14 +92,26 @@ func (c *ContentionUnit) MemDelay(hcT uint16) uint8 {
 	return c.currMemRow[hcT]
 }
 
-// IODelay returns the I/O contention delay for the given mode and hcT on
-// the current scanline. Returns 0 during vertical blank (vc >= visibleLines).
+// IODelay returns the total extra T-states (CPU stall) of a Z80 I/O cycle
+// starting at (vc, hcT), per the §5.4 pattern of the given mode. Each
+// contended step waits the memory delay of the T-state it lands on, so a
+// stall pushes the following steps forward (C:1, C:3 is not a single
+// lookup). The walk wraps across lines and frames.
+//
+// In/Out are not on the per-T-state path: the walk (at most 4 steps) is
+// cheaper than a 4×312×224 precomputed table.
 func (c *ContentionUnit) IODelay(mode ContentionMode, vc uint16, hcT uint16) uint8 {
-	// No I/O contention during vertical blank
-	if vc >= visibleLines {
-		return 0
+	t := uint32(vc)*hcMax + uint32(hcT)
+	var extra uint8
+	for _, s := range ioPatterns[mode] {
+		if s.contended {
+			d := c.memDelay[(t/hcMax)%vcMax][t%hcMax]
+			extra += d
+			t += uint32(d)
+		}
+		t += uint32(s.length)
 	}
-	return c.ioDelay[mode][hcT]
+	return extra
 }
 
 // PortMode classifies a port address for I/O contention.

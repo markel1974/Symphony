@@ -81,39 +81,63 @@ func TestContentionUnit_MemDelayVerticalBlank(t *testing.T) {
 	}
 }
 
-// TestContentionUnit_IODelay verifies I/O contention only for ModeEvenHigh.
+// TestContentionUnit_IODelay verifies the four §5.4 I/O patterns with
+// hand-computed values (delay pattern 6,5,4,3,2,1,0,0 on hcT 0..127):
+//
+//	EvenHigh C:1,C:3   hcT=0: d(0)=6 -> t=7, d(7)=0             = 6
+//	                   hcT=7: d(7)=0 -> t=8, d(8)=6             = 6
+//	EvenLow  N:1,C:3   hcT=0: t=1, d(1)=5                       = 5
+//	OddHigh  C:1 x4    hcT=0: 6 (t=7), 0 (t=8), 6 (t=15), 0     = 12
+//	                   hcT=4: 2 (t=7), 0 (t=8), 6 (t=15), 0     = 8
+//	OddLow   N:4       always                                   = 0
 func TestContentionUnit_IODelay(t *testing.T) {
-	u := newTestULA()
-	c := u.contention
-
-	// Visible line: ModeEvenHigh contends.
-	if got := c.IODelay(ModeEvenHigh, 0, 0); got != 6 {
-		t.Errorf("IODelay(ModeEvenHigh, vc=0, hcT=0): got %d, want 6", got)
+	c := newContentionUnit()
+	cases := []struct {
+		mode     ContentionMode
+		vc, hcT  uint16
+		want     uint8
+		describe string
+	}{
+		{ModeEvenHigh, 0, 0, 6, "C:1,C:3 @0"},
+		{ModeEvenHigh, 0, 1, 5, "C:1,C:3 @1"},
+		{ModeEvenHigh, 0, 6, 0, "C:1,C:3 @6"},
+		{ModeEvenHigh, 0, 7, 6, "C:1,C:3 @7 (C:3 lands on next block)"},
+		{ModeEvenLow, 0, 0, 5, "N:1,C:3 @0 ($FE)"},
+		{ModeEvenLow, 0, 7, 6, "N:1,C:3 @7 ($FE)"},
+		{ModeEvenLow, 0, 127, 0, "N:1,C:3 @127 (C lands on 128)"},
+		{ModeOddHigh, 0, 0, 12, "C:1x4 @0"},
+		{ModeOddHigh, 0, 4, 8, "C:1x4 @4"},
+		{ModeOddLow, 0, 0, 0, "N:4 @0"},
+		{ModeOddLow, 0, 5, 0, "N:4 @5"},
 	}
-	if got := c.IODelay(ModeEvenHigh, 0, 1); got != 5 {
-		t.Errorf("IODelay(ModeEvenHigh, vc=0, hcT=1): got %d, want 5", got)
-	}
-
-	// Other modes never contend.
-	for _, mode := range []ContentionMode{ModeOddHigh, ModeOddLow, ModeEvenLow} {
-		if got := c.IODelay(mode, 0, 0); got != 0 {
-			t.Errorf("IODelay(%v, vc=0, hcT=0): got %d, want 0", mode, got)
+	for _, tc := range cases {
+		if got := c.IODelay(tc.mode, tc.vc, tc.hcT); got != tc.want {
+			t.Errorf("%s: IODelay(mode=%d, vc=%d, hcT=%d) = %d, want %d",
+				tc.describe, tc.mode, tc.vc, tc.hcT, got, tc.want)
 		}
 	}
 }
 
-// TestContentionUnit_IODelayVerticalBlank verifies no I/O contention during
-// vertical blank.
+// TestContentionUnit_IODelayVerticalBlank verifies no I/O contention outside
+// the visible area, and that the walk wraps across line/frame boundaries.
 func TestContentionUnit_IODelayVerticalBlank(t *testing.T) {
-	u := newTestULA()
-	c := u.contention
+	c := newContentionUnit()
 
-	// vc >= visibleLines: no I/O contention even for ModeEvenHigh.
-	if got := c.IODelay(ModeEvenHigh, 192, 0); got != 0 {
-		t.Errorf("IODelay(ModeEvenHigh, vc=192, hcT=0): got %d, want 0", got)
+	for _, mode := range []ContentionMode{ModeOddHigh, ModeEvenHigh, ModeOddLow, ModeEvenLow} {
+		if got := c.IODelay(mode, 192, 0); got != 0 {
+			t.Errorf("mode %d vc=192 hcT=0: got %d, want 0", mode, got)
+		}
+		if got := c.IODelay(mode, 250, 100); got != 0 {
+			t.Errorf("mode %d vc=250 hcT=100: got %d, want 0", mode, got)
+		}
 	}
-	if got := c.IODelay(ModeEvenHigh, 311, 127); got != 0 {
-		t.Errorf("IODelay(ModeEvenHigh, vc=311, hcT=127): got %d, want 0", got)
+	// Last line of paper, last T-state: the C:3 step lands on vc=192 -> 0.
+	if got := c.IODelay(ModeEvenLow, 191, 223); got != 0 {
+		t.Errorf("EvenLow vc=191 hcT=223: got %d, want 0", got)
+	}
+	// Frame wrap: vc=311 hcT=223, N:1 lands on (vc=0, hcT=0) -> delay 6.
+	if got := c.IODelay(ModeEvenLow, 311, 223); got != 6 {
+		t.Errorf("EvenLow vc=311 hcT=223 (frame wrap): got %d, want 6", got)
 	}
 }
 
