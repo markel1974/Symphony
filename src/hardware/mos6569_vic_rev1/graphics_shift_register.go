@@ -2,15 +2,16 @@ package mos6569
 
 // Color sources of a graphics pixel (VICE colors[] in draw_graphics).
 const (
-	gColB0C    = iota // $D021
-	gColB1C           // $D022
-	gColB2C           // $D023
-	gColCBuf          // color RAM nibble
-	gColCBufMC        // color RAM nibble, bits 0-2 (multicolor text)
-	gColVBufL         // video matrix byte, low nibble (hires bitmap "0")
-	gColVBufH         // video matrix byte, high nibble
-	gColECM           // ECM: background register selected by bits 6-7 of the character
-	gColBlack         // invalid modes
+	gColB0C    = iota // 0: $D021
+	gColB1C           // 1: $D022
+	gColB2C           // 2: $D023
+	gColB3C           // 3: $D024
+	gColCBuf          // 4: color RAM nibble
+	gColCBufMC        // 5: color RAM nibble, bits 0-2 (multicolor text)
+	gColVBufL         // 6: video matrix byte, low nibble (hires bitmap "0")
+	gColVBufH         // 7: video matrix byte, high nibble
+	gColECM           // 8: ECM: background register selected by bits 6-7 of the character
+	gColBlack         // 9: invalid modes
 )
 
 // _graphicsColors: color source of each pixel value (0-3) for every display

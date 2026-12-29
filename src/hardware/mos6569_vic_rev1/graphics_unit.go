@@ -91,9 +91,8 @@ type GraphicsUnit struct {
 	gsr                   *GraphicsShiftRegister // pixel generator of the foreground graphics
 	column                *GraphicsColumn        // the column of this cycle, completed in φ2 (Phase2)
 	modeLatch             *GraphicsModeLatch     // display mode bits latched inside the cycle
-	backgroundSequencer   [displayModeSize]func(int)
-	memoryRead            [memoryUnitSize]func(uint16)
 	textBuffer            *TextBuffer
+	colorLUT              [1 << 8]uint8
 }
 
 // NewGraphics initializes and returns a new GraphicsUnit instance with the provided VIC core, collision handler, and display buffer.
@@ -135,26 +134,12 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 		modeLatch:             NewGraphicsModeLatch(),
 		column:                NewGraphicsColumn(),
 	}
-	for x := range gr.memoryRead {
-		gr.memoryRead[x] = gr.readGraphics
-	}
-	gr.memoryRead[0] = gr.readGraphicsFake
 
 	gr.gsr = NewGraphicsShiftRegister()
-
-	// backgroundSequencer is a sequence of functions for rendering backgrounds based on the current display mode of GraphicsUnit.
-	gr.backgroundSequencer = [displayModeSize]func(int){
-		gr.drawBackgroundTextStandard,
-		gr.drawBackgroundTextMulticolor,
-		gr.drawBackgroundBitmapStandard,
-		gr.drawBackgroundBitmapMulticolor,
-		gr.drawBackgroundTextECM,
-		gr.drawBackgroundInvalid,
-		gr.drawBackgroundInvalid,
-		gr.drawBackgroundInvalid,
-	}
 	gr.BaseComponent.Register(factory, parent, "graphicsUnit", instance, gr, references.IdInternalComponent(label, instance, "GraphicsUnit"))
 	gr.reflect = NewGraphicsUnitReflect(gr)
+
+	gr.reloadColorLUT()
 	return gr
 }
 
@@ -242,24 +227,40 @@ func (gr *GraphicsUnit) ReadB3c() uint8 {
 // WriteB0c sets the value of the b0c field in the GraphicsUnit instance to the specified data value.
 func (gr *GraphicsUnit) WriteB0c(data uint8) {
 	gr.b0c = sourced(srcB0C, data)
+	gr.colorLUT[gColB0C] = gr.b0c
+	if gr.gsr.VBuf()>>6 == 0b00 {
+		gr.colorLUT[gColECM] = gr.b0c
+	}
 	gr.beam.SetColorRegister(srcB0C, gr.b0c)
 }
 
 // WriteB1c sets the value of the b1c field in the GraphicsUnit struct to the provided uint8 data.
 func (gr *GraphicsUnit) WriteB1c(data uint8) {
 	gr.b1c = sourced(srcB1C, data)
+	gr.colorLUT[gColB1C] = gr.b1c
+	if gr.gsr.VBuf()>>6 == 0b01 {
+		gr.colorLUT[gColECM] = gr.b1c
+	}
 	gr.beam.SetColorRegister(srcB1C, gr.b1c)
 }
 
 // WriteB2c sets the value of the b2c field with the provided data parameter.
 func (gr *GraphicsUnit) WriteB2c(data uint8) {
 	gr.b2c = sourced(srcB2C, data)
+	gr.colorLUT[gColB2C] = gr.b2c
+	if gr.gsr.VBuf()>>6 == 0b10 {
+		gr.colorLUT[gColECM] = gr.b2c
+	}
 	gr.beam.SetColorRegister(srcB2C, gr.b2c)
 }
 
 // WriteB3c sets the b3c property of the GraphicsUnit object to the given data value.
 func (gr *GraphicsUnit) WriteB3c(data uint8) {
 	gr.b3c = sourced(srcB3C, data)
+	gr.colorLUT[gColB3C] = gr.b3c
+	if gr.gsr.VBuf()>>6 == 0b11 {
+		gr.colorLUT[gColECM] = gr.b3c
+	}
 	gr.beam.SetColorRegister(srcB3C, gr.b3c)
 }
 
@@ -384,7 +385,11 @@ func (gr *GraphicsUnit) TryAcquireDisplayAccessOnScanlineEnd() {
 func (gr *GraphicsUnit) FetchMemory(rasterY uint16) {
 	gr.verticalBorder = false
 	gr.inhibitGfx = false
-	gr.memoryRead[gr.displayAccess](rasterY)
+	if gr.displayAccess == 0 {
+		gr.readGraphicsFake(rasterY)
+	} else {
+		gr.readGraphics(rasterY)
+	}
 }
 
 // LatchVerticalBorder latches the vertical border flip-flop state at the first
@@ -403,7 +408,11 @@ func (gr *GraphicsUnit) LatchVerticalBorder(verticalBorder bool) {
 //
 //go:nosplit
 func (gr *GraphicsUnit) FetchMemoryOnLine(rasterY uint16) {
-	gr.memoryRead[gr.displayAccess](rasterY)
+	if gr.displayAccess == 0 {
+		gr.readGraphicsFake(rasterY)
+	} else {
+		gr.readGraphics(rasterY)
+	}
 }
 
 // InhibitGraphics reports whether the last G-access occurred while the vertical border flip-flop was set.
@@ -459,7 +468,19 @@ func (gr *GraphicsUnit) DrawBackground() {
 	if gr.modeLatch.Cycle(gr.displayMode) {
 		gr.gsr.ClearMultiColorFlipFlop()
 	}
-	gr.backgroundSequencer[gr.displayMode&displayModeMask](gr.baseOffset)
+
+	//gr.backgroundSequencer[gr.displayMode&displayModeMask](gr.baseOffset)
+	switch gr.displayMode & displayModeMask {
+	case 0, 1, 3:
+		gr.beam.Draw8(gr.baseOffset, gr.b0c)
+	case 2:
+		gr.beam.Draw8(gr.baseOffset, gr.charDataLatch&colorMax)
+	case 4:
+		gr.beam.Draw8(gr.baseOffset, gr.ecmBackgroundColor)
+	default:
+		gr.beam.Draw8(gr.baseOffset, 0)
+	}
+
 	gr.baseOffset += characterPixelWidth
 	if gr.baseOffset > gr.drawnEnd {
 		gr.drawnEnd = gr.baseOffset
@@ -632,42 +653,6 @@ func (gr *GraphicsUnit) backgroundColorInvalid() uint8 {
 	return 0
 }
 
-// drawBackgroundTextStandard draws 8 background pixels in text standard mode.
-func (gr *GraphicsUnit) drawBackgroundTextStandard(offset int) {
-	gr.drawDefault(offset, gr.backgroundColorB0C())
-}
-
-// drawBackgroundTextMulticolor draws 8 background pixels in text multicolor mode.
-func (gr *GraphicsUnit) drawBackgroundTextMulticolor(offset int) {
-	gr.drawDefault(offset, gr.backgroundColorB0C())
-}
-
-// drawBackgroundBitmapMulticolor draws 8 background pixels in bitmap multicolor mode.
-func (gr *GraphicsUnit) drawBackgroundBitmapMulticolor(offset int) {
-	gr.drawDefault(offset, gr.backgroundColorB0C())
-}
-
-// drawBackgroundBitmapStandard draws 8 background pixels in hires bitmap mode:
-// the color of the 8x8 block comes from the *previous* character's data.
-func (gr *GraphicsUnit) drawBackgroundBitmapStandard(offset int) {
-	gr.drawDefault(offset, gr.backgroundColorBitmapStandard())
-}
-
-// drawBackgroundTextECM draws 8 background pixels in ECM.
-func (gr *GraphicsUnit) drawBackgroundTextECM(offset int) {
-	gr.drawDefault(offset, gr.backgroundColorECM())
-}
-
-// drawBackgroundInvalid draws 8 black pixels (invalid modes).
-func (gr *GraphicsUnit) drawBackgroundInvalid(offset int) {
-	gr.drawDefault(offset, gr.backgroundColorInvalid())
-}
-
-// drawDefault sets a color value from the _colors array into the display buffer at the specified GetOffset.
-func (gr *GraphicsUnit) drawDefault(offset int, a uint8) {
-	gr.beam.Draw8(offset, a)
-}
-
 // Phase2 generates the φ2 half (pixels 4-7) of the graphics column of the
 // cycle, after the CPU access. Called by VIC.Emulate before the next cycle.
 //
@@ -693,6 +678,7 @@ func (gr *GraphicsUnit) Phase2() {
 func (gr *GraphicsUnit) drawPixel(x int) {
 	if gr.column.load && x == gr.column.loadX {
 		gr.gsr.Load(gr.column.gBuf, gr.column.vBuf, gr.column.cBuf)
+		gr.reloadGsrColorLUT()
 		gr.column.load = false
 	}
 	multiColor, hiresVal := gr.modeLatch.MCMHighRes(gr.gsr.CBuf())
@@ -700,45 +686,23 @@ func (gr *GraphicsUnit) drawPixel(x int) {
 	if (px & 2) != 0 {
 		gr.collisions.SetForegroundAt(x) // foreground pixel: sprite-background collisions and priority
 	}
-	pc := gr.pixelColor(gr.modeLatch.ColorMode(), px)
+	pc := gr.colorLUT[_graphicsColors[gr.modeLatch.ColorMode()&displayModeMask][px&pixelValueMask]]
 	gr.beam.Draw(x, pc)
 }
 
-// pixelColor resolves a color source of _graphicsColors (with the source of the
-// color register in the high nibble, resolved by the beam).
-//
-//go:nosplit
-func (gr *GraphicsUnit) pixelColor(cm uint8, px uint8) uint8 {
-	gc := _graphicsColors[cm&displayModeMask][px&pixelValueMask]
-	switch gc {
-	case gColB0C:
-		return gr.b0c
-	case gColB1C:
-		return gr.b1c
-	case gColB2C:
-		return gr.b2c
-	case gColCBuf:
-		return gr.gsr.CBuf() & colorMax
-	case gColCBufMC:
-		return gr.gsr.CBuf() & 7
-	case gColVBufL:
-		return gr.gsr.VBuf() & colorMax
-	case gColVBufH:
-		return gr.gsr.VBuf() >> 4
-	case gColECM:
-		// ECM: the background register selected by bits 6-7 of the
-		// character latched with the graphics data, read now (COL_D02X_EXT: the register, not its value, is latched).
-		switch gr.gsr.VBuf() >> 6 {
-		case 0b11:
-			return gr.b3c
-		case 0b10:
-			return gr.b2c
-		case 0b01:
-			return gr.b1c
-		default:
-			return gr.b0c
-		}
-	default:
-		return 0
-	}
+func (gr *GraphicsUnit) reloadGsrColorLUT() {
+	cBuf, vBuf := gr.gsr.CBuf(), gr.gsr.VBuf()
+	gr.colorLUT[gColCBuf] = cBuf & colorMax
+	gr.colorLUT[gColCBufMC] = cBuf & 7
+	gr.colorLUT[gColVBufL] = vBuf & colorMax
+	gr.colorLUT[gColVBufH] = vBuf >> 4
+	gr.colorLUT[gColECM] = gr.colorLUT[vBuf>>6]
+}
+
+func (gr *GraphicsUnit) reloadColorLUT() {
+	gr.colorLUT[gColB0C] = gr.b0c
+	gr.colorLUT[gColB1C] = gr.b1c
+	gr.colorLUT[gColB2C] = gr.b2c
+	gr.colorLUT[gColB3C] = gr.b3c
+	gr.reloadGsrColorLUT()
 }
