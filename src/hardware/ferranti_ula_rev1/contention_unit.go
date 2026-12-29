@@ -56,12 +56,16 @@ type ContentionUnit struct {
 	currMemRow *[hcMax]uint8
 }
 
-// newContentionUnit builds the contention tables.
-func newContentionUnit() *ContentionUnit {
+// NewContentionUnit builds the contention tables.
+func NewContentionUnit() *ContentionUnit {
 	c := &ContentionUnit{}
 	c.buildTables()
 	c.updateRow(0)
 	return c
+}
+
+func (c *ContentionUnit) Setup() error {
+	return nil
 }
 
 // buildTables fills memDelay.

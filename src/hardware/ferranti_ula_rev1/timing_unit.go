@@ -71,6 +71,10 @@ func NewTimingUnit() *TimingUnit {
 	return &TimingUnit{}
 }
 
+func (t *TimingUnit) Setup() error {
+	return nil
+}
+
 // reset realigns the counters on the /INT origin (design.md §4.4, D5):
 // (vc=248, hcT=0) for Late, (vc=248, hcT=1) for Early, so the first
 // Emulate() after Reset() is tFrame = 0 (the /INT falling edge), as the ZX
@@ -117,6 +121,10 @@ func (t *TimingUnit) warmResetWithStallClear(socket references.IFerrantiULASocke
 		socket.CPUStall(false)
 	}
 	t.warmReset()
+}
+
+func (t *TimingUnit) SetEarlyTiming(early bool) {
+	t.earlyTiming = early
 }
 
 // ---------------------------------------------------------------------------

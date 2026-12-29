@@ -168,6 +168,36 @@ func TestTimingInterruptEarly(t *testing.T) {
 	}
 }
 
+// TestIRQActiveFollowsINTPulse verifies IsIRQActive() mirrors the /INT line:
+// true for exactly 32 T-states from the start of the pulse, false before and
+// after, and again true only on the next frame's pulse (design.md §5.1).
+func TestIRQActiveFollowsINTPulse(t *testing.T) {
+	for _, early := range []bool{false, true} {
+		u := newTestULA()
+		u.SetEarlyTiming(early)
+		u.Reset() // first Emulate() is the /INT falling edge
+
+		for frame := 0; frame < 2; frame++ {
+			active := 0
+			for i := 0; i < frameTotalTS; i++ {
+				u.Emulate()
+				if u.IsIRQActive() {
+					if i >= interruptWidth {
+						t.Fatalf("early=%v frame %d: IRQ still active %d T-states after the edge", early, frame, i)
+					}
+					active++
+				}
+			}
+			if active != interruptWidth {
+				t.Errorf("early=%v frame %d: IRQ active for %d T-states, want %d", early, frame, active, interruptWidth)
+			}
+		}
+		if u.IsIRQActive() {
+			t.Errorf("early=%v: IRQ active between pulses", early)
+		}
+	}
+}
+
 // TestTimingInterruptPerFrame verifies /INT fires once per frame.
 func TestTimingInterruptPerFrame(t *testing.T) {
 	u := newTestULA()
@@ -193,7 +223,7 @@ func TestTimingInterruptPerFrame(t *testing.T) {
 // TestContentionMemDelay verifies the memory contention pattern:
 // 6,5,4,3,2,1,0,0 repeating on hcT 0..127 for vc 0..191; zero elsewhere.
 func TestContentionMemDelay(t *testing.T) {
-	c := newContentionUnit()
+	c := NewContentionUnit()
 
 	// Visible line: pattern on hcT 0..127.
 	pattern := []uint8{6, 5, 4, 3, 2, 1, 0, 0}
@@ -263,7 +293,7 @@ func TestContentionIOMode(t *testing.T) {
 // non-zero (6,5,4,... counts down by one per idle T-state), so it does not
 // reuse the "jump by delay" arithmetic of the implementation.
 func TestContentionIODelay(t *testing.T) {
-	c := newContentionUnit()
+	c := NewContentionUnit()
 	pattern := [8]uint8{6, 5, 4, 3, 2, 1, 0, 0}
 	delayAt := func(vc, hcT int) uint8 {
 		if vc < visibleLines && hcT < 128 {

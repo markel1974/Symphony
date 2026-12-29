@@ -112,8 +112,8 @@ func TestVideoUnit_GetFetchStats(t *testing.T) {
 	}
 
 	// Simulate some fetches via FetchPhase.
-	u.ramWrite(0x4000, 0xAB)
-	u.ramWrite(0x5800, 0xCD)
+	u.memory.Write(0x4000, 0xAB)
+	u.memory.Write(0x5800, 0xCD)
 	u.timing.vc = 0
 
 	// Phase 3: bitmap fetch.
@@ -140,8 +140,8 @@ func TestVideoUnit_GetFetchStats(t *testing.T) {
 // TestVideoUnit_FetchPhase_NoFetch verifies phases 0,1,2,7 do not fetch.
 func TestVideoUnit_FetchPhase_NoFetch(t *testing.T) {
 	u := newTestULA()
-	u.ramWrite(0x4000, 0xAB)
-	u.ramWrite(0x5800, 0xCD)
+	u.memory.Write(0x4000, 0xAB)
+	u.memory.Write(0x5800, 0xCD)
 	u.timing.vc = 0
 
 	v := u.videoUnit
@@ -159,7 +159,7 @@ func TestVideoUnit_FetchPhase_NoFetch(t *testing.T) {
 // TestVideoUnit_FetchPhase_BitmapFetch verifies bitmap fetch at phase 3.
 func TestVideoUnit_FetchPhase_BitmapFetch(t *testing.T) {
 	u := newTestULA()
-	u.ramWrite(0x4000, 0xAB) // bitmap col 0, vc=0
+	u.memory.Write(0x4000, 0xAB) // bitmap col 0, vc=0
 	u.timing.vc = 0
 
 	v := u.videoUnit
@@ -180,19 +180,19 @@ func TestVideoUnit_FetchPhase_BitmapFetch(t *testing.T) {
 // fetchata in phase 3 del blocco 1).
 func TestVideoUnit_FetchPhase_AttrFetch(t *testing.T) {
 	u := newTestULA()
-	u.ramWrite(0x4001, 0xAB) // bitmap col 1 (fetchata in phase 3 di b=1? no: col 2)
-	u.ramWrite(0x5800, 0xCD) // attr col 0
+	u.memory.Write(0x4001, 0xAB) // bitmap col 1 (fetchata in phase 3 di b=1? no: col 2)
+	u.memory.Write(0x5800, 0xCD) // attr col 0
 
 	v := u.videoUnit
 	v.outputAttr = 0x00
 
 	// Con b = 1: phase 3 fetcha bitmap col 2, phase 4 fetcha attr col 2.
 	// Impostiamo la memoria di col 2 di conseguenza.
-	ram := u.ram.(*fakeRam)
-	ram.data[u.bitmapAddress(0, 2)] = 0xAB
-	ram.data[u.attributeAddress(0, 2)] = 0xCD
-	u.ramWrite(0x4002, 0xAB) // bitmap col 2
-	u.ramWrite(0x5802, 0xCD) // attr col 2
+	ram := testRAM(u)
+	ram.data[u.memory.bitmapAddress(0, 2)] = 0xAB
+	ram.data[u.memory.attributeAddress(0, 2)] = 0xCD
+	u.memory.Write(0x4002, 0xAB) // bitmap col 2
+	u.memory.Write(0x5802, 0xCD) // attr col 2
 
 	// Load bitmap latch first (phase 4 loads shiftReg from bitmapLatch).
 	v.bitmapLatch = 0xAB
@@ -216,7 +216,7 @@ func TestVideoUnit_FetchPhase_AttrFetch(t *testing.T) {
 // Il test usa b = 1: phase 5 fetcha bitmap col 3 e poi shifta <<2.
 func TestVideoUnit_FetchPhase_Shift(t *testing.T) {
 	u := newTestULA()
-	u.ramWrite(0x4003, 0xEF) // bitmap col 3, vc=0
+	u.memory.Write(0x4003, 0xEF) // bitmap col 3, vc=0
 	u.timing.vc = 0
 
 	v := u.videoUnit

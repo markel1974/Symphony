@@ -80,38 +80,46 @@ func vramAddrTables(u *ULA) *vramTables {
 	r := &vramTables{}
 	for y := uint16(0); y < videoHeight; y++ {
 		for x := uint16(0); x < attrsPerLine; x++ {
-			r.vRamBitmapAddr[y][x] = u.bitmapAddress(y, x)
-			r.vRamAttrAddr[y][x] = u.attributeAddress(y, x)
+			r.vRamBitmapAddr[y][x] = u.memory.bitmapAddress(y, x)
+			r.vRamAttrAddr[y][x] = u.memory.attributeAddress(y, x)
 		}
 	}
 	return r
 }
 
-// newTestULA creates a ULA with a RAM and ROM attached (no factory needed).
-// The harness (gestore) assigns every dependency: a real in-memory display
-// buffer and a valid fake socket, so production code never sees nil.
+// testFactory supplies the ULA dependencies the framework would provide: a
+// real in-memory display buffer and a no-op audio renderer (VIC harness
+// pattern, mos6569_vic_rev1/harness_test.go).
+type testFactory struct {
+	display *testDisplayCapture
+	audio   *nopAudioRender
+}
+
+func (f *testFactory) Create(references.IComponent, string, string, int) (references.IComponent, error) {
+	return nil, nil
+}
+func (f *testFactory) GetIDisplayBuffer() references.IDisplayBuffer { return f.display }
+func (f *testFactory) GetIAudioRender() references.IAudioRender     { return f.audio }
+func (f *testFactory) GetConfig() *config.Config                    { return nil }
+
+// newTestULA creates a 48K ULA with RAM and ROM attached. The harness plays
+// the framework role: it builds the ULA through the production constructor
+// NewULA, assigns every dependency (display, audio, socket, RAM, ROM) and
+// invokes Setup().
 func newTestULA() *ULA {
-	u := &ULA{
-		wTriggers:       NewWriteTriggers(),
-		boardIssue:      4,
-		is128K:          false,
-		romCS:           true,
-		floatingBusByte: 0xFF,
-	}
-	u.keyboardUnit = NewKeyboardUnit()
-	u.timing = NewTimingUnit()
-	u.contention = newContentionUnit()
-	u.raster = NewRasterBeam(&testDisplayCapture{})
-	u.videoUnit = NewVideoUnit(u, u.timing, u.raster)
-	u.audioUnit = NewAudioUnit(&nopAudioRender{})
-	u.ram = &fakeRam{}
-	u.rom = &fakeRom{}
+	factory := &testFactory{display: &testDisplayCapture{}, audio: &nopAudioRender{}}
+	u := NewULA(nil, factory, "TEST", 0)
+	u.SetRAM(&fakeRam{})
+	u.SetROM(&fakeRom{})
 	u.Bind(&fakeIntSocket{})
-	u.rebuildRouting()
-	u.keyboardUnit.RebuildKeyScanLUT()
-	u.audioUnit.RebuildEarFeedback()
+	if err := u.Setup(); err != nil {
+		panic(err)
+	}
 	return u
 }
+
+// testRAM returns the fake RAM attached by newTestULA.
+func testRAM(u *ULA) *fakeRam { return u.memory.ram.(*fakeRam) }
 
 // nopAudioRender is a no-op IAudioRender for tests (no player attached).
 type nopAudioRender struct{}
@@ -204,7 +212,7 @@ func TestFunctionalROMCS(t *testing.T) {
 func TestFunctional128KBanks(t *testing.T) {
 	u := newTestULA()
 	u.Set128K(true)
-	if !u.Is128K() {
+	if !u.memory.Is128K() {
 		t.Fatal("Is128K() should be true after Set128K(true)")
 	}
 
@@ -226,7 +234,7 @@ func TestFunctional128KBanks(t *testing.T) {
 	}
 
 	// Bank 1 data lands at $C000 in the physical RAM (bankOffset = (bank&1)<<15).
-	ram := u.ram.(*fakeRam)
+	ram := testRAM(u)
 	if ram.data[0xC000] != 0xB0 {
 		t.Errorf("bank1 write leaked to wrong physical address: $C000=$%02X", ram.data[0xC000])
 	}
@@ -271,7 +279,7 @@ func TestFunctionalPortFE(t *testing.T) {
 
 	// Single key press via matrix: row 2 col 3.
 	u2 := newTestULA()
-	u2.keyboardUnit.SetMatrixKey(2, 3, true)
+	u2.keyboard.SetMatrixKey(2, 3, true)
 	// Row 2 selected => hi byte bit2 low => e.g. $FB.
 	// keyRows[2] = 0x1F &^ 0x08 = 0x17 => result = 0xA0 | 0x17 = 0xB7.
 	if got := u2.ReadPort(0xFBF8); got != 0xB7 {
@@ -289,13 +297,13 @@ func TestFunctionalPortFE(t *testing.T) {
 		t.Errorf("Issue4 EAR from tapeIn: got $%02X, want bit6 set", got)
 	}
 	u3.SetTapeIn(0)
-	u3.audioUnit.earInput = 1
-	u3.audioUnit.RebuildEarFeedback()
+	u3.audio.earInput = 1
+	u3.audio.RebuildEarFeedback()
 	if got := u3.ReadPort(0xFEFE); got&0x40 == 0 {
 		t.Errorf("Issue4 EAR from earInput: got $%02X, want bit6 set", got)
 	}
-	u3.audioUnit.earInput = 0
-	u3.audioUnit.RebuildEarFeedback()
+	u3.audio.earInput = 0
+	u3.audio.RebuildEarFeedback()
 	if got := u3.ReadPort(0xFEFE); got&0x40 != 0 {
 		t.Errorf("Issue4 EAR quiet: got $%02X, want bit6 clear", got)
 	}
@@ -319,8 +327,8 @@ func TestFunctionalPortFE(t *testing.T) {
 	// Issue 3 behaves like Issue 4.
 	u5 := newTestULA()
 	u5.SetBoardIssue(3)
-	u5.audioUnit.earInput = 1
-	u5.audioUnit.RebuildEarFeedback()
+	u5.audio.earInput = 1
+	u5.audio.RebuildEarFeedback()
 	if got := u5.ReadPort(0xFEFE); got&0x40 == 0 {
 		t.Errorf("Issue3 EAR: got $%02X, want bit6 set", got)
 	}
@@ -334,16 +342,16 @@ func TestFunctionalPortWrite(t *testing.T) {
 	if u.videoUnit.borderColor != 3 {
 		t.Errorf("borderColor: got %d, want 3", u.videoUnit.borderColor)
 	}
-	if u.audioUnit.GetMicIn() != 1 {
-		t.Errorf("micInput: got %d, want 1", u.audioUnit.GetMicIn())
+	if u.audio.GetMicIn() != 1 {
+		t.Errorf("micInput: got %d, want 1", u.audio.GetMicIn())
 	}
-	if u.audioUnit.earInput != 1 {
-		t.Errorf("earInput: got %d, want 1", u.audioUnit.earInput)
+	if u.audio.earInput != 1 {
+		t.Errorf("earInput: got %d, want 1", u.audio.earInput)
 	}
 
 	u.WritePort(0xFEFE, 0b00110111) // border=7, mic=0, ear=1
-	if u.videoUnit.borderColor != 7 || u.audioUnit.GetMicIn() != 0 || u.audioUnit.earInput != 1 {
-		t.Errorf("second $FE write: border=%d mic=%d ear=%d", u.videoUnit.borderColor, u.audioUnit.GetMicIn(), u.audioUnit.earInput)
+	if u.videoUnit.borderColor != 7 || u.audio.GetMicIn() != 0 || u.audio.earInput != 1 {
+		t.Errorf("second $FE write: border=%d mic=%d ear=%d", u.videoUnit.borderColor, u.audio.GetMicIn(), u.audio.earInput)
 	}
 
 	// In/Out are thin wrappers over ReadPort/WritePort.
@@ -528,13 +536,13 @@ func TestFunctionalRenderLine(t *testing.T) {
 
 	// Capture double for the display buffer (CommitLine pushes renderBuf).
 	capture := &testDisplayCapture{}
-	u.raster.display = capture
+	u.videoUnit.display = capture
 
 	// Render line 0 with a known pattern: attr = ink=red(2), paper=white(7),
 	// bitmap = 0b10101010. (design bit order: bit0=blue, bit1=red, bit2=green)
 	// Set bitmap/attr for column 1.
 	u.Write(0x5800+1, 0b00111010) // attr for col 1: ink=red(2), paper=white(7)
-	ram := u.ram.(*fakeRam)
+	ram := testRAM(u)
 	ram.data[0x4000+1] = 0b10101010 // bitmap for (0,1)
 
 	// Run 2 full lines (vc 0 and 1 = 448 T-states total). Per T-state:
@@ -601,8 +609,8 @@ func TestFunctionalAudioDecimator(t *testing.T) {
 	for i := 0; i < 70000; i++ {
 		u.Emulate()
 	}
-	if u.audioUnit.audioFill != 0 {
-		t.Errorf("audioFill after full chunk: %d, want 0 (flushed)", u.audioUnit.audioFill)
+	if u.audio.audioFill != 0 {
+		t.Errorf("audioFill after full chunk: %d, want 0 (flushed)", u.audio.audioFill)
 	}
 
 	// Loud (ear+mic+tapeIn all high): every emitted sample must be ~1.0.
@@ -614,11 +622,11 @@ func TestFunctionalAudioDecimator(t *testing.T) {
 	for i := 0; i < 800; i++ {
 		u2.Emulate()
 	}
-	if u2.audioUnit.audioFill != 10 {
-		t.Errorf("loud samples: got %d, want 10", u2.audioUnit.audioFill)
+	if u2.audio.audioFill != 10 {
+		t.Errorf("loud samples: got %d, want 10", u2.audio.audioFill)
 	}
-	for i := 0; i < u2.audioUnit.audioFill; i++ {
-		if s := u2.audioUnit.audioBuffer[i]; s < 0.99 {
+	for i := 0; i < u2.audio.audioFill; i++ {
+		if s := u2.audio.audioBuffer[i]; s < 0.99 {
 			t.Errorf("loud sample %d: got %f, want ~1.0", i, s)
 		}
 	}
@@ -653,12 +661,12 @@ func TestFunctionalLifecycle(t *testing.T) {
 		t.Errorf("InterruptAcknowledge: got $%02X, want $0xFF", got)
 	}
 
+	// WarmReset (design.md §4.4) only clears the CPU stall: the /INT line
+	// keeps running (covered by TestWarmResetKeepsVideoState and
+	// TestIRQActiveFollowsINTPulse).
 	u.WarmReset()
-	// WarmReset preserves timing counters (hcT/vc/fc) but clears volatile state.
-	// The T-state counter is commented out in the implementation (see ula.go:87),
-	// so we verify only the volatile state was cleared (IRQ pending is false after Reset).
-	if u.irqPending {
-		t.Error("irqPending should be false after WarmReset")
+	if u.IsCPUClockStopped() {
+		t.Error("clock stopped after WarmReset")
 	}
 
 	// String() must mention the mode.

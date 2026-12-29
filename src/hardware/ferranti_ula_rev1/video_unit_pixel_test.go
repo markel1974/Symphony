@@ -23,7 +23,7 @@ func rgbOf(idx uint8) (uint8, uint8, uint8) {
 // the captured framebuffer.
 func renderFirstLine(u *ULA) *testDisplayCapture {
 	capture := &testDisplayCapture{}
-	u.raster.display = capture
+	u.videoUnit.display = capture
 	for i := 0; i < hcMax; i++ {
 		u.Emulate()
 	}
@@ -35,7 +35,7 @@ func renderFirstLine(u *ULA) *testDisplayCapture {
 // both borders.
 func TestPixelEmission_AllColumnsAllPixels(t *testing.T) {
 	u := newTestULA()
-	ram := u.ram.(*fakeRam)
+	ram := testRAM(u)
 
 	bitmapOf := func(col int) uint8 {
 		// 0x81, 0xAA, 0x55, 0x0F, 0xF0, 0x3C, 0xC3, 0x01 ... cycling, xor col
@@ -51,8 +51,8 @@ func TestPixelEmission_AllColumnsAllPixels(t *testing.T) {
 		return paper<<3 | ink | uint8(col&1)<<6 // bright on odd columns
 	}
 	for col := 0; col < 32; col++ {
-		ram.data[u.bitmapAddress(0, uint16(col))] = bitmapOf(col)
-		ram.data[u.attributeAddress(0, uint16(col))] = attrOf(col)
+		ram.data[u.memory.bitmapAddress(0, uint16(col))] = bitmapOf(col)
+		ram.data[u.memory.attributeAddress(0, uint16(col))] = attrOf(col)
 	}
 	u.videoUnit.SetBorderColor(2) // red border
 
@@ -90,10 +90,10 @@ func TestPixelEmission_AllColumnsAllPixels(t *testing.T) {
 // phase is active.
 func TestPixelEmission_Flash(t *testing.T) {
 	u := newTestULA()
-	ram := u.ram.(*fakeRam)
+	ram := testRAM(u)
 	for col := 0; col < 32; col++ {
-		ram.data[u.bitmapAddress(0, uint16(col))] = 0xA5
-		ram.data[u.attributeAddress(0, uint16(col))] = 0x80 | 1<<3 | 6 // flash, paper blue, ink yellow
+		ram.data[u.memory.bitmapAddress(0, uint16(col))] = 0xA5
+		ram.data[u.memory.attributeAddress(0, uint16(col))] = 0x80 | 1<<3 | 6 // flash, paper blue, ink yellow
 	}
 	u.videoUnit.SetFlashActive(true)
 	capture := renderFirstLine(u)
@@ -119,11 +119,11 @@ func TestPixelEmission_Flash(t *testing.T) {
 // bytes, and returns the fetched byte on paper lines.
 func TestFloatingBus_BorderLines(t *testing.T) {
 	u := newTestULA()
-	ram := u.ram.(*fakeRam)
+	ram := testRAM(u)
 	for i := 0x4000; i < 0x5B00; i++ {
 		ram.data[i] = 0x00
 	}
-	ram.data[u.bitmapAddress(0, 0)] = 0x3C
+	ram.data[u.memory.bitmapAddress(0, 0)] = 0x3C
 
 	// vc=0 hcT=3 is the bitmap fetch of column 0: after Emulate() of that
 	// T-state the bus must show it while hcT is still in phase 3.
@@ -164,7 +164,7 @@ func runTo(u *ULA, vc, hcT uint16) {
 func TestBorder_MidLineChange(t *testing.T) {
 	u := newTestULA()
 	capture := &testDisplayCapture{}
-	u.raster.display = capture
+	u.videoUnit.display = capture
 
 	runTo(u, 199, 204)
 	u.WritePort(0x00FE, 0x02) // red, before the left border of vc=200
@@ -198,13 +198,13 @@ func TestBorder_MidLineChange(t *testing.T) {
 // pixels, even with a mid-line border change.
 func TestBorder_PaperLineBorders(t *testing.T) {
 	u := newTestULA()
-	ram := u.ram.(*fakeRam)
+	ram := testRAM(u)
 	for col := uint16(0); col < 32; col++ {
-		ram.data[u.bitmapAddress(10, col)] = 0x00
-		ram.data[u.attributeAddress(10, col)] = 7 << 3 // white paper
+		ram.data[u.memory.bitmapAddress(10, col)] = 0x00
+		ram.data[u.memory.attributeAddress(10, col)] = 7 << 3 // white paper
 	}
 	capture := &testDisplayCapture{}
-	u.raster.display = capture
+	u.videoUnit.display = capture
 
 	runTo(u, 9, 204)
 	u.WritePort(0x00FE, 0x04) // green
@@ -272,8 +272,17 @@ func TestWriteTriggersSurviveROMCS(t *testing.T) {
 		t.Fatalf("trigger hits = %d, want 3", hits)
 	}
 
+	// WriteDirect (direct access) writes memory but never fires triggers.
+	u.WriteDirect(0x8000, 4)
+	if hits != 3 {
+		t.Fatalf("WriteDirect fired a write trigger (hits = %d, want 3)", hits)
+	}
+	if got := u.ReadDirect(0x8000); got != 4 {
+		t.Fatalf("WriteDirect did not write memory: got %d, want 4", got)
+	}
+
 	u.RemoveRamTrigger(0x8000)
-	if u.memWriteHasTriggers {
+	if u.memory.memWriteHasTriggers {
 		t.Fatalf("memWriteHasTriggers still set after removing the last trigger")
 	}
 }

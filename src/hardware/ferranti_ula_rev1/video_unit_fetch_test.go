@@ -29,7 +29,7 @@ func TestVideoUnit_FetchWindow(t *testing.T) {
 	u := newTestULA()
 	v := u.videoUnit
 
-	ram := u.ram.(*fakeRam)
+	ram := testRAM(u)
 	for i := range ram.data {
 		ram.data[i] = 0xFF
 	}
@@ -37,8 +37,8 @@ func TestVideoUnit_FetchWindow(t *testing.T) {
 	// Distinctive values so we can identify each fetch:
 	// Bitmap(k) = 0xA0 | k (k = 0..63), Attr(k) = 0x10 | k.
 	for k := 0; k < 64; k++ {
-		ram.data[u.bitmapAddress(0, uint16(k))] = 0xA0 | byte(k)
-		ram.data[u.attributeAddress(0, uint16(k))] = 0x10 | byte(k)
+		ram.data[u.memory.bitmapAddress(0, uint16(k))] = 0xA0 | byte(k)
+		ram.data[u.memory.attributeAddress(0, uint16(k))] = 0x10 | byte(k)
 	}
 	ram.reads = nil
 	ram.record = true // il fakeRam registra solo se record è attivo
@@ -103,16 +103,16 @@ func TestVideoUnit_FetchLatchValues(t *testing.T) {
 	u := newTestULA()
 	v := u.videoUnit
 
-	ram := u.ram.(*fakeRam)
+	ram := testRAM(u)
 	for i := range ram.data {
 		ram.data[i] = 0x00
 	}
 
 	// Block b=1: Bitmap(2)=0xC2, Attr(2)=0x12, Bitmap(3)=0xC3, Attr(3)=0x13.
-	ram.data[u.bitmapAddress(0, 2)] = 0xC2
-	ram.data[u.attributeAddress(0, 2)] = 0x12
-	ram.data[u.bitmapAddress(0, 3)] = 0xC3
-	ram.data[u.attributeAddress(0, 3)] = 0x13
+	ram.data[u.memory.bitmapAddress(0, 2)] = 0xC2
+	ram.data[u.memory.attributeAddress(0, 2)] = 0x12
+	ram.data[u.memory.bitmapAddress(0, 3)] = 0xC3
+	ram.data[u.memory.attributeAddress(0, 3)] = 0x13
 
 	v.FetchPhase(3, 1) // fetch Bitmap(2)
 	if v.bitmapLatch != 0xC2 {
@@ -197,20 +197,20 @@ func TestVideoUnit_EmitPixelPipeline(t *testing.T) {
 	u := newTestULA()
 	v := u.videoUnit
 
-	ram := u.ram.(*fakeRam)
+	ram := testRAM(u)
 	for i := range ram.data {
 		ram.data[i] = 0x00
 	}
 
 	// Use a capture display double so CommitLine writes somewhere we can read.
 	captureBuf := &testDisplayCapture{}
-	u.raster.display = captureBuf
+	u.videoUnit.display = captureBuf
 
 	// Column 1: bitmap 0b10101010, attr 0b00111010 (paper red+bright, ink blue).
 	// Column 1 is in block 0 (col0=0, col1=1), fetched in phases 3-6.
 	// Emission starts at block 1, phase 0, which loads the latch from block 0.
-	ram.data[u.bitmapAddress(0, 1)] = 0b10101010
-	ram.data[u.attributeAddress(0, 1)] = 0b00111010
+	ram.data[u.memory.bitmapAddress(0, 1)] = 0b10101010
+	ram.data[u.memory.attributeAddress(0, 1)] = 0b00111010
 
 	// The border is emitted by Emulate (EmitBorder); here only the fetch
 	// sequencer runs, so the border region keeps the reset value (black).

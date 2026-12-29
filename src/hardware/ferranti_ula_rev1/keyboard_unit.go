@@ -16,8 +16,13 @@ func NewKeyboardUnit() *KeyboardUnit {
 	for i := range k.keyRows {
 		k.keyRows[i] = 0x1F
 	}
-	k.RebuildKeyScanLUT()
+	k.rebuildScanKey()
 	return k
+}
+
+func (u *KeyboardUnit) Setup() error {
+	u.rebuildScanKey()
+	return nil
 }
 
 // Reset releases all keyboard rows and rebuilds the key scan lookup table.
@@ -25,7 +30,7 @@ func (u *KeyboardUnit) Reset() {
 	for i := range u.keyRows {
 		u.keyRows[i] = 0x1F
 	}
-	u.RebuildKeyScanLUT()
+	u.rebuildScanKey()
 }
 
 // GetScanKey returns the precomputed keyboard scan bits for the given port high byte.
@@ -39,7 +44,7 @@ func (u *KeyboardUnit) SetKeyRow(row uint8, value uint8) {
 		return
 	}
 	u.keyRows[row] = value & 0x1F
-	u.RebuildKeyScanLUT()
+	u.rebuildScanKey()
 }
 
 // SetKey sets a whole keyboard row according to the IFerrantiULA interface
@@ -53,7 +58,7 @@ func (u *KeyboardUnit) SetKey(keyIndex uint8, pressed bool) {
 	} else {
 		u.keyRows[keyIndex] = 0x1F
 	}
-	u.RebuildKeyScanLUT()
+	u.rebuildScanKey()
 }
 
 // SetMatrixKey sets/clears a single key in the matrix (active low: 0 = pressed).
@@ -67,7 +72,7 @@ func (u *KeyboardUnit) SetMatrixKey(row uint8, col uint8, pressed bool) {
 	} else {
 		u.keyRows[row] |= bit
 	}
-	u.RebuildKeyScanLUT()
+	u.rebuildScanKey()
 }
 
 // GetKeyRows returns a copy of the keyboard matrix state.
@@ -81,7 +86,7 @@ func (u *KeyboardUnit) GetKeyRows() [8]uint8 {
 // every row whose select bit is low (rows are active low):
 //
 //	lut[hi] = AND{ keyRows[i] : (hi >> i) & 1 == 0, i in 0..7 }
-func (u *KeyboardUnit) RebuildKeyScanLUT() {
+func (u *KeyboardUnit) rebuildScanKey() {
 	for hi := 0; hi < 256; hi++ {
 		v := uint8(0x1F)
 		for i := 0; i < 8; i++ {

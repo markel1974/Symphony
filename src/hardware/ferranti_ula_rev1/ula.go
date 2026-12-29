@@ -36,69 +36,68 @@ func itoa(v int) string {
 //     ULA exposes SetBank and reports the active bank to the RAM driver.
 type ULA struct {
 	*component.BaseComponent
-	socket              references.IFerrantiULASocket
-	ram                 references.IFerrantiULARam
-	rom                 references.IFerrantiULARom
-	extIO               references.IFerrantiULAExternalIO
-	wTriggers           *WriteTriggers
-	videoUnit           *VideoUnit // Fetch sequencer 8-T-state (design.md §5.3)
-	audioUnit           *AudioUnit
-	keyboardUnit        *KeyboardUnit
-	timing              *TimingUnit
-	contention          *ContentionUnit
-	memRead             [4]func(uint16) uint8  // routing tables (rebuilt only on configuration change)
-	memWrite            [4]func(uint16, uint8) // routing tables (rebuilt only on configuration change)
-	memWriteHasTriggers bool                   // is set when any write path may dispatch to registered write triggers (checked once per write, outside the loop).
-	is128K              bool                   // Configuration
-	romCS               bool                   // Configuration
-	boardIssue          uint8                  // 2, 3 or 4 (port $1F bit 6 EAR source)
-	currentBank         uint8                  // 128K: active RAM bank (0 or 1)
-	floatingBusByte     uint8                  // FloatingBusByte: open-bus value returned by undriven reads.
-	vBlankPending       bool                   // is set when the /INT pulse starts; the socket's  VBlank() fires once per frame at the vc wrap.
-	irqPending          bool                   // IRQ state
+	socket        references.IFerrantiULASocket
+	extIO         references.IFerrantiULAExternalIO
+	videoUnit     *VideoUnit
+	audio         *AudioUnit
+	keyboard      *KeyboardUnit
+	timing        *TimingUnit
+	contention    *ContentionUnit
+	memory        *MemoryUnit
+	boardIssue    uint8 // 2, 3 or 4 (port $1F bit 6 EAR source)
+	vBlankPending bool  // is set when the /INT pulse starts; the socket's  VBlank() fires once per frame at the vc wrap.
+	details       string
 }
 
 // NewULA creates a new ULA instance with default configuration.
 func NewULA(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *ULA {
 	ula := &ULA{
-		BaseComponent:   component.NewBaseComponent(),
-		wTriggers:       NewWriteTriggers(),
-		boardIssue:      4,
-		is128K:          false, // 48K default
-		romCS:           true,  // ROM chip enabled by default
-		floatingBusByte: 0xFF,
+		BaseComponent: component.NewBaseComponent(),
+		boardIssue:    4,
 	}
+	const is128K = false
 	ula.BaseComponent.Register(factory, parent, Identifier(), instance, ula, references.IdIFerrantiULA(ula, label, instance))
 	display := ula.GetFactory().GetIDisplayBuffer()
 	player := ula.GetFactory().GetIAudioRender()
+
+	ula.memory = NewMemoryUnit(is128K)
 	ula.timing = NewTimingUnit()
-	ula.contention = newContentionUnit()
-	ula.videoUnit = NewVideoUnit(ula, ula.timing, display)
-	ula.audioUnit = NewAudioUnit(player)
-	ula.keyboardUnit = NewKeyboardUnit()
+	ula.contention = NewContentionUnit()
+	ula.videoUnit = NewVideoUnit(ula.memory, ula.timing, display)
+	ula.audio = NewAudioUnit(player)
+	ula.keyboard = NewKeyboardUnit()
+
+	mode := "48K"
+	if is128K {
+		mode = "128K"
+	}
+	ula.details = "Ferranti ULA 6C001E-7 (" + mode + ")"
 
 	return ula
 }
 
 // String returns a human-readable description of the ULA instance.
 func (u *ULA) String() string {
-	mode := "48K"
-	if u.is128K {
-		mode = "128K"
-	}
-	timing := "Late"
-	if u.timing.earlyTiming {
-		timing = "Early"
-	}
-	return "Ferranti ULA 6C001E-7 (" + mode + " " + timing + ", Issue " + itoa(int(u.boardIssue)) + ")"
+	return u.details
 }
 
 // Setup initializes the ULA.
 func (u *ULA) Setup() error {
-	u.rebuildRouting()
-	u.keyboardUnit.RebuildKeyScanLUT()
-	u.audioUnit.RebuildEarFeedback()
-
+	if err := u.memory.Setup(); err != nil {
+		return err
+	}
+	if err := u.timing.Setup(); err != nil {
+		return err
+	}
+	if err := u.contention.Setup(); err != nil {
+		return err
+	}
+	if err := u.audio.Setup(); err != nil {
+		return err
+	}
+	if err := u.keyboard.Setup(); err != nil {
+		return err
+	}
 	log.Printf("[ULA] Setup complete: %s", u.String())
 	return nil
 }
@@ -129,31 +128,53 @@ func (u *ULA) EmulationRequired() bool {
 // (vc=248, hcT=0 Late / 1 Early) so the first Emulate() is tFrame = 0
 // (design.md §4.4, D5).
 func (u *ULA) Reset() {
-	u.keyboardUnit.Reset()
-	u.audioUnit.Reset()
-	u.irqPending = false
+	u.keyboard.Reset()
+	u.audio.Reset()
 	u.vBlankPending = false
-	// Timing: realign on the /INT origin and clear stalls (notify socket if CPU was stalled).
-	u.timing.resetWithStallClear(u.socket)
-
+	u.timing.resetWithStallClear(u.socket) // Timing: realign on the /INT origin and clear stalls (notify socket if CPU was stalled).
 	u.contention.updateRow(u.timing.vc)
 	u.socket.IRQClear()
 	u.videoUnit.Reset() // after timing: selects the border row for the new vc
 }
 
+func (u *ULA) SetROMCS(active bool) {
+	u.memory.SetROMCS(active)
+}
+
 // SetTapeIn sets the tape input level and updates audio and EAR feedback state.
 func (u *ULA) SetTapeIn(value uint8) {
-	u.audioUnit.SetTapeIn(value)
+	u.audio.SetTapeIn(value)
 }
 
 // SetKeyRow updates a keyboard row with the given active-low 5-bit value.
 func (u *ULA) SetKeyRow(row uint8, value uint8) {
-	u.keyboardUnit.SetKeyRow(row, value)
+	u.keyboard.SetKeyRow(row, value)
 }
 
 // SetKey sets the keyboard row selected by keyIndex to pressed or released.
 func (u *ULA) SetKey(keyIndex uint8, pressed bool) {
-	u.keyboardUnit.SetKey(keyIndex, pressed)
+	u.keyboard.SetKey(keyIndex, pressed)
+}
+
+// SetBank selects the active RAM bank in 128K mode (0 or 1).
+func (u *ULA) SetBank(bank uint8) {
+	u.memory.SetBank(bank)
+}
+
+// Set128K enables or disables the 128K memory model (rebuilds the routing).
+func (u *ULA) Set128K(enable bool) {
+	u.memory.Set128K(enable)
+}
+
+// ReadDirect performs a memory read without contention (direct access).
+func (u *ULA) ReadDirect(addr uint16) uint8 {
+	return u.memory.Read(addr)
+}
+
+// WriteDirect performs a memory write without contention and without
+// dispatching write triggers (direct access).
+func (u *ULA) WriteDirect(addr uint16, value uint8) {
+	u.memory.WriteDirect(addr, value)
 }
 
 // WarmReset performs a warm reset (design.md §4.4): the real chip has no
@@ -161,142 +182,6 @@ func (u *ULA) SetKey(keyIndex uint8, pressed bool) {
 // /INT line keep running; only the CPU stall is cleared (CLKCPU released).
 func (u *ULA) WarmReset() {
 	u.timing.warmResetWithStallClear(u.socket)
-}
-
-// ---------------------------------------------------------------------------
-// memory routing
-// ---------------------------------------------------------------------------
-
-// rebuildRouting recompiles the memRead/memWrite dispatch tables. Called on
-// construction and whenever ROMCS/128K configuration changes: the routing
-// decisions (ROMCS, 128K banking) live here, not in the per-access path.
-// RAM and ROM are attached by the board (SetRAM/SetROM) before emulation.
-func (u *ULA) rebuildRouting() {
-	for i := range u.memRead {
-		u.memRead[i] = u.ramRead
-		u.memWrite[i] = u.ramWrite
-	}
-	// Bank 0 ($0000-$3FFF): ROM when selected, floating bus otherwise.
-	u.memRead[0] = u.floatingRead
-	if u.romCS {
-		u.memRead[0] = u.romRead
-	}
-	u.memWrite[0] = u.romWrite
-	// Bank 1 ($4000-$7FFF): banked RAM in 128K mode.
-	if u.is128K {
-		u.memRead[1] = u.ramBankRead
-		u.memWrite[1] = u.ramBankWrite
-	}
-	// The trigger flag reflects the registered triggers, not the routing:
-	// a ROMCS change must not silence triggers already installed.
-	u.memWriteHasTriggers = u.wTriggers.Len() > 0
-}
-
-// SetROMCS enables/disables the ROM chip select. Triggers a routing rebuild
-// only when the value actually changes (change detection).
-func (u *ULA) SetROMCS(romCS bool) {
-	if u.romCS == romCS {
-		return
-	}
-	u.romCS = romCS
-	u.rebuildRouting()
-}
-
-// romRead serves a read from bank 0 when ROMCS selects the ROM.
-func (u *ULA) romRead(addr uint16) uint8 {
-	return u.rom.Read(addr)
-}
-
-// floatingRead serves a read from bank 0 when the ROM is deselected.
-func (u *ULA) floatingRead(addr uint16) uint8 {
-	return u.floatingBusByte
-}
-
-// romWrite sinks writes to the ROM region (the ROM is read-only).
-func (u *ULA) romWrite(addr uint16, value uint8) {
-	// Writes to the ROM region are ignored by the hardware.
-}
-
-// ramRead serves a read from unbanked RAM.
-func (u *ULA) ramRead(addr uint16) uint8 {
-	return u.ram.Read(addr)
-}
-
-// ramWrite serves a write to unbanked RAM.
-func (u *ULA) ramWrite(addr uint16, value uint8) {
-	u.ram.Write(addr, value)
-}
-
-// ramBankRead serves $4000-$7FFF in 128K mode from the selected bank.
-func (u *ULA) ramBankRead(addr uint16) uint8 {
-	return u.ram.Read(u.bankOffset() | addr)
-}
-
-// ramBankWrite serves $4000-$7FFF writes in 128K mode to the selected bank.
-func (u *ULA) ramBankWrite(addr uint16, value uint8) {
-	u.ram.Write(u.bankOffset()|addr, value)
-}
-
-// bankOffset returns the physical offset of the active 128K bank.
-// Bank 0: $4000-$7FFF maps to physical $4000-$7FFF (offset 0).
-// Bank 1: $4000-$7FFF maps to physical $C000-$FFFF (offset $8000).
-func (u *ULA) bankOffset() uint16 {
-	return uint16(u.currentBank&1) << 15
-}
-
-// Set128K enables or disables the 128K memory model (7K010E-5 variant).
-func (u *ULA) Set128K(enable bool) {
-	if u.is128K == enable {
-		return
-	}
-	u.is128K = enable
-	u.rebuildRouting()
-}
-
-// Is128K reports whether the 128K memory model is enabled.
-func (u *ULA) Is128K() bool {
-	return u.is128K
-}
-
-// SetBank selects the active RAM bank in 128K mode (0 or 1).
-func (u *ULA) SetBank(bank uint8) {
-	u.currentBank = bank & 1
-}
-
-// GetBank returns the active RAM bank in 128K mode.
-func (u *ULA) GetBank() uint8 {
-	return u.currentBank & 1
-}
-
-// bitmapAddress calcola l'indirizzo VRAM per il byte bitmap della colonna specificata.
-// formula: 0x4000 | ((y&0xC0)<<5) | ((y&0x07)<<8) | ((y&0x38)<<2) | col
-func (u *ULA) bitmapAddress(y uint16, col uint16) uint16 {
-	return 0x4000 | ((y & 0xC0) << 5) | ((y & 0x07) << 8) | ((y & 0x38) << 2) | col
-}
-
-// attributeAddress calcola l'indirizzo VRAM per il byte attributi della colonna specificata.
-// formula: 0x5800 | ((y>>3)<<5) | col
-func (u *ULA) attributeAddress(y uint16, col uint16) uint16 {
-	return 0x5800 | ((y >> 3) << 5) | col
-}
-
-func (u *ULA) ReadDirectBitmap(y uint16, col uint16) uint8 {
-	return u.ReadDirect(u.bitmapAddress(y, col))
-}
-
-func (u *ULA) ReadDirectAttribute(y uint16, col uint16) uint8 {
-	return u.ReadDirect(u.attributeAddress(y, col))
-}
-
-// ReadDirect performs an uncached read bypassing contention (used by the
-// Z80 bus in Fase 7 for direct memory access).
-func (u *ULA) ReadDirect(addr uint16) uint8 {
-	return u.memRead[addr>>14](addr)
-}
-
-// WriteDirect performs an uncached write bypassing contention.
-func (u *ULA) WriteDirect(addr uint16, value uint8) {
-	u.memWrite[addr>>14](addr, value)
 }
 
 // Read performs a memory read through the ULA routing tables, requesting
@@ -309,7 +194,7 @@ func (u *ULA) WriteDirect(addr uint16, value uint8) {
 // memory access.
 func (u *ULA) Read(addr uint16) uint8 {
 	u.requestMemContention(addr)
-	return u.memRead[addr>>14](addr)
+	return u.memory.Read(addr)
 }
 
 // Write performs a memory write through the ULA routing tables (with
@@ -317,10 +202,7 @@ func (u *ULA) Read(addr uint16) uint8 {
 // address. WriteDirect bypasses contention.
 func (u *ULA) Write(addr uint16, value uint8) {
 	u.requestMemContention(addr)
-	u.memWrite[addr>>14](addr, value)
-	if u.memWriteHasTriggers {
-		u.wTriggers.Exec(addr, value)
-	}
+	u.memory.Write(addr, value)
 }
 
 // requestMemContention queues the memory contention stall for the given
@@ -338,17 +220,12 @@ func (u *ULA) requestMemContention(addr uint16) {
 
 // SetWriteTrigger registers a write callback for the given address.
 func (u *ULA) SetWriteTrigger(addr uint16, trigger func(uint8)) {
-	if trigger == nil {
-		return
-	}
-	u.wTriggers.Add(addr, trigger)
-	u.memWriteHasTriggers = true
+	u.memory.SetWriteTrigger(addr, trigger)
 }
 
 // RemoveRamTrigger removes every callback registered for the given address.
 func (u *ULA) RemoveRamTrigger(addr uint16) {
-	u.wTriggers.RemoveByAddress(addr)
-	u.memWriteHasTriggers = u.wTriggers.Len() > 0
+	u.memory.RemoveRamTrigger(addr)
 }
 
 // ---------------------------------------------------------------------------
@@ -375,9 +252,9 @@ func (u *ULA) ReadPort(port uint16) uint8 {
 		} else if issueIdx > 4 {
 			issueIdx = 4
 		}
-		result |= u.audioUnit.GetEarFeedback(issueIdx - 2)
+		result |= u.audio.GetEarFeedback(issueIdx - 2)
 		// Keyboard matrix: AND of selected rows.
-		result |= u.keyboardUnit.GetScanKey(hi)
+		result |= u.keyboard.GetScanKey(hi)
 		return result
 	}
 	// Odd port: external IO first, floating bus otherwise.
@@ -398,7 +275,7 @@ func (u *ULA) WritePort(port uint16, value uint8) {
 	if (lo & 1) == 0 {
 		// Even port ($FE): border color + mic + ear.
 		u.videoUnit.SetBorderColor(value)
-		u.audioUnit.SetMicEarIn(value)
+		u.audio.SetMicEarIn(value)
 		return
 	}
 	// Odd port: external IO first.
@@ -437,35 +314,37 @@ func (u *ULA) IsCPUClockStopped() bool {
 	return t.stallPending || t.stallRemain > 0 || t.cpuStalled
 }
 
-// IsIRQActive reports whether an interrupt is currently asserted.
+// IsIRQActive reports whether /INT is currently asserted: true only during
+// the 32-T-state pulse (design.md §5.1/§5.6). A CPU that keeps interrupts
+// disabled past the pulse misses the interrupt, as on the real machine.
 func (u *ULA) IsIRQActive() bool {
-	return u.irqPending
+	return u.timing.intActive
 }
 
 // SetFloatingBusByte sets the value returned by undriven reads.
 func (u *ULA) SetFloatingBusByte(value uint8) {
-	u.floatingBusByte = value
+	u.memory.SetFloatingBusByte(value)
 }
 
 // SetBoardIssue sets the ULA board revision (2, 3 or 4) which changes the EAR feedback behavior.
 func (u *ULA) SetBoardIssue(issue uint8) {
 	u.boardIssue = issue
-	u.audioUnit.RebuildEarFeedback()
+	u.audio.RebuildEarFeedback()
 }
 
 // SetEarlyTiming selects Early (true) or Late (false) /INT generation.
 func (u *ULA) SetEarlyTiming(early bool) {
-	u.timing.earlyTiming = early
+	u.timing.SetEarlyTiming(early)
 }
 
 // SetRAM connects the RAM device.
 func (u *ULA) SetRAM(ram references.IFerrantiULARam) {
-	u.ram = ram
+	u.memory.SetRAM(ram)
 }
 
 // SetROM connects the ROM device.
 func (u *ULA) SetROM(rom references.IFerrantiULARom) {
-	u.rom = rom
+	u.memory.SetROM(rom)
 }
 
 // SetExternalIO connects the external I/O device (DivIDE, Multiface, ...).
@@ -503,7 +382,6 @@ func (u *ULA) Emulate() {
 	if t.intShouldStart(t.vc, t.hcT) {
 		t.intActive = true
 		t.intEndHC = t.hcT + interruptWidth
-		u.irqPending = true
 		u.socket.IRQTrigger()
 		u.vBlankPending = true
 	}
@@ -540,7 +418,7 @@ func (u *ULA) Emulate() {
 	}
 
 	// 5. audio accumulate -------------------------------------------
-	u.audioUnit.AccumulateAudio()
+	u.audio.AccumulateAudio()
 
 	// 6. counter advance (never frozen — ULA keeps running) ---------
 	t.hcT++

@@ -46,6 +46,11 @@ func NewAudioUnit(player references.IAudioRender) *AudioUnit {
 	}
 }
 
+func (u *AudioUnit) Setup() error {
+	u.RebuildEarFeedback()
+	return nil
+}
+
 // Reset clears audio inputs, rebuilds feedback and DAC state, and clears pending audio accumulation.
 func (u *AudioUnit) Reset() {
 	u.micInput = 0

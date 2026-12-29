@@ -69,8 +69,7 @@ func buildBorderX() (paper, blank [hcMax]int16) {
 // Il FloatingBus ULA riflette il byte in transito sul bus: durante le phase
 // 3..6 il bus mostra il byte appena fetchato, nelle altre phase 0xFF.
 type VideoUnit struct {
-	ula *ULA
-
+	memory  *MemoryUnit
 	timing  *TimingUnit
 	display references.IDisplayBuffer
 
@@ -103,9 +102,9 @@ type VideoUnit struct {
 }
 
 // NewVideoUnit istanzia una nuova unità video.
-func NewVideoUnit(ula *ULA, timing *TimingUnit, display references.IDisplayBuffer) *VideoUnit {
+func NewVideoUnit(memory *MemoryUnit, timing *TimingUnit, display references.IDisplayBuffer) *VideoUnit {
 	v := &VideoUnit{
-		ula:         ula,
+		memory:      memory,
 		timing:      timing,
 		display:     display,
 		bitmapLatch: 0xFF,
@@ -180,26 +179,26 @@ func (v *VideoUnit) FetchPhase(phase uint16, b uint16) {
 		switch phase {
 		case 3:
 			// Fetch bitmap colonna 2*b — bus mostra il byte fetchato.
-			v.bitmapLatch = v.ula.ReadDirectBitmap(vc, col0)
+			v.bitmapLatch = v.memory.ReadBitmap(vc, col0)
 			v.fetchCount++
 			v.bitmapFetches++
 
 		case 4:
 			// Fetch attribute colonna 2*b — bus mostra il byte fetchato.
-			v.attrLatch = v.ula.ReadDirectAttribute(vc, col0)
+			v.attrLatch = v.memory.ReadAttribute(vc, col0)
 			v.fetchCount++
 			v.attrFetches++
 
 		case 5:
 			// Fetch bitmap colonna 2*b+1 — alimenta la pipeline della
 			// colonna dispari nel blocco successivo.
-			v.bitmapLatch = v.ula.ReadDirectBitmap(vc, col1)
+			v.bitmapLatch = v.memory.ReadBitmap(vc, col1)
 			v.fetchCount++
 			v.bitmapFetches++
 
 		case 6:
 			// Fetch attribute colonna 2*b+1.
-			v.attrLatch = v.ula.ReadDirectAttribute(vc, col1)
+			v.attrLatch = v.memory.ReadAttribute(vc, col1)
 			v.fetchCount++
 			v.attrFetches++
 

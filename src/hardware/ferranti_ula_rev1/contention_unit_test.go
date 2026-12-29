@@ -91,7 +91,7 @@ func TestContentionUnit_MemDelayVerticalBlank(t *testing.T) {
 //	                   hcT=4: 2 (t=7), 0 (t=8), 6 (t=15), 0     = 8
 //	OddLow   N:4       always                                   = 0
 func TestContentionUnit_IODelay(t *testing.T) {
-	c := newContentionUnit()
+	c := NewContentionUnit()
 	cases := []struct {
 		mode     ContentionMode
 		vc, hcT  uint16
@@ -121,7 +121,7 @@ func TestContentionUnit_IODelay(t *testing.T) {
 // TestContentionUnit_IODelayVerticalBlank verifies no I/O contention outside
 // the visible area, and that the walk wraps across line/frame boundaries.
 func TestContentionUnit_IODelayVerticalBlank(t *testing.T) {
-	c := newContentionUnit()
+	c := NewContentionUnit()
 
 	for _, mode := range []ContentionMode{ModeOddHigh, ModeEvenHigh, ModeOddLow, ModeEvenLow} {
 		if got := c.IODelay(mode, 192, 0); got != 0 {
