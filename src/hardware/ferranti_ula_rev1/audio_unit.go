@@ -9,7 +9,7 @@ import "github.com/markel1974/symphony/src/references"
 //
 // On the chip the audio output is a pin level, nothing more: the node
 // voltages, the analog response of the speaker network and the resampling
-// to the host rate belong to the board (references.IZXAudioStage). The unit
+// to the host rate belong to the board audio stage. The unit
 // therefore does no per-T-state work: it notifies the socket only when the
 // node changes, plus once per frame (Sync) so the analog stage can advance
 // time during silence.

@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"text/template"
 )
@@ -258,7 +259,15 @@ func (sd *StructData) getEmbedded(field *ast.Field) string {
 
 // CompileMethods processes the exported methods of the struct, validates their parameters, and appends valid methods to Methods.
 func (sd *StructData) CompileMethods(fileSet *token.FileSet) {
-	for _, method := range sd.FuncDecl {
+	// FuncDecl is a map: iterate it in name order so the generated
+	// CommandAdd sequence is deterministic (stable diffs on regeneration).
+	names := make([]string, 0, len(sd.FuncDecl))
+	for name := range sd.FuncDecl {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		method := sd.FuncDecl[name]
 		if !method.Name.IsExported() {
 			continue
 		}
@@ -305,7 +314,7 @@ func (sd *StructData) CompileMethods(fileSet *token.FileSet) {
 		if valid {
 			var comments string
 			if method.Doc != nil {
-				comments = sd.getDoc(method.Doc.List, method.Name.Name)
+				comments, _ = sd.getDoc(method.Doc.List, method.Name.Name)
 			}
 			arguments := "(" + strings.Join(args, ", ") + ")"
 			result := strings.Join(returnValues, ",")
@@ -352,9 +361,9 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 			continue
 		}
 		goName := strings.ToUpper(fieldName[:1]) + fieldName[1:]
-		doc := goName
+		doc, readOnly := goName, false
 		if field.Comment != nil {
-			doc = sd.getDoc(field.Comment.List, goName)
+			doc, readOnly = sd.getDoc(field.Comment.List, goName)
 		}
 		prop := Property{
 			FieldName:     fieldName,
@@ -363,7 +372,7 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 			SetterName:    "set" + goName,
 			FieldType:     fieldType,
 			Documentation: doc,
-			ReadOnly:      strings.Contains(doc, readonlyKeyword),
+			ReadOnly:      readOnly,
 			GetterBody:    sd.createPropertyGet(fieldName),
 			Kind:          kind,
 		}
@@ -382,7 +391,7 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 			prop.ReadOnly = true
 			prop.GetterBody = sd.createFuncPropertyGet(getterFunc)
 			setterFunc := "Set" + capitalize(fieldName) + "Id"
-			if !strings.Contains(doc, readonlyKeyword) {
+			if !readOnly {
 				if _, found := sd.FuncDecl[setterFunc]; found {
 					prop.ReadOnly = false
 					prop.SetterBody = sd.createFuncPropertySet(setterFunc)
@@ -399,6 +408,13 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 		}
 		if prop.ReadOnly {
 			prop.SetterBody = sd.createPropertySetReadOnly(sd.options.ReadOnlyVar)
+			if kind == 2 { // Slice: indexed commands still generated (the template emits them for every slice); the indexed setter is read-only too
+				prop.SliceElementType = strings.TrimPrefix(fieldType, "[]")
+				prop.CommandGetterName = "get" + goName + "Entry"
+				prop.CommandSetterName = "set" + goName + "Entry"
+				prop.CommandGetterBody = sd.createCommandGet(fieldName, prop.SliceElementType, sd.options.OutOfBoundsVar)
+				prop.CommandSetterBody = sd.createPropertySetReadOnly(sd.options.ReadOnlyVar)
+			}
 		} else {
 			//has method
 			if setterFunc, found := getMethod(sd.FuncDecl, goName, []string{"Set", "set"}); found && isSetterOf(fileSet, sd.FuncDecl[setterFunc], fieldType) {
@@ -431,8 +447,14 @@ func (sd *StructData) CompileProperties(fileSet *token.FileSet) {
 	}
 }
 
-// getDoc processes a list of comments, removes specific prefixes/keywords, and returns a formatted string or default value.
-func (sd *StructData) getDoc(comments []*ast.Comment, def string) string {
+// getDoc processes a list of comments, removes the export prefix and the
+// readonly keyword, and returns the formatted documentation (or def when
+// empty) plus whether the readonly keyword was present. The keyword is
+// detected on the original text and removed only as a standalone token
+// (optionally wrapped in punctuation, e.g. "(readonly)"), never inside
+// another word: the read-only flag must be computed here, before the
+// keyword is stripped from the documentation.
+func (sd *StructData) getDoc(comments []*ast.Comment, def string) (string, bool) {
 	var doc string
 	for _, c := range comments {
 		doc += c.Text + " "
@@ -444,12 +466,34 @@ func (sd *StructData) getDoc(comments []*ast.Comment, def string) string {
 	doc = strings.Replace(doc, "\r", " ", -1)
 	doc = strings.TrimSpace(doc)
 	doc = strings.TrimSpace(strings.Replace(doc, exporterPrefix, "", -1))
-	doc = strings.TrimSpace(strings.Replace(doc, readonlyKeyword, "", -1))
+	doc, readOnly := stripReadonlyToken(doc)
 
 	if len(doc) == 0 {
-		return def
+		return def, readOnly
 	}
-	return doc
+	return doc, readOnly
+}
+
+// stripReadonlyToken removes every standalone readonly keyword token from
+// doc and reports whether one was found. A token matches when it equals
+// the keyword after trimming surrounding punctuation ("readonly",
+// "(readonly)", "readonly."); words merely containing it are kept. A doc
+// without the keyword is returned unchanged.
+func stripReadonlyToken(doc string) (string, bool) {
+	tokens := strings.Fields(doc)
+	kept := tokens[:0]
+	found := false
+	for _, tok := range tokens {
+		if strings.Trim(tok, "()[]{}.,;:") == readonlyKeyword {
+			found = true
+			continue
+		}
+		kept = append(kept, tok)
+	}
+	if !found {
+		return doc, false
+	}
+	return strings.Join(kept, " "), true
 }
 
 // Generator is responsible for parsing Go files to extract struct definitions and generate output based on their metadata.

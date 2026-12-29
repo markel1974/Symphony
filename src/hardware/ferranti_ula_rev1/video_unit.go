@@ -114,9 +114,14 @@ func (v *VideoUnit) BorderX() int16 {
 // BorderX, x >= 0) con il colore corrente: un cambio di bordo a metà riga è
 // visibile dal T-state successivo, come sul silicio.
 func (v *VideoUnit) EmitBorder(x int16) {
-	off := int(x) * scale * 4
+	// Conversione ad array di dimensione fissa: un solo controllo dei
+	// limiti per i 2 pixel (2*scale px fisici), poi indici costanti senza
+	// controlli. PutUint32 diventa una singola store a 32 bit. Non tornare
+	// allo slicing per scrittura (renderBuf[off+i*4:]): costa ~11% del frame.
+	p := (*[2 * scale * 4]byte)(v.renderBuf[int(x)*scale*4:])
+	c := v.borderRGBA
 	for i := 0; i < 2*scale; i++ {
-		binary.LittleEndian.PutUint32(v.renderBuf[off+i*4:], v.borderRGBA)
+		binary.LittleEndian.PutUint32(p[i*4:], c)
 	}
 }
 
@@ -148,31 +153,21 @@ func (v *VideoUnit) FetchPhase() {
 		return // oltre la finestra di fetch
 	}
 
-	vc := v.timing.GetVC()
-
 	// --- Fetch VRAM (solo b < 16, phase 3..6) ------------------------
 	if b < 16 {
-		col0 := b * 2 // colonna pari del blocco
-		col1 := col0 + 1
-
 		switch phase {
 		case 3:
-			// Fetch bitmap colonna 2*b — bus mostra il byte fetchato.
-			v.bitmapLatch = v.memory.ReadBitmap(vc, col0)
-
+			col0 := b * 2 // colonna pari del blocco
+			v.bitmapLatch = v.memory.ReadBitmap(v.timing.GetVC(), col0)
 		case 4:
-			// Fetch attribute colonna 2*b — bus mostra il byte fetchato.
-			v.attrLatch = v.memory.ReadAttribute(vc, col0)
-
+			col0 := b * 2 // colonna pari del blocco
+			v.attrLatch = v.memory.ReadAttribute(v.timing.GetVC(), col0)
 		case 5:
-			// Fetch bitmap colonna 2*b+1 — alimenta la pipeline della
-			// colonna dispari nel blocco successivo.
-			v.bitmapLatch = v.memory.ReadBitmap(vc, col1)
-
+			col1 := (b * 2) + 1 // colonna dispari del blocco
+			v.bitmapLatch = v.memory.ReadBitmap(v.timing.GetVC(), col1)
 		case 6:
-			// Fetch attribute colonna 2*b+1.
-			v.attrLatch = v.memory.ReadAttribute(vc, col1)
-
+			col1 := (b * 2) + 1 // colonna dispari del blocco
+			v.attrLatch = v.memory.ReadAttribute(v.timing.GetVC(), col1)
 		default:
 			// Phase 0, 1, 2, 7: bus DRAM libero — nessun fetch.
 		}
@@ -187,7 +182,7 @@ func (v *VideoUnit) FetchPhase() {
 	// Al caricamento si emettono i bit 7,6; ogni shift <<2 porta la coppia
 	// successiva in posizione 7,6. pair = numero di shift dal caricamento.
 	var col int
-	pair := int(phase & 3)
+
 	if phase < 4 {
 		if b == 0 {
 			return // bordo SX
@@ -199,6 +194,8 @@ func (v *VideoUnit) FetchPhase() {
 		}
 		col = int(b) * 2
 	}
+
+	pair := int(phase & 3)
 	if pair == 0 {
 		v.loadShiftReg()
 	} else {
@@ -236,10 +233,11 @@ func (v *VideoUnit) emitPair(col, px int) {
 	if v.shiftReg&0x40 != 0 {
 		c1 = v.inkRGBA
 	}
-	base := (leftBorderPx + col*8 + px) * scale * 4
+	// Un solo controllo dei limiti per i 2 pixel (vedi EmitBorder).
+	p := (*[2 * scale * 4]byte)(v.renderBuf[(leftBorderPx+col*8+px)*scale*4:])
 	for s := 0; s < scale; s++ {
-		binary.LittleEndian.PutUint32(v.renderBuf[base+s*4:], c0)
-		binary.LittleEndian.PutUint32(v.renderBuf[base+(scale+s)*4:], c1)
+		binary.LittleEndian.PutUint32(p[s*4:], c0)
+		binary.LittleEndian.PutUint32(p[(scale+s)*4:], c1)
 	}
 }
 

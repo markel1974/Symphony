@@ -38,7 +38,9 @@ import (
 	_ "github.com/markel1974/symphony/src/hardware/ttl74ls191_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/ttl74ls193_rev1"
 	_ "github.com/markel1974/symphony/src/hardware/z80"
-	_ "github.com/markel1974/symphony/src/hardware/zx_audio_stage_rev1"
+	_ "github.com/markel1974/symphony/src/hardware/zx48_board_rev1/board"
+	_ "github.com/markel1974/symphony/src/hardware/zx48_ram_rev1"
+	_ "github.com/markel1974/symphony/src/hardware/zx48_rom_rev1"
 )
 
 type Factory struct {

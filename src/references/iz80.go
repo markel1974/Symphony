@@ -16,6 +16,14 @@ type IZ80 interface {
 
 	Emulate()
 
+	// Interrupt request lines driven by the board. /INT is level
+	// triggered: TriggerIRQ asserts it, ClearIRQ releases it (a request
+	// still pending when the line is released is lost, as on the chip).
+	// /NMI is edge triggered and latched.
+	TriggerIRQ()
+	ClearIRQ()
+	TriggerNMI()
+
 	GetA() uint8
 	SetA(v uint8)
 	GetF() uint8
@@ -43,10 +51,16 @@ type IZ80 interface {
 	SetR(v uint8)
 }
 
-// IZ80Bus represents an interface for reading from and writing to memory in the Z80 CPU simulation.
+// IZ80Bus is the Z80 system bus as seen by the CPU: memory cycles
+// (/MREQ), I/O cycles (/IORQ, IN/OUT) and the interrupt acknowledge cycle
+// (/M1 + /IORQ), which returns the byte the peripheral places on the data
+// bus (IM0 opcode, IM2 vector low byte; ignored in IM1).
 type IZ80Bus interface {
 	Read(addr uint16) uint8
 	Write(addr uint16, value uint8)
+	In(port uint16) uint8
+	Out(port uint16, value uint8)
+	InterruptAcknowledge(addr uint16) uint8
 }
 
 // IZ80Socket provides an interface for facilitating communication and interaction with the Z80 CPU.

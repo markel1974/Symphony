@@ -23,13 +23,14 @@ type IAssetWriter interface {
 
 // Config represents a configuration structure for managing cartridges, drives, disks, and various related options.
 type Config struct {
-	cartridges []*Cartridge
-	drives     []*Drive
-	spareDisks []*Drive
-	changed    *signals.Signal
-	prg        []byte
-	diskIndex  int
-	jiffy      bool
+	zx48RomAsset string
+	cartridges   []*Cartridge
+	drives       []*Drive
+	spareDisks   []*Drive
+	changed      *signals.Signal
+	prg          []byte
+	diskIndex    int
+	jiffy        bool
 }
 
 // New initializes and returns a Config instance with default values.
@@ -177,6 +178,17 @@ func (p *Config) Cartridges() []*Cartridge {
 // C1541RomAsset returns the file path of the 1541 ROM as a string.
 func (p *Config) C1541RomAsset() string {
 	return ""
+}
+
+// ZX48RomAsset returns the file path of the ZX Spectrum 48K ROM image
+// (16384 bytes). There is no built-in image: the ROM must be supplied.
+func (p *Config) ZX48RomAsset() string {
+	return p.zx48RomAsset
+}
+
+// SetZX48RomAsset sets the file path of the ZX Spectrum 48K ROM image.
+func (p *Config) SetZX48RomAsset(asset string) {
+	p.zx48RomAsset = asset
 }
 
 // C64RomKernalAsset returns the file path of the Kernal ROM as a string.

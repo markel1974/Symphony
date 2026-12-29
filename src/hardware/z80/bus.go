@@ -40,20 +40,17 @@ func (b *Bus) Setup() error {
 	return nil
 }
 
-// Bind connects the bus to external memory and I/O functions.
+// Bind connects the bus to the system bus: memory, I/O and interrupt
+// acknowledge cycles all go to the bound device. (Setup installs no-op
+// handlers, so Bind must overwrite every hook unconditionally.)
 func (b *Bus) Bind(bus references.IZ80Bus) error {
 	b.realRead = bus.Read
 	b.realWrite = bus.Write
 	b.Read = bus.Read
 	b.Write = bus.Write
-	// The Z80 I/O space is memory-mapped on many systems; without a dedicated
-	// In/Out hook, route port accesses to the bound bus too.
-	if b.In == nil {
-		b.In = bus.Read
-	}
-	if b.Out == nil {
-		b.Out = func(addr uint16, value uint8) { bus.Write(addr, value) }
-	}
+	b.In = bus.In
+	b.Out = bus.Out
+	b.InterruptAcknowledge = bus.InterruptAcknowledge
 	return nil
 }
 

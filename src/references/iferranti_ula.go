@@ -11,6 +11,14 @@ type IFerrantiULA interface {
 	// Lifecycle methods
 	Setup() error
 	Connect() error
+
+	// Board wiring: the socket receives the ULA output lines (/INT, CPU
+	// clock gating, VBlank, EAR/MIC/TAPE node); RAM and ROM are the memory
+	// devices behind the ULA routing (the RAM sees CPU addresses).
+	Bind(socket IFerrantiULASocket) error
+	SetRAM(ram IFerrantiULARam)
+	SetROM(rom IFerrantiULARom)
+	SetExternalIO(extIO IFerrantiULAExternalIO)
 	Reset()
 	WarmReset()
 	EmulationRequired() bool
@@ -56,7 +64,7 @@ type IFerrantiULA interface {
 // node. It is called on every change and at least once per frame (frame
 // wrap) so the downstream analog stage can advance time; no per-T-state
 // call. The analog response (voltages, filtering, resampling) belongs to the
-// board (see IZXAudioStage).
+// board audio stage.
 type IFerrantiULASocket interface {
 	IRQTrigger()
 	IRQClear()
