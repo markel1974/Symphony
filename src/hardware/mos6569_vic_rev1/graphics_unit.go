@@ -24,7 +24,7 @@ const (
 	// elide the bounds checks on the mode index (uint8) on these tables.
 	displayModeSize = 8
 	displayModeMask = displayModeSize - 1
-	// pixelValueSize is the capacity of the inner dimension of graphicsColors:
+	// pixelValueSize is the capacity of the inner dimension of _graphicsColors:
 	// pixel values 0-3 of the graphics shift register. Power of two so the
 	// compiler can elide the bounds check on px (uint8).
 	pixelValueSize = 4
@@ -490,7 +490,13 @@ func (gr *GraphicsUnit) NewCycle() {
 func (gr *GraphicsUnit) DrawForeground() {
 	colStart := gr.baseOffset
 	gr.column.Update(colStart, colStart+int(gr.xScroll), gr.gfxData, gr.charData, gr.colorData)
-	gr.drawPixels(colStart, colStart, colStart+phase2Pixel)
+	//gr.drawPixelsLow()
+	x0 := gr.column.GetColStart()
+	gr.drawPixel(x0)
+	gr.drawPixel(x0 + 1)
+	gr.drawPixel(x0 + 2)
+	gr.drawPixel(x0 + 3)
+
 	gr.drawnEnd = colStart + int(gr.xScroll) + characterPixelWidth
 	gr.baseOffset += characterPixelWidth
 }
@@ -503,7 +509,13 @@ func (gr *GraphicsUnit) DrawForeground() {
 func (gr *GraphicsUnit) DrawDrain() {
 	colStart := gr.baseOffset
 	gr.column.UpdateDrain(colStart)
-	gr.drawPixels(colStart, colStart, colStart+phase2Pixel)
+
+	x0 := gr.column.GetColStart()
+	gr.drawPixel(x0)
+	gr.drawPixel(x0 + 1)
+	gr.drawPixel(x0 + 2)
+	gr.drawPixel(x0 + 3)
+
 	gr.drawnEnd = colStart + characterPixelWidth
 	gr.baseOffset += characterPixelWidth
 }
@@ -656,12 +668,49 @@ func (gr *GraphicsUnit) drawDefault(offset int, a uint8) {
 	gr.beam.Draw8(offset, a)
 }
 
-// pixelColor resolves a color source of graphicsColors (with the source of the
+// Phase2 generates the φ2 half (pixels 4-7) of the graphics column of the
+// cycle, after the CPU access. Called by VIC.Emulate before the next cycle.
+//
+//go:nosplit
+func (gr *GraphicsUnit) Phase2() {
+	if gr.column.PendingAck() {
+		x0 := gr.column.GetColStart() + phase2Pixel
+		gr.modeLatch.Pixel4(gr.displayMode)
+		gr.drawPixel(x0)
+		gr.modeLatch.Pixel5(gr.displayMode)
+		gr.drawPixel(x0 + 1)
+		gr.modeLatch.Pixel6(gr.displayMode)
+		gr.drawPixel(x0 + 2)
+		if gr.modeLatch.Pixel7() {
+			gr.gsr.ClearMultiColorFlipFlop()
+		}
+		gr.drawPixel(x0 + 3)
+	}
+	// φ2: commit the pending fake-color transition.
+	gr.CommitFakeColor()
+}
+
+func (gr *GraphicsUnit) drawPixel(x int) {
+	if gr.column.load && x == gr.column.loadX {
+		gr.gsr.Load(gr.column.gBuf, gr.column.vBuf, gr.column.cBuf)
+		gr.column.load = false
+	}
+	multiColor, hiresVal := gr.modeLatch.MCMHighRes(gr.gsr.CBuf())
+	px := gr.gsr.StepPixel(multiColor, hiresVal)
+	if (px & 2) != 0 {
+		gr.collisions.SetForegroundAt(x) // foreground pixel: sprite-background collisions and priority
+	}
+	pc := gr.pixelColor(gr.modeLatch.ColorMode(), px)
+	gr.beam.Draw(x, pc)
+}
+
+// pixelColor resolves a color source of _graphicsColors (with the source of the
 // color register in the high nibble, resolved by the beam).
 //
 //go:nosplit
-func (gr *GraphicsUnit) pixelColor(src uint8) uint8 {
-	switch src {
+func (gr *GraphicsUnit) pixelColor(cm uint8, px uint8) uint8 {
+	gc := _graphicsColors[cm&displayModeMask][px&pixelValueMask]
+	switch gc {
 	case gColB0C:
 		return gr.b0c
 	case gColB1C:
@@ -692,65 +741,4 @@ func (gr *GraphicsUnit) pixelColor(src uint8) uint8 {
 	default:
 		return 0
 	}
-}
-
-// drawPixels generates the graphics pixels [x0, x1] of the column of this cycle.
-//
-//go:nosplit
-func (gr *GraphicsUnit) drawPixels(colStart, x0, x1 int) {
-	t := gr.column
-	ml := gr.modeLatch
-	for x := x0; x < x1; x++ {
-		switch x - colStart {
-		case 4:
-			ml.Pixel4(gr.displayMode)
-		case 5:
-			ml.Pixel5(gr.displayMode)
-		case 6:
-			ml.Pixel6(gr.displayMode)
-		case 7:
-			if ml.Pixel7() {
-				gr.gsr.ClearMultiColorFlipFlop()
-			}
-		}
-		if t.load && x == t.loadX {
-			gr.gsr.Load(t.gBuf, t.vBuf, t.cBuf)
-			t.load = false
-		}
-		mode := ml.ColorMode()
-		// multicolor (bit pairs) with the delayed MCM and BMM or bit 3 of the
-		// color nibble; otherwise hires, value 2 or 3 (2 while MCM is
-		// latched but the delayed MCM is still 0, the $D023 glitch).
-		bmmOrMc := ml.ecmBmm&2 != 0 || gr.gsr.CBuf()&8 != 0
-		var px uint8
-		switch {
-		case ml.mcmDelayed != 0 && bmmOrMc:
-			px = gr.gsr.StepPixel(true, 3)
-		case ml.mcmDelayed == 0 && bmmOrMc:
-			px = gr.gsr.StepPixel(false, 2)
-		default:
-			px = gr.gsr.StepPixel(false, 3)
-		}
-		if (px & 2) != 0 {
-			// foreground pixel: sprite-background collisions and priority
-			gr.collisions.SetForegroundAt(x)
-		}
-		mode &= displayModeMask
-		px &= pixelValueMask
-		pc := gr.pixelColor(graphicsColors[mode][px])
-		gr.beam.Draw(x, pc)
-	}
-}
-
-// Phase2 generates the φ2 half (pixels 4-7) of the graphics column of the
-// cycle, after the CPU access. Called by VIC.Emulate before the next cycle.
-//
-//go:nosplit
-func (gr *GraphicsUnit) Phase2() {
-	if gr.column.PendingAck() {
-		colStart := gr.column.GetColStart()
-		gr.drawPixels(colStart, colStart+phase2Pixel, colStart+characterPixelWidth)
-	}
-	// φ2: commit the pending fake-color transition.
-	gr.CommitFakeColor()
 }

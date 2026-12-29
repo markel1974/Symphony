@@ -55,3 +55,16 @@ func (m *GraphicsModeLatch) Cycle(mode uint8) bool {
 func (m *GraphicsModeLatch) ColorMode() uint8 {
 	return m.ecmBmm | m.mcm
 }
+
+func (m *GraphicsModeLatch) MCMHighRes(cBuf uint8) (bool, uint8) {
+	// multicolor (bit pairs) with the delayed MCM and BMM or bit 3 of the
+	// color nibble; otherwise hires, value 2 or 3 (2 while MCM is
+	// latched but the delayed MCM is still 0, the $D023 glitch).
+	if (m.ecmBmm&2) != 0 || (cBuf&8) != 0 {
+		if m.mcmDelayed != 0 {
+			return true, 3
+		}
+		return false, 2
+	}
+	return false, 3
+}

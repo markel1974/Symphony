@@ -22,8 +22,8 @@ func NewGraphicsColumn() *GraphicsColumn {
 // Update starts the column at colStart with the data to load at loadX.
 func (t *GraphicsColumn) Update(colStart, loadX int, gBuf, vBuf, cBuf uint8) {
 	t.pending = true
-	t.colStart = colStart
 	t.load = true
+	t.colStart = colStart
 	t.loadX = loadX
 	t.gBuf = gBuf
 	t.vBuf = vBuf
@@ -33,8 +33,8 @@ func (t *GraphicsColumn) Update(colStart, loadX int, gBuf, vBuf, cBuf uint8) {
 // UpdateDrain starts a drain column at colStart without reloading vBuf/cBuf.
 func (t *GraphicsColumn) UpdateDrain(colStart int) {
 	t.pending = true
-	t.colStart = colStart
 	t.load = false
+	t.colStart = colStart
 }
 
 // Reset clears the column in progress.
