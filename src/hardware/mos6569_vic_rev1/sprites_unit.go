@@ -753,7 +753,7 @@ func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 			xPos[sNum] = rawX + int(spritesNumber)
 		}
 	}
-	sp.drawColumn(x0, x0+characterPixelWidth, &xPos, vc, inDisplay)
+	sp.drawColumn8Phi1(x0, &xPos, vc, inDisplay)
 }
 
 // StepHBlank advances the sprites across a pre-display HBLANK cycle [x0, x0+8)
@@ -771,7 +771,7 @@ func (sp *SpritesUnit) StepHBlank(x0 int) {
 			xPos[sNum] = rawX - wrapBase
 		}
 	}
-	sp.drawColumn(x0, x0+characterPixelWidth, &xPos, 0, false)
+	sp.drawColumn8Phi1(x0, &xPos, 0, false)
 }
 
 // StepOffscreen advances the sprites across an off-screen HBLANK beam range
@@ -780,7 +780,6 @@ func (sp *SpritesUnit) StepHBlank(x0 int) {
 //go:nosplit
 func (sp *SpritesUnit) StepOffscreen(offsetFromRight int) {
 	x0 := sp.lineWidth + offsetFromRight
-	x1 := x0 + characterPixelWidth
 	var xPos [spritesNumber]int
 	for sNum := uint8(0); sNum < spritesNumber; sNum++ {
 		if int(sp.mXx[sNum]) >= sp.xLimit {
@@ -789,7 +788,7 @@ func (sp *SpritesUnit) StepOffscreen(offsetFromRight int) {
 			xPos[sNum] = int(sp.mXx[sNum]) + int(spritesNumber)
 		}
 	}
-	sp.drawColumn(x0, x1, &xPos, 0, false)
+	sp.drawColumn8Phi1(x0, &xPos, 0, false)
 }
 
 // Phase2 generates the φ2 half of the column of the cycle (pixels 4-7),
@@ -812,15 +811,13 @@ func (sp *SpritesUnit) Phase2() {
 		sp.lineFlags = sp.currentSpriteFlags
 	}
 	colStart := t.GetColStart()
-	p6 := colStart + spriteLatchPixel
-	p7 := colStart + spriteLatchMcPixel
+	pixel6 := colStart + spriteLatchPixel
 	// pixels 4-5: bits latched in the previous cycle
-	sp.drawSprites(t.x0, p6, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
-	// pixel 6
+	sp.drawSprites(t.x0, pixel6, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 	sp.latchMdp = sp.mdp
 	sp.latchMxe = sp.mxe
-	sp.drawSprites(p6, p7, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
-	// pixel 7
+	pixel7 := colStart + spriteLatchMcPixel
+	sp.drawSprites(pixel6, pixel7, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 	if toggled := sp.mmc ^ sp.latchMmc; toggled != 0 {
 		for sNum := uint8(0); sNum < spritesNumber; sNum++ {
 			if toggled&(1<<sNum) != 0 {
@@ -829,7 +826,7 @@ func (sp *SpritesUnit) Phase2() {
 		}
 		sp.latchMmc = sp.mmc
 	}
-	sp.drawSprites(p7, t.x1, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
+	sp.drawSprites(pixel7, t.x1, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 }
 
 // column generates the φ1 half of the sprite pixels of the column [x0, x1)
@@ -837,10 +834,9 @@ func (sp *SpritesUnit) Phase2() {
 // sprite DMA cycles marked in this cycle belong to this column.
 //
 //go:nosplit
-func (sp *SpritesUnit) drawColumn(x0, x1 int, xPos *[spritesNumber]int, vc uint16, inDisplay bool) {
-	head := x0 + phase2Pixel
-	sp.drawSprites(x0, head, x0, xPos, sp.dmaPtr, sp.dmaData, vc, inDisplay)
-	sp.column.Update(head, x0, x1, xPos, vc, inDisplay, sp.dmaPtr, sp.dmaData, sp.displayCheck)
+func (sp *SpritesUnit) drawColumn8Phi1(x0 int, xPos *[spritesNumber]int, vc uint16, inDisplay bool) {
+	sp.drawSprites(x0, x0+phase2Pixel, x0, xPos, sp.dmaPtr, sp.dmaData, vc, inDisplay)
+	sp.column.Update(x0, x0+characterPixelWidth, x0+phase2Pixel, xPos, vc, inDisplay, sp.dmaPtr, sp.dmaData, sp.displayCheck)
 	sp.dmaPtr = 0
 	sp.dmaData = 0
 	sp.displayCheck = false

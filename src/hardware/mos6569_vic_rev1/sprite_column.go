@@ -24,7 +24,7 @@ func NewSpriteColumn() *SpriteColumn {
 	return &SpriteColumn{}
 }
 
-func (t *SpriteColumn) Update(head, x0, x1 int, xPos *[spritesNumber]int, vc uint16, inDisplay bool, dmaPtr, dmaData uint8, displayCheck bool) {
+func (t *SpriteColumn) Update(x0, x1, head int, xPos *[spritesNumber]int, vc uint16, inDisplay bool, dmaPtr, dmaData uint8, displayCheck bool) {
 	t.pending = true
 	t.x0 = head
 	t.x1 = x1

@@ -224,7 +224,8 @@ func (sp *Sprite) DrawRange(x0, x1, colStart, xPos int, pending, ptrCycle, dataC
 	draw := false
 	for x := x0; x < x1; x++ {
 		pxMultiColor := multiColor
-		switch x - colStart {
+		target := x - colStart
+		switch target {
 		case dmaDeactivatePixel:
 			if dataCycle {
 				sp.active = false
