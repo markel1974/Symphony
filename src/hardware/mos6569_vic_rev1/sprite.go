@@ -17,18 +17,6 @@ const (
 	dataAlignment = 3
 )
 
-// Pixels of the cycles of the sprite DMA at which the pixel generator is
-// affected (VICE draw_sprites8): from pixel 3 of the p-access cycle the shift
-// register is halted; in the cycle of the second and third s-access the
-// sprite is deactivated at pixel 2, the shift register is loaded from the
-// data registers at pixel 4, and the halt ends before pixel 7.
-const (
-	dmaDeactivatePixel = 2
-	dmaHaltPixel       = 3
-	dmaLoadPixel       = 4
-	dmaResumePixel     = 7
-)
-
 // Sprite represents a hardware sprite object used for rendering graphical elements on a screen.
 // sNum is the sprite number, identifying the specific sprite.
 // sBit is the sprite bit, used for masking and collision flag operations

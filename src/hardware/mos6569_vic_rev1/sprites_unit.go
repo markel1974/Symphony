@@ -31,6 +31,18 @@ const (
 	spriteLatchMcPixel = 7
 )
 
+// Pixels of the cycles of the sprite DMA at which the pixel generator is
+// affected (VICE draw_sprites8): from pixel 3 of the p-access cycle the shift
+// register is halted; in the cycle of the second and third s-access the
+// sprite is deactivated at pixel 2, the shift register is loaded from the
+// data registers at pixel 4, and the halt ends before pixel 7.
+const (
+	dmaDeactivatePixel = 2
+	dmaHaltPixel       = 3
+	dmaLoadPixel       = 4
+	dmaResumePixel     = 7
+)
+
 // noXMatch: beam x never reached (sprite X beyond the X comparator range).
 const noXMatch = -1 << 30
 
@@ -117,6 +129,14 @@ type SpritesUnit struct {
 	spritesActive uint8
 }
 
+const (
+	actNone uint8 = iota
+	actDeactivate
+	actHalt
+	actLoad
+	actResume
+)
+
 // NewSprites initializes and returns a new instance of the SpritesUnit struct with default settings and allocations.
 // It sets up sprite data, counters, and dependencies using the provided VIC core, collisions, and display buffer.
 func NewSprites(parent references.IComponent, factory references.IComponentFactory, label string, instance int, memory *MemoryUnit, collisions *CollisionsUnit, surface *RasterBeam, lineWidth int, xLimit int, textBuffer *TextBuffer) *SpritesUnit {
@@ -161,6 +181,13 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		}
 		s.spritesData[x] = data
 	}
+
+	//for colStart := firstCol; colStart < maxX; colStart += characterPixelWidth {
+	//	s.dmaActionLUT[colStart+dmaDeactivatePixel] = actDeactivate
+	//	s.dmaActionLUT[colStart+dmaHaltPixel] = actHalt
+	//	s.dmaActionLUT[colStart+dmaLoadPixel] = actLoad
+	//	s.dmaActionLUT[colStart+dmaResumePixel] = actResume
+	//}
 	return s
 }
 
@@ -911,30 +938,30 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 			continue
 		}
 
+		//dmaDeactivatePixelActive := false
+		//if !hasDmaData {
+		//	dmaDeactivatePixelActive = true
+		//}
 		// SLOW PATH: gestione eventi DMA
-		deactivateX := colStart + dmaDeactivatePixel
-		haltX := colStart + dmaHaltPixel
-		loadX := colStart + dmaLoadPixel
-		resumeX := colStart + dmaResumePixel
-
 		for x := x0; x < x1; x++ {
 			pxMultiColor := multiColor
-			if x == deactivateX {
+			switch x - colStart {
+			case dmaDeactivatePixel:
 				if hasDmaData {
 					sprite.active = false
 				}
 				if hasDmaPtr {
 					pxMultiColor = false
 				}
-			} else if x == haltX {
+			case dmaHaltPixel:
 				if hasDmaPtr {
 					sprite.halted = true
 				}
-			} else if x == loadX {
+			case dmaLoadPixel:
 				if hasDmaData {
 					sprite.sr.LoadData(sprite.latch.GetData())
 				}
-			} else if x == resumeX {
+			case dmaResumePixel:
 				if hasDmaData {
 					sprite.halted = false
 				}
