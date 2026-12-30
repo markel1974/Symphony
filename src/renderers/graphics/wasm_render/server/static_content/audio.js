@@ -1,73 +1,81 @@
-let _audioCtx;
-let _audioHasUserInteracted = false;
+let _audioCtx = null;
+let _audioWasmInstance = null;
 let _audioSampleRate = 0;
 let _audioNextStartTime = 0;
 
-// Pre-allocated AudioBuffer (1 second @ sampleRate) to avoid repeated createBuffer calls
-let _audioBuffer = null;
-let _audioBufferLength = 0; // Actual samples written in the buffer
+const AUDIO_INITIAL_CUSHION_SEC = 0.030;
+const AUDIO_MAX_DRIFT_AHEAD_SEC = 0.120;
 
 function setupAudio(wasmInstance, sampleRate) {
     try {
-        _audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: sampleRate })
-        //audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        _audioWasmInstance = wasmInstance;
+        _audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: sampleRate });
         _audioSampleRate = _audioCtx.sampleRate;
-
-        // Pre-allocate AudioBuffer: 1 second of audio
-        _audioBuffer = _audioCtx.createBuffer(1, _audioSampleRate, _audioSampleRate);
-        _audioBufferLength = 0;
 
         wasmAudioInit(_audioCtx, _audioSampleRate, samplesReadyCallback);
 
-        document.body.addEventListener('click', async () => {
-            if (!_audioHasUserInteracted && _audioCtx && _audioCtx.state === 'suspended') {
+        const syncRunningState = () => {
+            const running = Boolean(_audioCtx && _audioCtx.state === "running");
+            if (typeof wasmAudioSetRunning === "function") {
+                wasmAudioSetRunning(running);
+            }
+            if (!running) {
+                _audioNextStartTime = 0;
+            }
+        };
+        _audioCtx.addEventListener("statechange", syncRunningState);
+        syncRunningState();
+
+        const unlockAudio = async () => {
+            if (_audioCtx && _audioCtx.state === "suspended") {
                 try {
                     await _audioCtx.resume();
-                    console.log("JS: AudioContext resumed by user gesture. State:", _audioCtx.state);
-                    wasmAudioFlush();
-                    _audioHasUserInteracted = true;
-                    //const resumedTime = audioCtx.currentTime;
-                    _audioNextStartTime = 0 //resumedTime + 0.020;
-                } catch (e) { console.error("JS: Error resuming AudioContext on gesture", e); }
+                    _audioNextStartTime = 0;
+                    syncRunningState();
+                } catch (e) {
+                    console.error("JS: Error resuming AudioContext on gesture", e);
+                }
             }
-        }, { once: true });
-        //document.body.addEventListener('click', onUserAudioInteraction, { once: true });
+            if (_audioCtx && _audioCtx.state === "running") {
+                document.removeEventListener("click", unlockAudio);
+                document.removeEventListener("keydown", unlockAudio);
+            }
+        };
+
+        document.addEventListener("click", unlockAudio);
+        document.addEventListener("keydown", unlockAudio);
     } catch (e) {
         console.error("Web Audio API is not supported in this browser", e);
-        alert("Web Audio API is not supported in this browser");
     }
 }
 
-function samplesReadyCallback(jsFloat32Array)  {
-    if (!_audioCtx) {
-        console.error("JS samplesReadyCallback: AudioContext isn't initialized.");
-        return;
-    }
-    if (_audioCtx.state !== 'running') {
-        return;
-    }
-    if (!jsFloat32Array || jsFloat32Array.length === 0) {
+function samplesReadyCallback(samplePtr, sampleCount) {
+    if (!_audioCtx || _audioCtx.state !== "running" || !_audioWasmInstance || sampleCount <= 0) {
         return;
     }
 
-    // Copy samples into pre-allocated buffer
-    const samplesToWrite = Math.min(jsFloat32Array.length, _audioBuffer.duration * _audioSampleRate);
-    _audioBuffer.getChannelData(0).set(jsFloat32Array.subarray(0, samplesToWrite));
-    _audioBufferLength = samplesToWrite;
+    const wasmBytes = _audioWasmInstance.exports.mem.buffer;
+    const samplesView = new Float32Array(wasmBytes, samplePtr, sampleCount);
 
-    const source = _audioCtx.createBufferSource();
-    source.buffer = _audioBuffer;
-    source.connect(_audioCtx.destination);
+    // Create an exact-length AudioBuffer for this ~20 ms PAL frame so finished source nodes
+    // terminate after 20 ms instead of overlapping 50 1-second buffers in the WebAudio mixer.
+    const frameBuffer = _audioCtx.createBuffer(1, sampleCount, _audioSampleRate);
+    if (typeof frameBuffer.copyToChannel === "function") {
+        frameBuffer.copyToChannel(samplesView, 0);
+    } else {
+        frameBuffer.getChannelData(0).set(samplesView);
+    }
 
     const currentTime = _audioCtx.currentTime;
     let startTime = _audioNextStartTime;
-    if (startTime === 0) {
-        startTime = currentTime;
-    } else if (startTime < currentTime - 0.1) {
-        // Major lag: reset timing and start from now
-        _audioNextStartTime = 0;
-        return;
+    if (startTime < currentTime || startTime > currentTime + AUDIO_MAX_DRIFT_AHEAD_SEC) {
+        startTime = currentTime + AUDIO_INITIAL_CUSHION_SEC;
     }
+
+    const source = _audioCtx.createBufferSource();
+    source.buffer = frameBuffer;
+    source.connect(_audioCtx.destination);
     source.start(startTime);
-    _audioNextStartTime = startTime + (samplesToWrite / _audioSampleRate);
+
+    _audioNextStartTime = startTime + frameBuffer.duration;
 }

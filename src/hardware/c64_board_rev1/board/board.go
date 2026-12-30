@@ -23,29 +23,29 @@ const (
 // Board represents the main structure of a system board with various hardware component sockets and configurations.
 type Board struct {
 	*component.BaseComponent
-	keysSocket      *KeyboardSocket
-	joySocket1      *JoystickSocket
-	joySocket2      *JoystickSocket
-	quartzSocket    *QuartzSocket
-	ramSocket       *RamSocket
-	colorRamSocket  *ColorRamSocket
-	romSocket       *RomSocket
-	iecSocket       *IECSocket
-	cia1Socket      *CIA1Socket
-	cia2Socket      *CIA2Socket
-	vicSocket       *VICSocket
-	sidSocket       *SIDSocket
-	cpuSocket       *CPUSocket
-	plaSocket       *PLASocket
-	throttleSocket  *ThrottleSocket
-	cartridgeSocket *CartridgeManagerSocket
-	prg             *prg.PRG
-	joySwap         bool
-	dmaLow          bool
-	emulation       []func()
-	sockets         []references.ISocket
-	label           string
-	connections     references.IC64BoardConnections
+	keysSocket       *KeyboardSocket
+	joySocket1       *JoystickSocket
+	joySocket2       *JoystickSocket
+	quartzSocket     *QuartzSocket
+	ramSocket        *RamSocket
+	colorRamSocket   *ColorRamSocket
+	romSocket        *RomSocket
+	iecSocket        *IECSocket
+	cia1Socket       *CIA1Socket
+	cia2Socket       *CIA2Socket
+	vicSocket        *VICSocket
+	sidSocket        *SIDSocket
+	cpuSocket        *CPUSocket
+	plaSocket        *PLASocket
+	throttleSocket   *ThrottleSocket
+	cartridgeSocket  *CartridgeManagerSocket
+	prg              *prg.PRG
+	joySwap          bool
+	dmaLow           bool
+	emulateCartridge bool
+	sockets          []references.ISocket
+	label            string
+	connections      references.IC64BoardConnections
 }
 
 // NewBoard initializes and returns a new Board instance configured with various hardware sockets and components.
@@ -55,7 +55,6 @@ func NewBoard(parent references.IComponent, factory references.IComponentFactory
 		dmaLow:        false,
 		prg:           nil,
 		joySwap:       true,
-		emulation:     []func(){},
 		label:         label,
 	}
 	s.BaseComponent.Register(factory, parent, Identifier(), instance, s, references.IdIC64Board(s, label, instance))
@@ -138,7 +137,7 @@ func (s *Board) Start() error {
 			return err
 		}
 	}
-	if s.emulation, err = s.rebuildEmulation(); err != nil {
+	if err = s.validateEmulation(); err != nil {
 		return err
 	}
 	s.reset()
@@ -182,13 +181,20 @@ func (s *Board) AsyncReset() {
 	s.dmaLow = false
 }
 
-// Emulate executes all functions stored in the emulation slice of the Board in sequence.
+// Emulate executes one Phi2 cycle across all active board components in fixed hardware order
+// without slice iteration or bound method-value closure dispatch overhead (critical on js/wasm).
 //
 //go:nosplit
 func (s *Board) Emulate() {
-	for _, fn := range s.emulation {
-		fn()
+	s.vicSocket.IMos6569.Emulate()
+	s.cia1Socket.IMos6526.Emulate()
+	s.cia2Socket.IMos6526.Emulate()
+	if s.emulateCartridge {
+		s.cartridgeSocket.component.Emulate()
 	}
+	s.iecSocket.component.Emulate()
+	s.cpuSocket.IMos6510.Emulate()
+	s.quartzSocket.IQuartz.Emulate()
 }
 
 // EmulationRequired checks if emulation is needed for the current Board instance. Returns true if emulation is required.
@@ -399,10 +405,8 @@ func (s *Board) startPRG(prgPath []byte) error {
 	return nil
 }
 
-// rebuildEmulation constructs a sequence of emulation functions for hardware components in a specific order.
-// It checks if emulation is required for each component and ensures all components in the sequence are accounted for.
-// Returns an ordered slice of emulation functions or an error if the sequence is incomplete.
-func (s *Board) rebuildEmulation() ([]func(), error) {
+// validateEmulation verifies that all required board components are wired and caches optional cartridge clocking.
+func (s *Board) validateEmulation() error {
 	hardwareSequence := []string{
 		s.vicSocket.HardwareId(),
 		s.cia1Socket.HardwareId(),
@@ -413,22 +417,15 @@ func (s *Board) rebuildEmulation() ([]func(), error) {
 		s.quartzSocket.HardwareId(),
 	}
 
-	var emulation []func()
-	components := make(map[string]references.IComponent)
+	components := make(map[string]references.IComponent, len(s.GetChildren()))
 	for _, v := range s.GetChildren() {
 		components[v.HardwareId()] = v
 	}
-	emulationCounter := 0
 	for _, x := range hardwareSequence {
-		if comp, ok := components[x]; ok {
-			emulationCounter++
-			if comp.EmulationRequired() {
-				emulation = append(emulation, comp.Emulate)
-			}
+		if _, ok := components[x]; !ok {
+			return fmt.Errorf("emulation sequence is not complete: missing %s", x)
 		}
 	}
-	if emulationCounter != len(hardwareSequence) {
-		return nil, fmt.Errorf("emulation sequence is not complete")
-	}
-	return emulation, nil
+	s.emulateCartridge = s.cartridgeSocket.component != nil && s.cartridgeSocket.component.EmulationRequired()
+	return nil
 }
