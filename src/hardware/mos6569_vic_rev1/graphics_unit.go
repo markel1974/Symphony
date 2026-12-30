@@ -508,18 +508,28 @@ func (gr *GraphicsUnit) NewCycle() {
 // outputs zeros, i.e. "0" pixels of the mode with the c-data loaded with it
 // (first column with XSCROLL > 0, XSCROLL increased in the middle of the
 // line).
+//
+//go:nosplit
 func (gr *GraphicsUnit) DrawForeground() {
 	colStart := gr.baseOffset
-	gr.column.Update(colStart, colStart+int(gr.xScroll), gr.gfxData, gr.charData, gr.colorData)
-	//gr.drawPixelsLow()
-	x0 := gr.column.GetColStart()
-	gr.drawPixel(x0)
-	gr.drawPixel(x0 + 1)
-	gr.drawPixel(x0 + 2)
-	gr.drawPixel(x0 + 3)
+	xScroll := int(gr.xScroll)
+	if xScroll == 0 {
+		gr.column.pending = true
+		gr.column.load = false
+		gr.column.colStart = colStart
+		gr.gsr.Load(gr.gfxData, gr.charData, gr.colorData)
+		gr.reloadGsrColorLUT()
+		gr.draw4NoLoad(colStart, 0)
+	} else if xScroll >= phase2Pixel {
+		gr.column.Update(colStart, colStart+xScroll, gr.gfxData, gr.charData, gr.colorData)
+		gr.draw4NoLoad(colStart, 0)
+	} else {
+		gr.column.Update(colStart, colStart+xScroll, gr.gfxData, gr.charData, gr.colorData)
+		gr.draw4WithLoadAt(colStart, colStart+xScroll)
+	}
 
-	gr.drawnEnd = colStart + int(gr.xScroll) + characterPixelWidth
-	gr.baseOffset += characterPixelWidth
+	gr.drawnEnd = colStart + xScroll + characterPixelWidth
+	gr.baseOffset = colStart + characterPixelWidth
 }
 
 // DrawDrain shifts out the remaining XSCROLL pixels of the 40th character in
@@ -530,15 +540,10 @@ func (gr *GraphicsUnit) DrawForeground() {
 func (gr *GraphicsUnit) DrawDrain() {
 	colStart := gr.baseOffset
 	gr.column.UpdateDrain(colStart)
-
-	x0 := gr.column.GetColStart()
-	gr.drawPixel(x0)
-	gr.drawPixel(x0 + 1)
-	gr.drawPixel(x0 + 2)
-	gr.drawPixel(x0 + 3)
+	gr.draw4NoLoad(colStart, 0)
 
 	gr.drawnEnd = colStart + characterPixelWidth
-	gr.baseOffset += characterPixelWidth
+	gr.baseOffset = colStart + characterPixelWidth
 }
 
 func (gr *GraphicsUnit) PrintText() {
@@ -659,20 +664,156 @@ func (gr *GraphicsUnit) backgroundColorInvalid() uint8 {
 //go:nosplit
 func (gr *GraphicsUnit) Phase2() {
 	if gr.column.PendingAck() {
-		x0 := gr.column.GetColStart() + phase2Pixel
-		gr.modeLatch.Pixel4(gr.displayMode)
-		gr.drawPixel(x0)
-		gr.modeLatch.Pixel5(gr.displayMode)
-		gr.drawPixel(x0 + 1)
-		gr.modeLatch.Pixel6(gr.displayMode)
-		gr.drawPixel(x0 + 2)
-		if gr.modeLatch.Pixel7() {
-			gr.gsr.ClearMultiColorFlipFlop()
+		x0 := gr.column.colStart + phase2Pixel
+		mode := gr.displayMode
+		ml := gr.modeLatch
+		if (ml.ecmBmm|ml.mcm) == mode && ml.mcmDelayed == ml.mcm {
+			if !gr.column.load {
+				gr.draw4NoLoad(x0, 4)
+			} else if gr.column.loadX == x0 {
+				gr.gsr.Load(gr.column.gBuf, gr.column.vBuf, gr.column.cBuf)
+				gr.reloadGsrColorLUT()
+				gr.column.load = false
+				gr.draw4NoLoad(x0, 4)
+			} else {
+				gr.draw4WithLoadAt(x0, gr.column.loadX)
+			}
+		} else {
+			ml.Pixel4(mode)
+			gr.drawPixel(x0)
+			ml.Pixel5(mode)
+			gr.drawPixel(x0 + 1)
+			ml.Pixel6(mode)
+			gr.drawPixel(x0 + 2)
+			if ml.Pixel7() {
+				gr.gsr.ClearMultiColorFlipFlop()
+			}
+			gr.drawPixel(x0 + 3)
 		}
-		gr.drawPixel(x0 + 3)
 	}
-	// φ2: commit the pending fake-color transition.
-	gr.CommitFakeColor()
+	// φ2: commit the pending fake-color transition only when one is pending.
+	if gr.pendingFakeColor >= 0 {
+		gr.CommitFakeColor()
+	}
+}
+
+// draw4NoLoad renders 4 consecutive 4-pixel-aligned beam pixels [x0..x0+3] when no GSR reload
+// and no mid-cycle modeLatch transition occurs across those 4 pixels.
+// fgShift is 0 for the φ1 half-column (bits 7..4 of CollisionsUnit.foreground) and 4 for φ2 (bits 3..0).
+//
+//go:nosplit
+func (gr *GraphicsUnit) draw4NoLoad(x0 int, fgShift uint) {
+	gsr := gr.gsr
+	pal := &_graphicsColors[gr.modeLatch.ColorMode()&displayModeMask]
+	multiColor, hiresVal := gr.modeLatch.MCMHighRes(gsr.cBuf)
+	gBuf := gsr.gBuf
+
+	// Blank / drained half-byte fast path (~75% of standard screen blocks and XSCROLL=0 drain):
+	// 4 toggles of mcFlop leave mcFlop unchanged, pixel becomes 0, zero foreground collisions.
+	if gBuf == 0 && (!multiColor || gsr.mcFlop || gsr.pixel == 0) {
+		gsr.pixel = 0
+		c0 := gr.colorLUT[pal[0]]
+		if !gr.beam.put4Fast(x0, [4]uint8{c0, c0, c0, c0}) {
+			gr.beam.draw4Cold(x0, c0, c0, c0, c0)
+		}
+		return
+	}
+
+	if !multiColor {
+		// Hires half-column: hiresVal is 2 or 3 (bit 1 is always set), so foreground mask is directly gBuf's top nibble.
+		gr.collisions.foreground |= (gBuf & 0xf0) >> fgShift
+		c0 := gr.colorLUT[pal[0]]
+		c1 := gr.colorLUT[pal[hiresVal&pixelValueMask]]
+		cb := [2]uint8{c0, c1}
+		p0, p1, p2, p3 := cb[(gBuf>>7)&1], cb[(gBuf>>6)&1], cb[(gBuf>>5)&1], cb[(gBuf>>4)&1]
+		if !gr.beam.put4Fast(x0, [4]uint8{p0, p1, p2, p3}) {
+			gr.beam.draw4Cold(x0, p0, p1, p2, p3)
+		}
+		if (gBuf & 0x10) != 0 {
+			gsr.pixel = hiresVal
+		} else {
+			gsr.pixel = 0
+		}
+		gsr.gBuf = gBuf << 4
+		return
+	}
+
+	// Multicolor half-column.
+	c := [4]uint8{
+		gr.colorLUT[pal[0]],
+		gr.colorLUT[pal[1]],
+		gr.colorLUT[pal[2]],
+		gr.colorLUT[pal[3]],
+	}
+	if gsr.mcFlop {
+		// Even XSCROLL alignment: two 2-pixel bit-pairs (bits 7..6 and bits 5..4).
+		p0 := gBuf >> 6
+		p1 := (gBuf >> 4) & 3
+		m := gBuf & 0xa0
+		gr.collisions.foreground |= (m | (m >> 1)) >> fgShift
+		c0, c1 := c[p0], c[p1]
+		if !gr.beam.put4Fast(x0, [4]uint8{c0, c0, c1, c1}) {
+			gr.beam.draw4Cold(x0, c0, c0, c1, c1)
+		}
+		gsr.pixel = p1
+		gsr.gBuf = gBuf << 4
+		return
+	}
+
+	// Odd XSCROLL alignment (mcFlop == false): pixel 0 holds previous pair, pixels 1..2 take bits 6..5, pixel 3 starts bits 4..3.
+	p0 := gsr.pixel & 3
+	p1 := (gBuf >> 5) & 3
+	p3 := (gBuf >> 3) & 3
+	var fg uint8
+	if (p0 & 2) != 0 {
+		fg |= 0x80
+	}
+	if (p1 & 2) != 0 {
+		fg |= 0x60
+	}
+	if (p3 & 2) != 0 {
+		fg |= 0x10
+	}
+	gr.collisions.foreground |= fg >> fgShift
+	c0, c1, c3 := c[p0], c[p1], c[p3]
+	if !gr.beam.put4Fast(x0, [4]uint8{c0, c1, c1, c3}) {
+		gr.beam.draw4Cold(x0, c0, c1, c1, c3)
+	}
+	gsr.pixel = p3
+	gsr.gBuf = gBuf << 4
+}
+
+// draw4WithLoadAt renders 4 pixels [x0..x0+3] with stable modeLatch where a GSR load occurs at loadX in (x0..x0+3].
+//
+//go:nosplit
+func (gr *GraphicsUnit) draw4WithLoadAt(x0, loadX int) {
+	gsr := gr.gsr
+	ml := gr.modeLatch
+	pal := &_graphicsColors[ml.ColorMode()&displayModeMask]
+	multiColor, hiresVal := ml.MCMHighRes(gsr.cBuf)
+	var p [4]uint8
+	var fg uint8
+	fgBit := uint8(0x80) >> uint(x0&7)
+	for i := 0; i < 4; i++ {
+		if x0+i == loadX {
+			gsr.Load(gr.column.gBuf, gr.column.vBuf, gr.column.cBuf)
+			gr.reloadGsrColorLUT()
+			gr.column.load = false
+			multiColor, hiresVal = ml.MCMHighRes(gsr.cBuf)
+		}
+		px := gsr.StepPixel(multiColor, hiresVal)
+		if (px & 2) != 0 {
+			fg |= fgBit
+		}
+		fgBit >>= 1
+		p[i] = gr.colorLUT[pal[px&pixelValueMask]]
+	}
+	if fg != 0 {
+		gr.collisions.foreground |= fg
+	}
+	if !gr.beam.put4Fast(x0, p) {
+		gr.beam.draw4Cold(x0, p[0], p[1], p[2], p[3])
+	}
 }
 
 func (gr *GraphicsUnit) drawPixel(x int) {

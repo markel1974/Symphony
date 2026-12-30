@@ -213,6 +213,25 @@ func (c *CollisionsUnit) SetForegroundAt(x int) {
 	c.foreground |= 0x80 >> (x & (characterPixelWidth - 1))
 }
 
+// arbitrateSprite records sprite-sprite and sprite-background collisions for sprite mask at beam x
+// and reports whether this sprite wins visual priority to emit its pixel.
+//
+//go:nosplit
+func (c *CollisionsUnit) arbitrateSprite(x int, mask uint8, behind bool) bool {
+	prev := c.sprPresence[x&7]
+	c.sprPresence[x&7] = prev | mask
+	if prev != 0 && c.clearSprite == 0 {
+		c.sprState |= prev | mask
+	}
+	if c.foreground&(0x80>>(x&7)) != 0 {
+		if c.clearBackground == 0 {
+			c.bgrState |= mask
+		}
+		return prev == 0 && !behind
+	}
+	return prev == 0
+}
+
 // foregroundAt reports whether the graphics pixel at beam x of the column is
 // foreground.
 //

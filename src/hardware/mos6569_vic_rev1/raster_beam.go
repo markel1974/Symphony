@@ -283,6 +283,39 @@ func (s *RasterBeam) Draw(offset int, color uint8) {
 	}
 }
 
+// put4Fast writes 4 4-byte-aligned pixels in a single 32-bit store when within [resolved, lineWidth-4].
+// Pure leaf function (cost < 80) so Go inlines the fast path with zero call overhead.
+//
+//go:nosplit
+func (s *RasterBeam) put4Fast(offset int, p [4]uint8) bool {
+	if uint(offset) > uint(s.lineWidth-4) || offset < s.resolved {
+		return false
+	}
+	*(*[4]uint8)(s.pixels[uint(offset)&(pixelsMask&^3):]) = p
+	if offset+4 > s.drawnEnd {
+		s.drawnEnd = offset + 4
+	}
+	return true
+}
+
+// Draw4 sets 4 4-byte-aligned pixels starting at offset.
+//
+//go:nosplit
+func (s *RasterBeam) Draw4(offset int, c0, c1, c2, c3 uint8) {
+	if !s.put4Fast(offset, [4]uint8{c0, c1, c2, c3}) {
+		s.draw4Cold(offset, c0, c1, c2, c3)
+	}
+}
+
+//go:noinline
+//go:nosplit
+func (s *RasterBeam) draw4Cold(offset int, c0, c1, c2, c3 uint8) {
+	s.Draw(offset, c0)
+	s.Draw(offset+1, c1)
+	s.Draw(offset+2, c2)
+	s.Draw(offset+3, c3)
+}
+
 // Draw8 sets 8 pixels starting at GetOffset to color.
 //
 //go:nosplit
@@ -333,20 +366,24 @@ func (s *RasterBeam) put(offset int, color uint8) {
 	off := uint(offset) & pixelsMask
 	s.pixels[off] = color
 	if offset < s.resolved {
-		s.resolve(uint(offset) & pixelsMask)
+		if color>>4 != srcLiteral {
+			color = s.cregs[(color>>4)&colorRegMask]
+		}
+		*(*[RGBABytesPerPixel]uint8)(s.scanline[off*RGBABytesPerPixel:]) = s.colorsRGBA[color&colorMax]
 	}
 }
 
 // resolve outputs the pixel at GetOffset: a color register is replaced by the
 // value the stage holds now.
+//
+//go:nosplit
 func (s *RasterBeam) resolve(off uint) {
-	// The mask lets the compiler elide the bounds check; it is a no-op because
-	// callers always pass masked offsets, and pixels is exactly pixelsMax+1.
-	c := s.pixels[off&pixelsMask]
+	idx := off & pixelsMask
+	c := s.pixels[idx]
 	if src := c >> 4; src != srcLiteral {
 		c = s.cregs[src&colorRegMask]
 	}
-	copy(s.scanline[(off*RGBABytesPerPixel)&scanlineMask:], s.colorsRGBA[c&colorMax][:])
+	*(*[RGBABytesPerPixel]uint8)(s.scanline[idx*RGBABytesPerPixel:]) = s.colorsRGBA[c&colorMax]
 }
 
 // resolveTo resolves the pixels up to end (excluded).

@@ -1,6 +1,8 @@
 package mos6569
 
 import (
+	mathbits "math/bits"
+
 	"github.com/markel1974/symphony/src/common/bits"
 	"github.com/markel1974/symphony/src/kernel/component"
 	"github.com/markel1974/symphony/src/references"
@@ -108,7 +110,6 @@ type SpritesUnit struct {
 	mdp                uint8                    // Sprite data priority
 	mm0                uint8
 	mm1                uint8
-	spritesData        [spritesDataSize][]uint8
 	active             *Sprite
 	textBuffer         *TextBuffer
 	// Bits used by the pixel generator, latched by the chip inside every
@@ -172,22 +173,6 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		sprite := NewSprite(s, factory, "Sprite", int(x), surface, collisions, x, int(spritesNumber))
 		s.sprites[x] = sprite
 	}
-	for x := range s.spritesData {
-		var data []uint8 = nil
-		for sNum, sBit := uint8(0), uint8(1); sNum < spritesNumber; sNum, sBit = sNum+1, sBit<<1 {
-			if uint8(x)&sBit != 0 {
-				data = append(data, sNum)
-			}
-		}
-		s.spritesData[x] = data
-	}
-
-	//for colStart := firstCol; colStart < maxX; colStart += characterPixelWidth {
-	//	s.dmaActionLUT[colStart+dmaDeactivatePixel] = actDeactivate
-	//	s.dmaActionLUT[colStart+dmaHaltPixel] = actHalt
-	//	s.dmaActionLUT[colStart+dmaLoadPixel] = actLoad
-	//	s.dmaActionLUT[colStart+dmaResumePixel] = actResume
-	//}
 	return s
 }
 
@@ -756,6 +741,50 @@ func (sp *SpritesUnit) CommitSpriteFlags() {
 	}
 }
 
+// computeColumnXMatch evaluates the X comparator positions only for sprites pending on this line
+// (or becoming pending at cycle 58 displayCheck) and records into sp.column.xPos only those falling
+// within the 8-pixel column [x0, x0+8), returning their bitmask.
+//
+//go:nosplit
+func (sp *SpritesUnit) computeColumnXMatch(x0 int, wrap bool) uint8 {
+	cand := sp.lineFlags
+	if sp.displayCheck {
+		cand |= sp.currentSpriteFlags
+	}
+	if cand == 0 {
+		return 0
+	}
+	t := sp.column
+	var xMatch uint8
+	if wrap {
+		wrapBase := sp.xLimit - int(spritesNumber)
+		for m := cand; m != 0; m &= m - 1 {
+			sNum := uint8(mathbits.TrailingZeros8(m))
+			rawX := int(sp.mXx[sNum])
+			if rawX < sp.xLimit {
+				pos := rawX - wrapBase
+				if uint(pos-x0) < characterPixelWidth {
+					t.xPos[sNum&spritesMask] = pos
+					xMatch |= m & -m
+				}
+			}
+		}
+		return xMatch
+	}
+	for m := cand; m != 0; m &= m - 1 {
+		sNum := uint8(mathbits.TrailingZeros8(m))
+		rawX := int(sp.mXx[sNum])
+		if rawX < sp.xLimit {
+			pos := rawX + int(spritesNumber)
+			if uint(pos-x0) < characterPixelWidth {
+				t.xPos[sNum&spritesMask] = pos
+				xMatch |= m & -m
+			}
+		}
+	}
+	return xMatch
+}
+
 // DrawColumn generates the pixels of the sprites for the beam column
 // starting at x0 (8 pixels, called in every drawn cycle right after the
 // graphics), with the register values of this cycle: X (start of the sprite),
@@ -767,20 +796,8 @@ func (sp *SpritesUnit) CommitSpriteFlags() {
 //go:nosplit
 func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 	inDisplay := x0 >= 32 && x0 <= 344 && displayAccess && vc > 0
-	wrapBase := sp.xLimit - int(spritesNumber)
-	var xPos [spritesNumber]int
-	for sNum := uint8(0); sNum < spritesNumber; sNum++ {
-		rawX := int(sp.mXx[sNum])
-		switch {
-		case rawX >= sp.xLimit:
-			xPos[sNum] = noXMatch // never matched by the X comparator
-		case x0 <= 0:
-			xPos[sNum] = rawX - wrapBase
-		default:
-			xPos[sNum] = rawX + int(spritesNumber)
-		}
-	}
-	sp.drawColumn8Phi1(x0, &xPos, vc, inDisplay)
+	xMatch := sp.computeColumnXMatch(x0, x0 <= 0)
+	sp.drawColumn8Phi1(x0, xMatch, vc, inDisplay)
 }
 
 // StepHBlank advances the sprites across a pre-display HBLANK cycle [x0, x0+8)
@@ -788,17 +805,8 @@ func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 //
 //go:nosplit
 func (sp *SpritesUnit) StepHBlank(x0 int) {
-	wrapBase := sp.xLimit - int(spritesNumber)
-	var xPos [spritesNumber]int
-	for sNum := uint8(0); sNum < spritesNumber; sNum++ {
-		rawX := int(sp.mXx[sNum])
-		if rawX >= sp.xLimit {
-			xPos[sNum] = noXMatch
-		} else {
-			xPos[sNum] = rawX - wrapBase
-		}
-	}
-	sp.drawColumn8Phi1(x0, &xPos, 0, false)
+	xMatch := sp.computeColumnXMatch(x0, true)
+	sp.drawColumn8Phi1(x0, xMatch, 0, false)
 }
 
 // StepOffscreen advances the sprites across an off-screen HBLANK beam range
@@ -807,15 +815,8 @@ func (sp *SpritesUnit) StepHBlank(x0 int) {
 //go:nosplit
 func (sp *SpritesUnit) StepOffscreen(offsetFromRight int) {
 	x0 := sp.lineWidth + offsetFromRight
-	var xPos [spritesNumber]int
-	for sNum := uint8(0); sNum < spritesNumber; sNum++ {
-		if int(sp.mXx[sNum]) >= sp.xLimit {
-			xPos[sNum] = noXMatch
-		} else {
-			xPos[sNum] = int(sp.mXx[sNum]) + int(spritesNumber)
-		}
-	}
-	sp.drawColumn8Phi1(x0, &xPos, 0, false)
+	xMatch := sp.computeColumnXMatch(x0, false)
+	sp.drawColumn8Phi1(x0, xMatch, 0, false)
 }
 
 // Phase2 generates the φ2 half of the column of the cycle (pixels 4-7),
@@ -837,94 +838,137 @@ func (sp *SpritesUnit) Phase2() {
 	if t.displayCheck {
 		sp.lineFlags = sp.currentSpriteFlags
 	}
-	colStart := t.GetColStart()
+	colStart := t.colStart
+	// Fast path (>99.9% of cycles): no mid-cycle change to $D01B, $D01C, or $D01D,
+	// so pixels [4..8) share identical latches and render in a single pass.
+	if ((sp.mdp ^ sp.latchMdp) | (sp.mxe ^ sp.latchMxe) | (sp.mmc ^ sp.latchMmc)) == 0 {
+		sp.drawSprites(t.x0, t.x1, colStart, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
+		return
+	}
 	pixel6 := colStart + spriteLatchPixel
 	// pixels 4-5: bits latched in the previous cycle
-	sp.drawSprites(t.x0, pixel6, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
+	sp.drawSprites(t.x0, pixel6, colStart, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 	sp.latchMdp = sp.mdp
 	sp.latchMxe = sp.mxe
 	pixel7 := colStart + spriteLatchMcPixel
-	sp.drawSprites(pixel6, pixel7, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
+	sp.drawSprites(pixel6, pixel7, colStart, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 	if toggled := sp.mmc ^ sp.latchMmc; toggled != 0 {
-		for sNum := uint8(0); sNum < spritesNumber; sNum++ {
-			if toggled&(1<<sNum) != 0 {
-				sp.sprites[sNum].ClearMultiColorFlop()
-			}
+		for m := toggled; m != 0; m &= m - 1 {
+			sNum := uint8(mathbits.TrailingZeros8(m))
+			sp.sprites[sNum].ClearMultiColorFlop()
 		}
 		sp.latchMmc = sp.mmc
 	}
-	sp.drawSprites(pixel7, t.x1, colStart, &t.xPos, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
+	sp.drawSprites(pixel7, t.x1, colStart, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.inDisplay)
 }
 
-// column generates the φ1 half of the sprite pixels of the column [x0, x1)
+// drawColumn8Phi1 generates the φ1 half of the sprite pixels of the column [x0, x1)
 // of this cycle (pixels 0-3); the rest is generated in φ2 (Phase2). The
 // sprite DMA cycles marked in this cycle belong to this column.
 //
 //go:nosplit
-func (sp *SpritesUnit) drawColumn8Phi1(x0 int, xPos *[spritesNumber]int, vc uint16, inDisplay bool) {
-	sp.drawSprites(x0, x0+phase2Pixel, x0, xPos, sp.dmaPtr, sp.dmaData, vc, inDisplay)
-	sp.column.Update(x0, x0+characterPixelWidth, x0+phase2Pixel, xPos, vc, inDisplay, sp.dmaPtr, sp.dmaData, sp.displayCheck)
+func (sp *SpritesUnit) drawColumn8Phi1(x0 int, xMatch uint8, vc uint16, inDisplay bool) {
+	sp.drawSprites(x0, x0+phase2Pixel, x0, xMatch, sp.dmaPtr, sp.dmaData, vc, inDisplay)
+	sp.column.Update(x0, x0+characterPixelWidth, x0+phase2Pixel, xMatch, vc, inDisplay, sp.dmaPtr, sp.dmaData, sp.displayCheck)
 	sp.dmaPtr = 0
 	sp.dmaData = 0
 	sp.displayCheck = false
 }
 
 // drawSprites generates the pixels [x0, x1) of the sprites that are
-// displayed on the line, running, or in one of their DMA cycles, with the
-// latched multicolor/expansion/priority bits and the current colors.
+// starting in this column (lineFlags & xMatch), actively shifting (spritesActive),
+// or in one of their DMA cycles (dmaPtr | dmaData), using register bit-scanning
+// and fully inlined per-pixel collision/beam emission.
 //
 //go:nosplit
-func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]int, dmaPtr, dmaData uint8, vc uint16, inDisplay bool) {
+func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xMatch, dmaPtr, dmaData uint8, vc uint16, inDisplay bool) {
 	if x0 >= x1 {
 		return
 	}
-	set := sp.lineFlags | sp.spritesActive | dmaPtr | dmaData
-	if set == 0 || len(sp.spritesData[set]) == 0 {
+	pendingMatch := sp.lineFlags & xMatch
+	set := pendingMatch | sp.spritesActive | dmaPtr | dmaData
+	if set == 0 {
 		return
 	}
 
 	colors := [4]uint8{0, sp.mm0, 0, sp.mm1}
+	clx := sp.collisions
+	beam := sp.beam
+	xPos := &sp.column.xPos
+	drawn := false
 
-	draw := 0
-
-	for _, sNum := range sp.spritesData[set] {
+	for m := set; m != 0; m &= m - 1 {
+		sNum := uint8(mathbits.TrailingZeros8(m))
+		mask := m & -m
 		sprite := sp.sprites[sNum]
-		mask := sprite.Mask()
+		sr := sprite.sr
 		multiColor := sp.latchMmc&mask != 0
 		behind := sp.latchMdp&mask != 0
 		expandH := sp.latchMxe&mask != 0
 		hasDmaPtr := dmaPtr&mask != 0
 		hasDmaData := dmaData&mask != 0
+		spriteColor := sp.mXc[sNum]
 
 		if !hasDmaPtr && !hasDmaData {
-			// FAST PATH: DMA off [x0, x1)
+			// FAST PATH: DMA off across [x0, x1)
 			startX := x0
 			if !sprite.active {
-				posX := xPos[sNum]
-				pending := sp.lineFlags&mask != 0
-				if !pending || sprite.halted || posX < x0 || posX >= x1 {
+				posX := xPos[sNum&spritesMask]
+				if (pendingMatch&mask) == 0 || sprite.halted || posX < x0 || posX >= x1 {
 					sp.spritesActive &^= mask
 					continue
 				}
 				startX = posX
 				sprite.active = true
-				sprite.sr.Start()
+				sr.Start()
 			}
 
-			for x := startX; x < x1; x++ {
-				if sprite.sr.Empty() {
+			if sprite.halted {
+				if sr.data == 0 && sr.pixel == 0 {
 					sprite.active = false
-					break
+				} else if px := sr.pixel; px != 0 {
+					colors[2] = spriteColor
+					c := colors[px&3]
+					for x := startX; x < x1; x++ {
+						if clx.arbitrateSprite(x, mask, behind) {
+							beam.Draw(x, c)
+							drawn = true
+						}
+					}
 				}
-				var pixel uint8
-				if sprite.halted {
-					pixel = sprite.sr.Pixel()
-				} else {
-					pixel = sprite.sr.Step(multiColor, expandH)
+			} else if !multiColor && !expandH && sr.expFlop {
+				// Tight register-resident Hires unexpanded loop.
+				data := sr.data
+				px := sr.pixel
+				for x := startX; x < x1; x++ {
+					if data == 0 && px == 0 {
+						sprite.active = false
+						break
+					}
+					px = uint8(data>>31) << 1
+					data <<= 1
+					if px != 0 {
+						if clx.arbitrateSprite(x, mask, behind) {
+							beam.Draw(x, spriteColor)
+							drawn = true
+						}
+					}
 				}
-				if pixel != 0 {
-					colors[2] = sp.mXc[sNum]
-					draw |= sprite.Draw(x, colors[pixel], behind)
+				sr.data = data
+				sr.pixel = px
+			} else {
+				colors[2] = spriteColor
+				for x := startX; x < x1; x++ {
+					if sr.data == 0 && sr.pixel == 0 {
+						sprite.active = false
+						break
+					}
+					if px := sr.Step(multiColor, expandH); px != 0 {
+						if clx.arbitrateSprite(x, mask, behind) {
+							beam.Draw(x, colors[px&3])
+							drawn = true
+						}
+					}
 				}
 			}
 
@@ -936,7 +980,10 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 			continue
 		}
 
-		// SLOW PATH: DMA on [x0, x1)
+		// SLOW PATH: DMA active on [x0, x1)
+		colors[2] = spriteColor
+		spritePending := (pendingMatch & mask) != 0
+		posX := xPos[sNum&spritesMask]
 		for x := x0; x < x1; x++ {
 			pxMultiColor := multiColor
 			switch x - colStart {
@@ -947,34 +994,35 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 				sprite.halted = sprite.halted || hasDmaPtr
 			case dmaLoadPixel:
 				if hasDmaData {
-					sprite.sr.LoadData(sprite.latch.GetData())
+					sr.LoadData(sprite.latch.GetData())
 				}
 			case dmaResumePixel:
 				sprite.halted = sprite.halted && !hasDmaData
 			}
 
 			if !sprite.active {
-				pending := sp.lineFlags&mask != 0
-				if pending && !sprite.halted && x == xPos[sNum] {
+				if spritePending && !sprite.halted && x == posX {
 					sprite.active = true
-					sprite.sr.Start()
+					sr.Start()
 				} else {
 					continue
 				}
 			}
-			if sprite.sr.Empty() {
+			if sr.data == 0 && sr.pixel == 0 {
 				sprite.active = false
 				continue
 			}
 			var pixel uint8
 			if sprite.halted {
-				pixel = sprite.sr.Pixel()
+				pixel = sr.pixel
 			} else {
-				pixel = sprite.sr.Step(pxMultiColor, expandH)
+				pixel = sr.Step(pxMultiColor, expandH)
 			}
 			if pixel != 0 {
-				colors[2] = sp.mXc[sNum]
-				draw |= sprite.Draw(x, colors[pixel], behind)
+				if clx.arbitrateSprite(x, mask, behind) {
+					beam.Draw(x, colors[pixel&3])
+					drawn = true
+				}
 			}
 		}
 
@@ -985,7 +1033,7 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 		}
 	}
 
-	if inDisplay && draw != 0 {
+	if inDisplay && drawn {
 		vcIndex := (vc - 1) & 0x03ff
 		sp.textBuffer.Set(vcIndex, '*')
 	}

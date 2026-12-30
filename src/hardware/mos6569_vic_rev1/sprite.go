@@ -208,20 +208,14 @@ func (sp *Sprite) ClearMultiColorFlop() {
 // non-transparent sprite pixel; with priority behind the foreground the pixel
 // is not drawn; the lowest-numbered sprite owns the pixel (sprite-sprite
 // collision otherwise).
+// Draw evaluates sprite-sprite and sprite-background collisions at beam pixel x
+// and outputs color c onto the raster beam if this sprite owns priority at x.
+//
+//go:nosplit
 func (sp *Sprite) Draw(x int, c uint8, behind bool) int {
-	// Sprite-sprite collision and priority arbitration.
-	occupied := sp.collisions.SetSprite2SpritePresence(x, sp.mask)
-	if sp.collisions.foregroundAt(x) {
-		sp.collisions.SetSprite2BackgroundPresence(sp.mask)
-		if behind || occupied {
-			return 0
-		}
+	if sp.collisions.arbitrateSprite(x, sp.mask, behind) {
 		sp.beam.Draw(x, c)
 		return 1
 	}
-	if occupied {
-		return 0
-	}
-	sp.beam.Draw(x, c)
-	return 1
+	return 0
 }

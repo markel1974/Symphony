@@ -64,6 +64,8 @@ func (r *SpriteShiftRegister) ClearMultiColorFlop() {
 // Step generates one pixel with the multicolor/expansion bits latched for it
 // and returns the pixel register (0: transparent, 1: $D025, 2: sprite color,
 // 3: $D026).
+//
+//go:nosplit
 func (r *SpriteShiftRegister) Step(multiColor, expanded bool) uint8 {
 	if r.expFlop {
 		if multiColor {
@@ -76,10 +78,6 @@ func (r *SpriteShiftRegister) Step(multiColor, expanded bool) uint8 {
 		}
 		r.data <<= 1
 	}
-	if expanded {
-		r.expFlop = !r.expFlop
-	} else {
-		r.expFlop = true
-	}
+	r.expFlop = !expanded || !r.expFlop
 	return r.pixel
 }
