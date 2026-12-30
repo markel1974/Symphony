@@ -883,8 +883,9 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 		return
 	}
 
-	vcIndex := (vc - 1) & 0x03ff
 	colors := [4]uint8{0, sp.mm0, 0, sp.mm1}
+
+	draw := 0
 
 	for _, sNum := range sp.spritesData[set] {
 		sprite := sp.sprites[sNum]
@@ -896,7 +897,7 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 		hasDmaData := dmaData&mask != 0
 
 		if !hasDmaPtr && !hasDmaData {
-			// FAST PATH: nessun evento DMA per questo sprite nella finestra [x0, x1)
+			// FAST PATH: DMA off [x0, x1)
 			startX := x0
 			if !sprite.active {
 				posX := xPos[sNum]
@@ -923,13 +924,10 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 				}
 				if pixel != 0 {
 					colors[2] = sp.mXc[sNum]
-					if sprite.Draw(x, colors[pixel], behind) && inDisplay {
-						sp.textBuffer.Set(vcIndex, '*')
-					}
+					draw |= sprite.Draw(x, colors[pixel], behind)
 				}
 			}
 
-			// Write-back singolo in memoria
 			if sprite.active {
 				sp.spritesActive |= mask
 			} else {
@@ -938,33 +936,21 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 			continue
 		}
 
-		//dmaDeactivatePixelActive := false
-		//if !hasDmaData {
-		//	dmaDeactivatePixelActive = true
-		//}
-		// SLOW PATH: gestione eventi DMA
+		// SLOW PATH: DMA on [x0, x1)
 		for x := x0; x < x1; x++ {
 			pxMultiColor := multiColor
 			switch x - colStart {
 			case dmaDeactivatePixel:
-				if hasDmaData {
-					sprite.active = false
-				}
-				if hasDmaPtr {
-					pxMultiColor = false
-				}
+				sprite.active = sprite.active && !hasDmaData
+				pxMultiColor = multiColor && !hasDmaPtr
 			case dmaHaltPixel:
-				if hasDmaPtr {
-					sprite.halted = true
-				}
+				sprite.halted = sprite.halted || hasDmaPtr
 			case dmaLoadPixel:
 				if hasDmaData {
 					sprite.sr.LoadData(sprite.latch.GetData())
 				}
 			case dmaResumePixel:
-				if hasDmaData {
-					sprite.halted = false
-				}
+				sprite.halted = sprite.halted && !hasDmaData
 			}
 
 			if !sprite.active {
@@ -988,17 +974,19 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 			}
 			if pixel != 0 {
 				colors[2] = sp.mXc[sNum]
-				if sprite.Draw(x, colors[pixel], behind) && inDisplay {
-					sp.textBuffer.Set(vcIndex, '*')
-				}
+				draw |= sprite.Draw(x, colors[pixel], behind)
 			}
 		}
 
-		// Write-back singolo in memoria
 		if sprite.active {
 			sp.spritesActive |= mask
 		} else {
 			sp.spritesActive &^= mask
 		}
+	}
+
+	if inDisplay && draw != 0 {
+		vcIndex := (vc - 1) & 0x03ff
+		sp.textBuffer.Set(vcIndex, '*')
 	}
 }

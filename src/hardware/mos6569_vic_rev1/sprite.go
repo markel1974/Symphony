@@ -208,19 +208,20 @@ func (sp *Sprite) ClearMultiColorFlop() {
 // non-transparent sprite pixel; with priority behind the foreground the pixel
 // is not drawn; the lowest-numbered sprite owns the pixel (sprite-sprite
 // collision otherwise).
-func (sp *Sprite) Draw(x int, c uint8, behind bool) bool {
-	// Sprite-background collision.
-	fg := sp.collisions.foregroundAt(x)
-	if fg {
-		sp.collisions.SetSprite2BackgroundPresence(sp.mask)
-	}
+func (sp *Sprite) Draw(x int, c uint8, behind bool) int {
 	// Sprite-sprite collision and priority arbitration.
 	occupied := sp.collisions.SetSprite2SpritePresence(x, sp.mask)
-	// Pixel visibility: behind ($D01B) hides the sprite only behind foreground
-	// pixels, while still taking part in sprite-sprite priority arbitration.
-	if !(behind && fg) && !occupied {
+	if sp.collisions.foregroundAt(x) {
+		sp.collisions.SetSprite2BackgroundPresence(sp.mask)
+		if behind || occupied {
+			return 0
+		}
 		sp.beam.Draw(x, c)
-		return true
+		return 1
 	}
-	return false
+	if occupied {
+		return 0
+	}
+	sp.beam.Draw(x, c)
+	return 1
 }
