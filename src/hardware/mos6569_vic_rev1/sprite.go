@@ -201,7 +201,7 @@ func (sp *Sprite) ClearMultiColorFlop() {
 	sp.sr.ClearMultiColorFlop()
 }
 
-// DrawRange generates the sprite pixels whose beam x is in [x0, x1) of the
+// Draw generates the sprite pixels whose beam x is in x of the
 // column starting at colStart, with the multicolor/expansion/priority bits
 // latched for these pixels (SpritesUnit splits the column where the chip
 // latches them) and the colors of this moment (VICE draw_sprites8):
@@ -220,75 +220,19 @@ func (sp *Sprite) ClearMultiColorFlop() {
 // non-transparent sprite pixel; with priority behind the foreground the pixel
 // is not drawn; the lowest-numbered sprite owns the pixel (sprite-sprite
 // collision otherwise).
-func (sp *Sprite) DrawRange(x0, x1, colStart, xPos int, pending, ptrCycle, dataCycle, multiColor, expandedH bool, color, mm0, mm1 uint8, behind bool) bool {
-	draw := false
-	for x := x0; x < x1; x++ {
-		pxMultiColor := multiColor
-		target := x - colStart
-		switch target {
-		case dmaDeactivatePixel:
-			if dataCycle {
-				sp.active = false
-			}
-			if ptrCycle {
-				pxMultiColor = false
-			}
-		case dmaHaltPixel:
-			if ptrCycle {
-				sp.halted = true
-			}
-		case dmaLoadPixel:
-			if dataCycle {
-				sp.sr.LoadData(sp.latch.GetData())
-			}
-		case dmaResumePixel:
-			if dataCycle {
-				sp.halted = false
-			}
-		}
-		// X comparator.
-		if !sp.active && pending && !sp.halted && x == xPos {
-			sp.active = true
-			sp.sr.Start()
-		}
-		if !sp.active {
-			continue
-		}
-		if sp.sr.Empty() {
-			sp.active = false
-			continue
-		}
-		var pixel uint8
-		if sp.halted {
-			pixel = sp.sr.Pixel()
-		} else {
-			pixel = sp.sr.Step(pxMultiColor, expandedH)
-		}
-
-		var c uint8
-		switch pixel {
-		case 0:
-			continue
-		case 1:
-			c = mm0
-		case 2:
-			c = color
-		default:
-			c = mm1
-		}
-		// Sprite-background collision.
-		fg := sp.collisions.foregroundAt(x)
-		if fg {
-			sp.collisions.SetSprite2BackgroundPresence(sp.mask)
-		}
-		// Sprite-sprite collision and priority arbitration.
-		occupied := sp.collisions.SetSprite2SpritePresence(x, sp.mask)
-		// Pixel visibility: behind ($D01B) hides the sprite only behind foreground
-		// pixels, while still taking part in sprite-sprite priority arbitration.
-		if !(behind && fg) && !occupied {
-			sp.beam.Draw(x, c)
-			draw = true
-		}
+func (sp *Sprite) Draw(x int, c uint8, behind bool) bool {
+	// Sprite-background collision.
+	fg := sp.collisions.foregroundAt(x)
+	if fg {
+		sp.collisions.SetSprite2BackgroundPresence(sp.mask)
 	}
-	return draw
+	// Sprite-sprite collision and priority arbitration.
+	occupied := sp.collisions.SetSprite2SpritePresence(x, sp.mask)
+	// Pixel visibility: behind ($D01B) hides the sprite only behind foreground
+	// pixels, while still taking part in sprite-sprite priority arbitration.
+	if !(behind && fg) && !occupied {
+		sp.beam.Draw(x, c)
+		return true
+	}
+	return false
 }

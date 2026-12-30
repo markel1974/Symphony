@@ -852,21 +852,126 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xPos *[spritesNumber]in
 		return
 	}
 	set := sp.lineFlags | sp.spritesActive | dmaPtr | dmaData
+	if set == 0 || len(sp.spritesData[set]) == 0 {
+		return
+	}
+
+	vcIndex := (vc - 1) & 0x03ff
+	colors := [4]uint8{0, sp.mm0, 0, sp.mm1}
+
 	for _, sNum := range sp.spritesData[set] {
-		sNum &= spritesMask
-		mask := uint8(1) << sNum
 		sprite := sp.sprites[sNum]
-		if sprite.DrawRange(x0, x1, colStart, xPos[sNum], sp.lineFlags&mask != 0, dmaPtr&mask != 0, dmaData&mask != 0, sp.latchMmc&mask != 0, sp.latchMxe&mask != 0, sp.mXc[sNum], sp.mm0, sp.mm1, sp.latchMdp&mask != 0) {
-			if inDisplay {
-				vcIndex := (vc - 1) & 0x03ff
-				sp.textBuffer.Set(vcIndex, '*') //spriteMarker
+		mask := sprite.Mask()
+		multiColor := sp.latchMmc&mask != 0
+		behind := sp.latchMdp&mask != 0
+		expandH := sp.latchMxe&mask != 0
+		hasDmaPtr := dmaPtr&mask != 0
+		hasDmaData := dmaData&mask != 0
+
+		if !hasDmaPtr && !hasDmaData {
+			// FAST PATH: nessun evento DMA per questo sprite nella finestra [x0, x1)
+			startX := x0
+			if !sprite.active {
+				posX := xPos[sNum]
+				pending := sp.lineFlags&mask != 0
+				if !pending || sprite.halted || posX < x0 || posX >= x1 {
+					sp.spritesActive &^= mask
+					continue
+				}
+				startX = posX
+				sprite.active = true
+				sprite.sr.Start()
+			}
+
+			for x := startX; x < x1; x++ {
+				if sprite.sr.Empty() {
+					sprite.active = false
+					break
+				}
+				var pixel uint8
+				if sprite.halted {
+					pixel = sprite.sr.Pixel()
+				} else {
+					pixel = sprite.sr.Step(multiColor, expandH)
+				}
+				if pixel != 0 {
+					colors[2] = sp.mXc[sNum]
+					if sprite.Draw(x, colors[pixel], behind) && inDisplay {
+						sp.textBuffer.Set(vcIndex, '*')
+					}
+				}
+			}
+
+			// Write-back singolo in memoria
+			if sprite.active {
+				sp.spritesActive |= mask
+			} else {
+				sp.spritesActive &^= mask
+			}
+			continue
+		}
+
+		// SLOW PATH: gestione eventi DMA
+		deactivateX := colStart + dmaDeactivatePixel
+		haltX := colStart + dmaHaltPixel
+		loadX := colStart + dmaLoadPixel
+		resumeX := colStart + dmaResumePixel
+
+		for x := x0; x < x1; x++ {
+			pxMultiColor := multiColor
+			if x == deactivateX {
+				if hasDmaData {
+					sprite.active = false
+				}
+				if hasDmaPtr {
+					pxMultiColor = false
+				}
+			} else if x == haltX {
+				if hasDmaPtr {
+					sprite.halted = true
+				}
+			} else if x == loadX {
+				if hasDmaData {
+					sprite.sr.LoadData(sprite.latch.GetData())
+				}
+			} else if x == resumeX {
+				if hasDmaData {
+					sprite.halted = false
+				}
+			}
+
+			if !sprite.active {
+				pending := sp.lineFlags&mask != 0
+				if pending && !sprite.halted && x == xPos[sNum] {
+					sprite.active = true
+					sprite.sr.Start()
+				} else {
+					continue
+				}
+			}
+			if sprite.sr.Empty() {
+				sprite.active = false
+				continue
+			}
+			var pixel uint8
+			if sprite.halted {
+				pixel = sprite.sr.Pixel()
+			} else {
+				pixel = sprite.sr.Step(pxMultiColor, expandH)
+			}
+			if pixel != 0 {
+				colors[2] = sp.mXc[sNum]
+				if sprite.Draw(x, colors[pixel], behind) && inDisplay {
+					sp.textBuffer.Set(vcIndex, '*')
+				}
 			}
 		}
 
-		if sprite.IsActive() {
-			sp.spritesActive |= sprite.Mask()
+		// Write-back singolo in memoria
+		if sprite.active {
+			sp.spritesActive |= mask
 		} else {
-			sp.spritesActive &^= sprite.Mask()
+			sp.spritesActive &^= mask
 		}
 	}
 }
