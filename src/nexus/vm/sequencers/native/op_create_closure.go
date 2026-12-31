@@ -59,9 +59,20 @@ func (op *OpCreateClosure) Execute(decoder *handler.Decoder) {
 	var required []objects.IObject
 	if reqIndices := fn.FreeIndices(); len(reqIndices) > 0 {
 		required = make([]objects.IObject, len(reqIndices))
+		// A free variable is either a local of the creating frame (its cell,
+		// index >= 0) or a free variable of the creating closure itself
+		// (nested closures, index encoded as -(free+1)): the cell is shared.
 		for idx, freeObjIndex := range reqIndices {
-			obj := op.vm.StackPeekBP(uint(freeObjIndex))
-			required[idx] = obj
+			if freeObjIndex < 0 {
+				cell := op.vm.FrameFreeVarsIndex(uint(-freeObjIndex - 1))
+				if cell == nil {
+					op.vm.Shutdown(fmt.Errorf("free variable %d not found", -freeObjIndex-1))
+					return
+				}
+				required[idx] = cell
+				continue
+			}
+			required[idx] = op.vm.StackPeekBP(uint(freeObjIndex))
 		}
 	}
 	cl := op.vm.CreateClosure(fn, required)

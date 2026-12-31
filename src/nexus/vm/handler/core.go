@@ -332,7 +332,7 @@ func (v *Core) Call(value objects.IObject, async bool, spread bool, numArgs int)
 			v.stack.DecrementCount(uint(numArgs) + 1)
 			v.createCoreSignal(v.id, ce, args)
 		} else {
-			v.prepareForCall(ce, numArgs)
+			v.prepareForCall(ce, numArgs, true)
 		}
 	default:
 		args := v.stack.PeekArray(uint(numArgs))
@@ -472,7 +472,7 @@ func (v *Core) unwindPanic(value objects.IObject) {
 	if v.currFrame.HasDeferredCalls() {
 		if deferredCall := v.currFrame.DeferredPop(); deferredCall != nil {
 			// Prepare frame for deferred call
-			deferredFrame := v.prepareForCall(deferredCall, 0)
+			deferredFrame := v.prepareForCall(deferredCall, 0, false)
 			// Mark as returning to an unwinding parent frame (empty return values on recovery)
 			deferredFrame.SaveParentReturnValues([]objects.IObject{})
 			return
@@ -504,7 +504,7 @@ func (v *Core) Return(returnValues []objects.IObject) {
 	if v.currFrame.HasDeferredCalls() {
 		if deferredCall := v.currFrame.DeferredPop(); deferredCall != nil {
 			// Prepare a frame for 'defer' call but don't execute it yet.
-			deferredFrame := v.prepareForCall(deferredCall, 0)
+			deferredFrame := v.prepareForCall(deferredCall, 0, false)
 			// Save return values of the current frame (parent) in a new 'defer' call frame. This creates the chain link.
 			deferredFrame.SaveParentReturnValues(returnValues)
 			// Break function. Core will execute the 'defer' call in the next cycle.
@@ -536,6 +536,7 @@ func (v *Core) returnApply(returnValues []objects.IObject) {
 	shutdown := false
 	prevIp := v.currFrame.SavedIP()
 	leavingFrameBasePointer := v.currFrame.BasePointer()
+	leavingCalleeSlot := v.currFrame.CalleeSlot()
 	leavingFrameId := v.currFrame.Id()
 
 	// Function arguments belong to the caller and should not be released when the function ends.
@@ -570,7 +571,13 @@ func (v *Core) returnApply(returnValues []objects.IObject) {
 		shutdown = true
 	}
 
-	v.stack.SetStackPointer(uint(leavingFrameBasePointer))
+	// Drop the frame and, for a frame opened by a call, the callee object below it:
+	// the results take its place, on top of whatever the caller had pending.
+	newSp := leavingFrameBasePointer
+	if leavingCalleeSlot {
+		newSp--
+	}
+	v.stack.SetStackPointer(uint(newSp))
 
 	if lRet := len(returnValues); lRet > 0 {
 		for i := lRet - 1; i >= 0; i-- {
@@ -630,7 +637,7 @@ func (v *Core) Initialize(runningIndex int, mainFn *objects.Func, args []objects
 	v.Reset()
 	v.runningIndex = runningIndex
 	v.currFrame = v.frames.Head()
-	v.currFrame.Bind(v.ip, mainFn, 0)
+	v.currFrame.Bind(v.ip, mainFn, 0, false)
 	v.stack.SetStackPointer(uint(v.currFrame.NumLocals()))
 	if v.currFrame.NumParameters() != len(args) {
 		return fmt.Errorf("[%s] wrong number of arguments provided: want=%d, got=%d", mainFn.Name(), v.currFrame.NumParameters(), len(args))
@@ -668,21 +675,20 @@ func (v *Core) Execute() {
 // callCompiled sets up a new execution frame for a compiled function and manages stack allocation for local variables.
 // Callee specifies the compiled function to be executed, and numArgs determines the number of arguments passed.
 // It reserves stack space for all local variables and adjusts the instruction pointer accordingly.
-func (v *Core) prepareForCall(callee *objects.Func, numArgs int) *Frame {
-	// 1. Calculate the new basePointer safely, anchoring it to the caller's frame.
-	//	The new "floor" begins exactly where the caller's local variable space ends.
-	bp := v.currFrame.BasePointer() + v.currFrame.NumLocals()
+func (v *Core) prepareForCall(callee *objects.Func, numArgs int, calleeSlot bool) *Frame {
+	// 1. The new frame starts at its arguments, which are already on top of the stack.
+	//	Anchoring it to the caller's locals instead would overwrite the operands the
+	//	caller still has pending (e.g. fmt.Println(f() + 1), a() != 1 || b() != 2).
+	bp := int(v.stack.StackPointer()) - numArgs
 
-	v.stack.CopyOffset(uint(bp), uint(numArgs))
-
-	// 3. Advance to the next frame
+	// 2. Advance to the next frame
 	v.currFrame = v.frames.Current()
 	v.frames.MoveNext()
 
-	// 4. Bind the new frame to function and correct basePointer
-	v.currFrame.Bind(v.GetIp(), callee, bp)
+	// 3. Bind the new frame to function and basePointer
+	v.currFrame.Bind(v.GetIp(), callee, bp, calleeSlot)
 
-	// 5. Set stack pointer to include arguments and space for new locals
+	// 4. Set stack pointer to include arguments and space for new locals
 	v.stack.SetStackPointer(uint(bp + numArgs + callee.NumLocals()))
 	v.ReseIp()
 

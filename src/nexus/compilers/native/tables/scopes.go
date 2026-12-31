@@ -202,6 +202,67 @@ func (c *Scopes) SymbolCount() int {
 	return c.symbolTable.Count()
 }
 
+// SetCaptured marks the names shared by reference by the function being
+// compiled (see SymbolTable.SetCaptured). Call it right after Enter, before
+// the parameters are defined.
+func (c *Scopes) SetCaptured(names map[string]bool) {
+	c.symbolTable.SetCaptured(names)
+}
+
+// SymbolBoxParams moves every boxed parameter into a cell at function
+// entry. The cell goes in a hidden local and the parameter symbol is
+// re-pointed to it: the argument slot is left untouched, since it belongs
+// to the caller.
+func (c *Scopes) SymbolBoxParams(p token.Pos, params []*Symbol) error {
+	for _, s := range params {
+		if !s.boxed {
+			continue
+		}
+		hidden, err := c.SymbolDefineUnique("__box_param_" + s.Name())
+		if err != nil {
+			return err
+		}
+		if _, err = c.SymbolEmit(p, native.OpLocalGetId, s.Index()); err != nil {
+			return err
+		}
+		if _, err = c.SymbolEmit(p, native.OpLocalBoxDefineId, hidden.Index()); err != nil {
+			return err
+		}
+		if _, err = c.SymbolEmit(p, native.OpPopId); err != nil {
+			return err
+		}
+		s.index = hidden.Index()
+		s.boxReady = true
+	}
+	return nil
+}
+
+// SymbolEmitAddress emits the code pushing the address of the variable s
+// (&s). A boxed local yields its cell, so every &s and every closure share
+// the same location.
+func (c *Scopes) SymbolEmitAddress(p token.Pos, s *Symbol) error {
+	var op opcodes.OpcodeId
+	switch s.Scope() {
+	case LocalScope:
+		if s.boxed {
+			if !s.boxReady {
+				return fmt.Errorf("address of variable %s before its definition", s.Name())
+			}
+			op = native.OpLocalGetId // the slot holds the cell itself
+		} else {
+			op = native.OpLocalPtrGetId
+		}
+	case FreeScope:
+		op = native.OpFreePtrGetId
+	case GlobalScope:
+		op = native.OpGlobalPtrGetId
+	default:
+		return fmt.Errorf("cannot take the address of a unknown scope")
+	}
+	_, err := c.SymbolEmit(p, op, s.Index())
+	return err
+}
+
 // SymbolFree returns a slice of indices representing the free symbols defined in the current symbol table.
 func (c *Scopes) SymbolFree() []int {
 	return c.symbolTable.FreeSymbols()
@@ -281,6 +342,10 @@ func (c *Scopes) SymbolEmitDefine(p token.Pos, s *Symbol) error {
 		op = native.OpGlobalDefineId
 	case LocalScope:
 		op = native.OpLocalDefineId
+		if s.boxed {
+			op = native.OpLocalBoxDefineId // a new variable: a new cell
+			s.boxReady = true
+		}
 	default:
 		return fmt.Errorf("unsupported symbol scope: %v", s.Scope())
 	}
@@ -301,6 +366,13 @@ func (c *Scopes) SymbolEmitSet(p token.Pos, s *Symbol) error {
 		op = native.OpGlobalSetId
 	case LocalScope:
 		op = native.OpLocalSetId
+		if s.boxed {
+			op = native.OpLocalBoxSetId
+			if !s.boxReady { // first store without a definition: create the cell
+				op = native.OpLocalBoxDefineId
+				s.boxReady = true
+			}
+		}
 	case FreeScope:
 		op = native.OpFreeSetId
 	default:
@@ -324,6 +396,9 @@ func (c *Scopes) SymbolEmitGet(p token.Pos, s *Symbol) error {
 		op = native.OpGlobalGetId
 	case LocalScope:
 		op = native.OpLocalGetId
+		if s.boxed {
+			op = native.OpLocalBoxGetId
+		}
 	case FreeScope:
 		op = native.OpFreeGetId
 	default:

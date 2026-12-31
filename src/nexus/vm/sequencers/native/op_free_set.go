@@ -46,14 +46,16 @@ func (op *OpFreeSet) Bind(vm handler.IVM) error {
 // Execute increments the instruction pointer, retrieves a free variable index, and sets its value from the stack.
 func (op *OpFreeSet) Execute(decoder *handler.Decoder) {
 	freeIndex := decoder.Operand(0)
-	o := op.vm.StackPop()
+	// Peek, like OpLocalSet/OpGlobalSet: the compiler pops the value after
+	// every set. Popping here too made the stack pointer underflow the
+	// closure frame, so the next push overwrote the caller's locals.
+	o := op.vm.StackPeek()
 	freeObj := op.vm.FrameFreeVarsIndex(uint(freeIndex))
 	if freeObj == nil {
 		op.vm.Shutdown(fmt.Errorf("free variable %d not found", freeIndex))
 		return
 	}
 	op.vm.Factory().SetPointer(freeObj, o)
-	//freeObj.SetValue(o)
 }
 
 // Compile generates the compiled representation of the OpFreePtrGet operation or returns an unimplemented error.

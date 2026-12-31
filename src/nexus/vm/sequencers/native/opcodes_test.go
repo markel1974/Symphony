@@ -702,10 +702,12 @@ func TestOpJumpIndirect(t *testing.T) {
 func TestOpCallAndReturn(t *testing.T) {
 	tc := newTestCore(t)
 	// Build a tiny callee that returns its argument + 1, call it from main.
-	// Callee body: local 0 is the param. push const 1; arithmetic add; return 1.
+	// Callee body: local 0 is the param. push local 0; push const 1; arithmetic add; return 1.
+	param := tc.compile(OpLocalGetId, 0)
 	one := tc.pushConst(1)
 	add := tc.compile(OpArithmeticId, int(objects.OperatorAdd))
-	calleeBody := append(one, add...)
+	calleeBody := append(param, one...)
+	calleeBody = append(calleeBody, add...)
 	calleeBody = append(calleeBody, tc.compile(OpReturnId, 1)...)
 
 	callee, _ := tc.gk.NewFunc(

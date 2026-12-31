@@ -368,6 +368,35 @@ func (c *Declarations) Ident(node *ast.Ident) error {
 	return nil
 }
 
+// declaredResultTypes returns the result types of a call to a function declared at
+// package level and called by name (f(...), or Max[int](...)), nil otherwise. A
+// variable's ReturnTypes hold its own type, not the results of calling it.
+func (c *Declarations) declaredResultTypes(call *ast.CallExpr) []string {
+	fun := call.Fun
+	for {
+		paren, ok := fun.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		fun = paren.X
+	}
+	switch t := fun.(type) {
+	case *ast.IndexExpr:
+		fun = t.X
+	case *ast.IndexListExpr:
+		fun = t.X
+	}
+	ident, ok := fun.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	symbol, ok := c.scopes.SymbolResolve(ident.Name)
+	if !ok || symbol.Scope() != tables.GlobalScope || c.functionTables.GetByName(ident.Name) == nil {
+		return nil
+	}
+	return symbol.ReturnTypes()
+}
+
 // AssignStmt processes an assignment statement, validating and compiling both the left-hand and right-hand sides.
 func (c *Declarations) AssignStmt(node *ast.AssignStmt) error {
 	type rhs struct {
@@ -388,15 +417,16 @@ func (c *Declarations) AssignStmt(node *ast.AssignStmt) error {
 		if err := c.compile(node.Rhs[0]); err != nil {
 			return err
 		}
-		targetIdent := tables.GetIdent(rhsType.Fun)
-		if targetIdent == nil {
-			return tables.NewCompilerError(c.fileSet, node, "function type not found")
-		}
-		var returnTypes []string
-		if symbol, ok := c.scopes.SymbolResolve(targetIdent.Name); ok {
-			returnTypes = symbol.ReturnTypes()
-		} else {
-			returnTypes = []string{tables.InterfaceDefinition}
+		returnTypes := c.declaredResultTypes(rhsType)
+		if len(returnTypes) == 0 {
+			// Callee without a known signature: a function value held in a variable
+			// (g := func() int {...}; y := g()), fs[i](), mk()(), methods, package
+			// functions. The source is valid Go, so the call yields exactly as many
+			// values as the left-hand side.
+			returnTypes = make([]string, len(node.Lhs))
+			for idx := range returnTypes {
+				returnTypes[idx] = tables.InterfaceDefinition
+			}
 		}
 		rhsContainer = make([]*rhs, len(returnTypes))
 		for idx := range rhsContainer {
@@ -1130,7 +1160,10 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 			// Try to use the fast path for simple receivers (e.g. myVar.Field)
 
 			if receiverIdent := tables.GetIdent(lhs.X); receiverIdent != nil {
-				if symbol, ok := c.scopes.SymbolResolve(receiverIdent.Name); ok {
+				// The fast path assigns into the slot of a plain local or a
+				// global; free and boxed locals (cells) take the general path.
+				if symbol, ok := c.scopes.SymbolResolve(receiverIdent.Name); ok &&
+					((symbol.Scope() == tables.LocalScope && !symbol.Boxed()) || symbol.Scope() == tables.GlobalScope) {
 					// It's a known symbol, use specific Op...SelSet opcodes
 					// RHS value is already on stack, leave it there push the field name as key.
 					lhsFieldName := lhs.Sel.Name

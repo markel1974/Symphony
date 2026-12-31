@@ -263,6 +263,12 @@ func (o *Func) FreeSet(frameId int, required []IObject) error {
 		if err != nil {
 			return err
 		}
+		// A shared cell (boxed local, or free variable of the creating
+		// closure) is referenced by the closure too: it must outlive the
+		// frame that created it.
+		if freeObjPtr == obj && obj.Frame() != FrameStatic {
+			obj.AddRef()
+		}
 		o.free[idx] = freeObjPtr
 	}
 	return nil

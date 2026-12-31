@@ -16,6 +16,7 @@ type Frame struct {
 	freeVars             []*objects.ObjectPointer
 	savedIp              uint
 	basePointer          int
+	calleeSlot           bool // the callee object sits at basePointer-1 (frame opened by a call)
 	instructions         *opcodes.Instructions
 	deferredCalls        []*objects.Func
 	savedReturnValues    []objects.IObject
@@ -43,9 +44,12 @@ func (f *Frame) Id() int {
 }
 
 // Bind initializes the frame with the given instruction pointer, compiled function, and base pointer values.
-func (f *Frame) Bind(startIp uint, compiledFunction *objects.Func, basePointer int) {
+// calleeSlot reports whether the callee object occupies the slot just below basePointer (a frame opened by
+// a call): returning then pops it too, so the results replace it as in any stack machine.
+func (f *Frame) Bind(startIp uint, compiledFunction *objects.Func, basePointer int, calleeSlot bool) {
 	f.savedIp = startIp
 	f.basePointer = basePointer
+	f.calleeSlot = calleeSlot
 	f.compiledFunction = compiledFunction
 	f.instructions = f.compiledFunction.Instructions()
 	f.freeVars = f.compiledFunction.Free()
@@ -112,6 +116,11 @@ func (f *Frame) FreeVarsIndex(idx uint) *objects.ObjectPointer {
 // SavedIP retrieves the current instruction pointer (ip) of the frame, indicating the execution position in bytecode.
 func (f *Frame) SavedIP() uint {
 	return f.savedIp
+}
+
+// CalleeSlot reports whether the callee object sits just below the base pointer (frame opened by a call).
+func (f *Frame) CalleeSlot() bool {
+	return f.calleeSlot
 }
 
 // BasePointer retrieves the base pointer value of the current frame, indicating the starting position of its variables.

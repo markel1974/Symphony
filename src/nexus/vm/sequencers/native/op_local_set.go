@@ -47,13 +47,10 @@ func (op *OpLocalSet) Bind(vm handler.IVM) error {
 // Execute updates a local variable in the current frame using the stack's top value and the local index from instructions.
 func (op *OpLocalSet) Execute(decoder *handler.Decoder) {
 	localIndex := decoder.Operand(0)
-	val := op.vm.StackPeek()
-	obj := op.vm.StackPeekBP(uint(localIndex))
-	if freeObj, ok := obj.(*objects.ObjectPointer); ok {
-		op.vm.Factory().SetPointer(freeObj, val)
-	} else {
-		op.vm.StackSetBP(uint(localIndex), val)
-	}
+	// The slot is rebound: a pointer held by the variable is a value like any
+	// other (p = &y must not write through the previous pointer). Locals
+	// shared by reference live in a cell and use OpLocalBoxSet.
+	op.vm.StackSetBP(uint(localIndex), op.vm.StackPeek())
 }
 
 // Compile generates the compiled representation of the OpLocalSet operation or returns an unimplemented error.

@@ -132,7 +132,7 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 		}
 
 		// Resolve the channel from the frame's local slot.
-		chObj := op.vm.StackPeekBP(caseLocalIdx(off))
+		chObj := localValue(op.vm.StackPeekBP(caseLocalIdx(off)))
 		ch, chOk := chObj.(*objects.Chan)
 		if !chOk || ch == nil {
 			// Not a valid channel; treat as not ready.
@@ -190,7 +190,7 @@ func (op *OpSelect) Execute(decoder *handler.Decoder) {
 		if isDefault {
 			continue
 		}
-		chObj := op.vm.StackPeekBP(caseLocalIdx(off))
+		chObj := localValue(op.vm.StackPeekBP(caseLocalIdx(off)))
 		ch, chOk := chObj.(*objects.Chan)
 		if !chOk || ch == nil {
 			continue

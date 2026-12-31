@@ -195,6 +195,17 @@ const (
 	// OpSelectId represents an operation for selecting among multiple channel operations in a virtual machine context.
 	OpSelectId
 
+	// OpLocalBoxDefineId defines a boxed local: a new cell holding the value
+	// on top of the stack goes in the slot (the value stays on the stack).
+	OpLocalBoxDefineId
+
+	// OpLocalBoxSetId stores the value on top of the stack in the cell of a
+	// boxed local (the value stays on the stack).
+	OpLocalBoxSetId
+
+	// OpLocalBoxGetId pushes the value held by the cell of a boxed local.
+	OpLocalBoxGetId
+
 	// OpUnknownId represents an undefined and latest opcode in the instruction set
 	OpUnknownId
 )

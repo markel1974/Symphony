@@ -143,14 +143,24 @@ func (c *Functions) funcBodyCompile(fd *tables.FunctionDescription) error {
 	if err := c.scopes.Enter(tables.UnknownScope, fd.Name); err != nil {
 		return err
 	}
+	// Locals shared by reference (closures, &x) live in cells.
+	c.scopes.SetCaptured(capturedNames(node.Body))
 	// Define symbols for method receivers (if present)
 	if node.Recv != nil && len(node.Recv.List) > 0 {
-		if _, err := c.functionTable.SymbolsFromFields(node.Recv); err != nil {
+		recv, err := c.functionTable.SymbolsFromFields(node.Recv)
+		if err != nil {
+			return err
+		}
+		if err = c.scopes.SymbolBoxParams(node.Pos(), recv); err != nil {
 			return err
 		}
 	}
 	// Define symbols for input parameters
-	if _, err := c.functionTable.SymbolsFromFields(node.Type.Params); err != nil {
+	params, err := c.functionTable.SymbolsFromFields(node.Type.Params)
+	if err != nil {
+		return err
+	}
+	if err = c.scopes.SymbolBoxParams(node.Pos(), params); err != nil {
 		return err
 	}
 	if err := c.compile(node.Body); err != nil {
@@ -243,6 +253,15 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 		}
 		if call, isCall := arg.(*ast.CallExpr); isCall {
 			if err := c.compile(call); err != nil {
+				return err
+			}
+			if err := createTmpSymbol(arg, "__temp_call", tmpSymbolMap); err != nil {
+				return err
+			}
+		} else if lit, isMethodValue := methodValue(c.scopes, arg); isMethodValue {
+			// A method value compiles to a binder call: hoist it like any
+			// nested call, a callee frame must not start above pending args.
+			if err := c.compile(lit); err != nil {
 				return err
 			}
 			if err := createTmpSymbol(arg, "__temp_call", tmpSymbolMap); err != nil {
@@ -343,6 +362,10 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 		// The runtime representation is type-erased, so the base name resolved
 		// by GetFuncName (already computed above) is the correct symbol.
 		funcSymbol, ok := c.scopes.SymbolResolve(funcName)
+		if ok && (funcDef == nil || funcSymbol.Scope() != tables.GlobalScope) {
+			// Not a declared function: an element of a slice/map of funcs, fs[i](...).
+			return c.callValue(node, tmpSymbolMap, emitArgs)
+		}
 		if !ok {
 			if err := c.imports.EmitInternal(node.Pos(), funcName); err != nil {
 				return tables.NewCompilerError(c.fileSet, node, "can't emit internal %s: %s", funcName, err.Error())
@@ -443,8 +466,26 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 		}
 		return tables.NewCompilerError(c.fileSet, node, "cannot call method on non-struct/non-interface type for '%s'", receiverSymbol.Name())
 	default:
-		return tables.NewCompilerError(c.fileSet, node, "unsupported function call type: %T", node.Fun)
+		// Any other callee expression yielding a function value: mk()(...), (f)(...).
+		return c.callValue(node, tmpSymbolMap, emitArgs)
 	}
+}
+
+// callValue compiles a call whose callee is an arbitrary expression evaluating to a
+// function value: the callee is pushed first, then the arguments, then OpCall.
+func (c *Functions) callValue(node *ast.CallExpr, tmpSymbolMap map[ast.Expr]*tables.Symbol,
+	emitArgs func([]ast.Expr, map[ast.Expr]*tables.Symbol) error) error {
+	if err := c.compile(node.Fun); err != nil {
+		return err
+	}
+	if err := emitArgs(node.Args, tmpSymbolMap); err != nil {
+		return err
+	}
+	spread := 0
+	if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args), spread); err != nil {
+		return err
+	}
+	return nil
 }
 
 // BlockStmt compiles each statement in the provided block and returns an error if any compilation step fails.
@@ -630,7 +671,13 @@ func (c *Functions) handleClosure(node *ast.FuncLit) (int, error) {
 		return -1, err
 	}
 	c.closureCounter++
-	if _, err := c.functionTable.SymbolsFromFields(node.Type.Params); err != nil {
+	// Locals shared by reference (nested closures, &x) live in cells.
+	c.scopes.SetCaptured(capturedNames(node.Body))
+	params, err := c.functionTable.SymbolsFromFields(node.Type.Params)
+	if err != nil {
+		return -1, err
+	}
+	if err = c.scopes.SymbolBoxParams(node.Pos(), params); err != nil {
 		return -1, err
 	}
 	if err := c.compile(node.Body); err != nil {

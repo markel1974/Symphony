@@ -29,6 +29,9 @@ type SymbolTable struct {
 	freeSymbols  []*Symbol
 	funcName     string
 	defaultScope SymbolScope
+	// captured holds the names the function body shares by reference
+	// (see SetCaptured): locals defined with one of these names are boxed.
+	captured map[string]bool
 }
 
 // NewSymbolTable initializes and returns a new instance of SymbolTable with an empty container and counter set to zero.
@@ -70,16 +73,30 @@ func (s *SymbolTable) Outer() *SymbolTable {
 	return s.outer
 }
 
-// FreeSymbols returns a slice of integers representing the indices of free symbols within the SymbolTable.
+// FreeSymbols returns, for every free symbol of the table, where the
+// enclosing function finds its cell when the closure is created: a local
+// slot index (>= 0) or, for a symbol that is itself free in the enclosing
+// function (nested closures), its free index encoded as -(index+1).
 func (s *SymbolTable) FreeSymbols() []int {
 	if len(s.freeSymbols) == 0 {
 		return []int{}
 	}
 	ret := make([]int, len(s.freeSymbols))
 	for idx, v := range s.freeSymbols {
-		ret[idx] = v.Index()
+		if v.Scope() == FreeScope {
+			ret[idx] = -(v.Index() + 1)
+		} else {
+			ret[idx] = v.Index()
+		}
 	}
 	return ret
+}
+
+// SetCaptured sets the names shared by reference by the function body
+// owning the table: every local later defined with one of these names is
+// boxed (lives in a cell shared with closures and pointers).
+func (s *SymbolTable) SetCaptured(names map[string]bool) {
+	s.captured = names
 }
 
 // Define creates a new Symbol with the given name, assigns it a scope and index, and stores it in the symbol table.
@@ -90,6 +107,7 @@ func (s *SymbolTable) Define(name string) (*Symbol, error) {
 	computedScope := s.computeScope(s.defaultScope)
 	index := len(s.definitions)
 	symbol := NewSymbol(false, name, index, computedScope)
+	symbol.boxed = computedScope == LocalScope && s.captured[name]
 	s.definitions = append(s.definitions, symbol)
 	s.symbols[name] = symbol
 	return symbol, nil

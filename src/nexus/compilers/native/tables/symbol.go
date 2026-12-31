@@ -17,6 +17,11 @@ type Symbol struct {
 	inputName     []string
 	returnTypes   []string
 	object        objects.IObject
+	// boxed marks a local shared by reference (captured by a closure or
+	// address-taken): its slot holds a cell, read and written through it.
+	boxed bool
+	// boxReady is set once code creating the cell has been emitted.
+	boxReady bool
 }
 
 // NewSymbol creates a new Symbol instance with the specified constant index, name, index, and scope.
@@ -122,6 +127,16 @@ func (s *Symbol) SetReturnTypes(t []string) {
 func (s *Symbol) SetInputTypes(name []string, kind []string) {
 	s.inputName = name
 	s.inputType = kind
+}
+
+// InputNames returns the names of the input parameters (receiver excluded).
+func (s *Symbol) InputNames() []string {
+	return s.inputName
+}
+
+// Boxed reports whether the symbol is a local living in a cell (see boxed).
+func (s *Symbol) Boxed() bool {
+	return s.boxed
 }
 
 // ReturnTypes retrieves the list of return types associated with the Symbol instance.

@@ -63,19 +63,8 @@ func (c *Expression) UnaryExpr(node *ast.UnaryExpr) error {
 			if !ok {
 				return tables.NewCompilerError(c.fileSet, node, "undefined variable: %s", operand.Name)
 			}
-			opcodeId := native.OpNullId
-			switch symbol.Scope() {
-			case tables.LocalScope:
-				opcodeId = native.OpLocalPtrGetId
-			case tables.FreeScope:
-				opcodeId = native.OpFreePtrGetId
-			case tables.GlobalScope:
-				opcodeId = native.OpGlobalPtrGetId
-			default:
-				return tables.NewCompilerError(c.fileSet, node, "cannot take the address of a unknown scope")
-			}
-			if _, err := c.scopes.SymbolEmit(node.Pos(), opcodeId, symbol.Index()); err != nil {
-				return err
+			if err := c.scopes.SymbolEmitAddress(node.Pos(), symbol); err != nil {
+				return tables.NewCompilerError(c.fileSet, node, err.Error())
 			}
 		case *ast.CompositeLit:
 			// literal (es. '&Home{...}').
@@ -181,6 +170,11 @@ func (c *Expression) SelectorExpr(node *ast.SelectorExpr) error {
 		receiverSymbol, ok := c.scopes.SymbolResolve(receiverIdent.Name)
 		if !ok {
 			return tables.NewCompilerError(c.fileSet, node, "[SelectorExpr] undefined variable: %s", receiverIdent.Name)
+		}
+		// Method value (recv.Method not called): a closure bound to the
+		// receiver evaluated now. A call recv.Method(...) never gets here.
+		if lit, isMethodValue := methodValue(c.scopes, node); isMethodValue {
+			return c.compile(lit)
 		}
 		if err := c.compile(node.X); err != nil {
 			return err
