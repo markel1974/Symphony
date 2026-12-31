@@ -55,24 +55,20 @@ func collectIdents(n ast.Node, names map[string]bool) {
 // of a struct-typed variable used without calling it) and, if so, returns
 // the expression implementing it (see methodValueLit). The result is a
 // call, so callers that require call-free operands must hoist it.
-func methodValue(scopes *tables.Scopes, expr ast.Expr) (ast.Expr, bool) {
+func methodValue(scopes *tables.Scopes, defs *tables.DefinitionTable, expr ast.Expr) (ast.Expr, bool) {
 	sel, ok := expr.(*ast.SelectorExpr)
 	if !ok {
 		return nil, false
 	}
-	recv, ok := sel.X.(*ast.Ident)
+	structName, ok := exprStructName(scopes, defs, sel.X)
 	if !ok {
 		return nil, false
 	}
-	recvSymbol, ok := scopes.SymbolResolve(recv.Name)
-	if !ok || !recvSymbol.IsStruct() || recvSymbol.IsInterface() {
-		return nil, false
-	}
-	method, ok := scopes.SymbolResolve(tables.GetMangledName(recvSymbol.StructName(), sel.Sel.Name))
+	method, ok := scopes.SymbolResolve(tables.GetMangledName(structName, sel.Sel.Name))
 	if !ok {
 		return nil, false
 	}
-	return methodValueLit(sel.Pos(), sel.X, recvSymbol.StructName(), sel.Sel.Name,
+	return methodValueLit(sel.Pos(), sel.X, structName, sel.Sel.Name,
 		len(method.InputNames()), len(method.ReturnTypes()) > 0), true
 }
 

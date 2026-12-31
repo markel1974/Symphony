@@ -72,6 +72,9 @@ func (op *OpCallInterface) Execute(decoder *handler.Decoder) {
 			return
 		}
 		value = io
+	default:
+		op.vm.Shutdown(fmt.Errorf("method '%s' called on non-interface value of type '%s'", methodNameObj.AsString(), interfaceObj.TypeName()))
+		return
 	}
 	op.vm.StackSetSP(uint(offset), value)
 	hasSpread := spread > 0

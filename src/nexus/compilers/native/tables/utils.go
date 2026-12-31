@@ -250,7 +250,10 @@ func GetReceivers(result *ast.FieldList) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		ret = append(ret, rec)
+		// Named results may share a type: (a, b int) is two results.
+		for n := max(1, len(res.Names)); n > 0; n-- {
+			ret = append(ret, rec)
+		}
 	}
 	return ret, nil
 }

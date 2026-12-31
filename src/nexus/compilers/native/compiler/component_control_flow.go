@@ -55,6 +55,15 @@ func (c *ControlFlow) Finalize() error {
 
 // IfStmt compiles an if statement, handling both 'then' and optional 'else' blocks with associated bytecode instructions.
 func (c *ControlFlow) IfStmt(node *ast.IfStmt) error {
+	// The if statement is a block: its init (if x := f(); x > 0) is scoped to the
+	// condition, the body and the else branches.
+	c.scopes.BlockEnter()
+	defer c.scopes.BlockLeave()
+	if node.Init != nil {
+		if err := c.compile(node.Init); err != nil {
+			return tables.NewCompilerError(c.fileSet, node, err.Error())
+		}
+	}
 	if err := c.compile(node.Cond); err != nil {
 		return tables.NewCompilerError(c.fileSet, node, err.Error())
 	}
@@ -148,6 +157,13 @@ func (c *ControlFlow) BranchStmt(node *ast.BranchStmt) error {
 // SwitchStmt processes a given *ast.SwitchStmt node, handles scopes, and generates bytecode for a switch statement.
 // It manages compilation of the switch tag, case clauses, default clause, and handles necessary jump instructions.
 func (c *ControlFlow) SwitchStmt(node *ast.SwitchStmt) error {
+	c.scopes.BlockEnter()
+	defer c.scopes.BlockLeave()
+	if node.Init != nil {
+		if err := c.compile(node.Init); err != nil {
+			return tables.NewCompilerError(c.fileSet, node, err.Error())
+		}
+	}
 	scope, scopeErr := c.scopes.Current()
 	if scopeErr != nil {
 		return tables.NewCompilerError(c.fileSet, node, scopeErr.Error())
@@ -215,11 +231,14 @@ func (c *ControlFlow) SwitchStmt(node *ast.SwitchStmt) error {
 			}
 			jumpsToNextCase = append(jumpsToNextCase, jumpPos)
 			// 5. Compile case body
+			c.scopes.BlockEnter() // each clause is a block
 			for _, stmt := range clause.Body {
 				if err = c.compile(stmt); err != nil {
+					c.scopes.BlockLeave()
 					return tables.NewCompilerError(c.fileSet, node, err.Error())
 				}
 			}
+			c.scopes.BlockLeave()
 			// 6. add jump to end of switch (Go has no fall-through)
 			endJumpPos, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
 			if err != nil {
@@ -238,11 +257,14 @@ func (c *ControlFlow) SwitchStmt(node *ast.SwitchStmt) error {
 		}
 	}
 	if defaultClause != nil {
+		c.scopes.BlockEnter() // each clause is a block
 		for _, stmt := range defaultClause.Body {
 			if err := c.compile(stmt); err != nil {
+				c.scopes.BlockLeave()
 				return tables.NewCompilerError(c.fileSet, node, err.Error())
 			}
 		}
+		c.scopes.BlockLeave()
 	}
 	// 8. Final back-patch: update all jumps to end
 	afterSwitchPos := scope.InstructionsLen()
@@ -321,11 +343,14 @@ func (c *ControlFlow) TypeSwitchStmt(node *ast.TypeSwitchStmt) error {
 		if err = c.scopes.SymbolEmitSetAndPop(node.Pos(), caseVarSymbol); err != nil {
 			return tables.NewCompilerError(c.fileSet, node, err.Error())
 		}
+		c.scopes.BlockEnter() // each clause is a block
 		for _, stmt := range clause.Body {
 			if err = c.compile(stmt); err != nil {
+				c.scopes.BlockLeave()
 				return tables.NewCompilerError(c.fileSet, node, err.Error())
 			}
 		}
+		c.scopes.BlockLeave()
 		// 1. Before leaving the scope, save the last instruction generated within it.
 		innerScope, err := c.scopes.Current()
 		if err != nil {
@@ -371,11 +396,14 @@ func (c *ControlFlow) TypeSwitchStmt(node *ast.TypeSwitchStmt) error {
 
 	// Compile 'default' if exists
 	if defaultClause := c.findDefault(node.Body); defaultClause != nil {
+		c.scopes.BlockEnter() // each clause is a block
 		for _, stmt := range defaultClause.Body {
 			if err := c.compile(stmt); err != nil {
+				c.scopes.BlockLeave()
 				return tables.NewCompilerError(c.fileSet, node, err.Error())
 			}
 		}
+		c.scopes.BlockLeave()
 	}
 
 	// Final back-patching of all jumps to end
@@ -419,6 +447,8 @@ func (c *ControlFlow) findDefault(list *ast.BlockStmt) *ast.CaseClause {
 // performs no channel operations itself. If no case is ready and a default exists,
 // the default body is selected. Otherwise the core blocks on all case channels.
 func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
+	c.scopes.BlockEnter()
+	defer c.scopes.BlockLeave()
 	scope, err := c.scopes.Current()
 	if err != nil {
 		return tables.NewCompilerError(c.fileSet, node, err.Error())
@@ -546,11 +576,14 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 
 		if cases[i].isDefault {
 			// Default case: just compile the body statements (no communication)
+			c.scopes.BlockEnter() // each clause is a block
 			for _, stmt := range clause.Body {
 				if err := c.compile(stmt); err != nil {
+					c.scopes.BlockLeave()
 					return tables.NewCompilerError(c.fileSet, clause, err.Error())
 				}
 			}
+			c.scopes.BlockLeave()
 		} else if cases[i].isSend {
 			// Send case: push channel, push value, OpChanSend.
 			// OpChanSend pops the value first (top of stack), then the channel,
@@ -571,11 +604,14 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 				return tables.NewCompilerError(c.fileSet, clause, err.Error())
 			}
 			// Compile any additional body statements
+			c.scopes.BlockEnter() // each clause is a block
 			for _, stmt := range clause.Body {
 				if err := c.compile(stmt); err != nil {
+					c.scopes.BlockLeave()
 					return tables.NewCompilerError(c.fileSet, clause, err.Error())
 				}
 			}
+			c.scopes.BlockLeave()
 		} else {
 			// Receive case: push channel, OpChanRecv, bind to case variable
 			// Push the channel
@@ -605,11 +641,14 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 				}
 			}
 			// Compile any additional body statements
+			c.scopes.BlockEnter() // each clause is a block
 			for _, stmt := range clause.Body {
 				if err := c.compile(stmt); err != nil {
+					c.scopes.BlockLeave()
 					return tables.NewCompilerError(c.fileSet, clause, err.Error())
 				}
 			}
+			c.scopes.BlockLeave()
 		}
 
 		// Emit unconditional jump to end of select (placeholder, back-patched later).

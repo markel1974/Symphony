@@ -48,8 +48,9 @@ func (c *Declarations) Setup(fileSet *token.FileSet, compile func(node ast.Node)
 	stringConst := c.constants.AddOrGet("$_default_string", c.gk.NewString(objects.FrameStatic, ""))
 	c.initRef = map[string]int{
 		"bool": boolConst,
-		"int":  intConst, "int32": intConst, "int64": intConst,
-		"uint": intConst, "uint32": intConst, "uint64": intConst,
+		"int":  intConst, "int8": intConst, "int16": intConst, "int32": intConst, "int64": intConst,
+		"uint": intConst, "uint8": intConst, "uint16": intConst, "uint32": intConst, "uint64": intConst,
+		"uintptr": intConst, "byte": intConst,
 		"float": floatConst, "float32": floatConst, "float64": floatConst,
 		"char": charConst, "rune": charConst,
 		"string": stringConst,
@@ -123,7 +124,9 @@ func (c *Declarations) TypeSpec(node *ast.TypeSpec) error {
 			for _, field := range t.Fields.List {
 				// NAME RESOLUTION (Deep Search)
 				var baseStructName string
-				if ident := tables.GetIdent(field.Type); ident != nil {
+				if _, isFunc := field.Type.(*ast.FuncType); isFunc {
+					baseStructName = tables.FuncDefinition
+				} else if ident := tables.GetIdent(field.Type); ident != nil {
 					baseStructName = ident.Name
 				} else {
 					return fmt.Errorf("unsupported type: %v", field.Type)
@@ -178,6 +181,9 @@ func (c *Declarations) ValueSpec(node *ast.ValueSpec) error {
 				return tables.NewCompilerError(c.fileSet, node, "too few values for %s", name.Name)
 			}
 			if err := c.compile(node.Values[i]); err != nil {
+				return err
+			}
+			if err := emitValueCopy(c.scopes, node.Pos(), node.Values[i]); err != nil {
 				return err
 			}
 			symbol, err := c.scopes.SymbolDefine(name.Name)
@@ -286,6 +292,12 @@ func (c *Declarations) ValueSpec(node *ast.ValueSpec) error {
 					return err
 				}
 			}
+		} else if typeIdent, isIdent := node.Type.(*ast.Ident); isIdent && !symbol.IsInterface() {
+			// basic type: its zero value (0, "", false); nil for anything unknown
+			if err = c.emitEmbedded(node.Pos(), typeIdent.Name); err != nil {
+				return err
+			}
+			c.definitionTable.TypeAssign(symbol, typeIdent.Name)
 		} else {
 			if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpNullId); err != nil {
 				return err
@@ -455,8 +467,15 @@ func (c *Declarations) AssignStmt(node *ast.AssignStmt) error {
 			return tables.NewCompilerError(c.fileSet, node, "invalid number of values to assign")
 		}
 		rhsContainer = make([]*rhs, len(node.Rhs))
-		for i := len(node.Rhs) - 1; i >= 0; i-- {
+		// Left to right, as in Go: the last value ends on top of the stack, where
+		// the assignment loop below (last variable first) expects it, as for the
+		// results of a call.
+		for i := 0; i < len(node.Rhs); i++ {
 			if err := c.compile(node.Rhs[i]); err != nil {
+				return err
+			}
+			// a struct is assigned by value
+			if err := emitValueCopy(c.scopes, node.Pos(), node.Rhs[i]); err != nil {
 				return err
 			}
 			rhsContainer[i] = &rhs{node: node.Rhs[i], returnType: ""}
@@ -490,6 +509,9 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 			if err := c.compile(elt); err != nil {
 				return err
 			}
+			if err := emitValueCopy(c.scopes, node.Pos(), elt); err != nil {
+				return err
+			}
 		}
 		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCreateArrayId, len(node.Elts)); err != nil {
 			return err
@@ -519,6 +541,14 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 				if err = c.compile(fieldNode); err != nil {
 					return err
 				}
+				if valueExpr, isExpr := fieldNode.(ast.Expr); isExpr {
+					if err = emitValueCopy(c.scopes, node.Pos(), valueExpr); err != nil {
+						return err
+					}
+				}
+				if err = c.wrapInterfaceField(node.Pos(), field, fieldNode); err != nil {
+					return err
+				}
 			} else {
 				if err = c.emitEmbedded(node.Pos(), field.FieldBase()); err != nil {
 					return err
@@ -536,7 +566,11 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 		return nil
 	case *ast.ArrayType:
 		for _, elt := range node.Elts {
+			elt = withElidedType(elt, val.Elt)
 			if err := c.compile(elt); err != nil {
+				return err
+			}
+			if err := emitValueCopy(c.scopes, node.Pos(), elt); err != nil {
 				return err
 			}
 		}
@@ -547,10 +581,14 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 	case *ast.MapType:
 		for _, elt := range node.Elts {
 			kve := elt.(*ast.KeyValueExpr)
-			if err := c.compile(kve.Key); err != nil {
+			if err := c.compile(withElidedType(kve.Key, val.Key)); err != nil {
 				return err
 			}
-			if err := c.compile(kve.Value); err != nil {
+			value := withElidedType(kve.Value, val.Value)
+			if err := c.compile(value); err != nil {
+				return err
+			}
+			if err := emitValueCopy(c.scopes, node.Pos(), value); err != nil {
 				return err
 			}
 		}
@@ -589,6 +627,14 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 				if err = c.compile(fieldNode); err != nil {
 					return err
 				}
+				if valueExpr, isExpr := fieldNode.(ast.Expr); isExpr {
+					if err = emitValueCopy(c.scopes, node.Pos(), valueExpr); err != nil {
+						return err
+					}
+				}
+				if err = c.wrapInterfaceField(node.Pos(), field, fieldNode); err != nil {
+					return err
+				}
 			} else {
 				if err = c.emitEmbedded(node.Pos(), field.FieldBase()); err != nil {
 					return err
@@ -609,12 +655,33 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 	}
 }
 
+// wrapInterfaceField wraps the value just compiled for an interface-typed field of
+// a struct literal (Holder{g: &impl}) into an interface object, as an assignment
+// to an interface variable does. Values already of interface type (or of unknown
+// type) are left as they are.
+func (c *Declarations) wrapInterfaceField(pos token.Pos, field tables.IStructField, value ast.Node) error {
+	_, container, kind := field.Options()
+	if container != "" || kind != "interface" {
+		return nil
+	}
+	expr, ok := value.(ast.Expr)
+	if !ok {
+		return nil
+	}
+	structName, ok := valueStructName(c.scopes, c.definitionTable, expr)
+	if !ok {
+		return nil
+	}
+	return c.interfaceWrap(pos, field.FieldBase(), structName)
+}
+
 // Field processes the given AST field node and emits the appropriate bytecode based on the field's type.
 func (c *Declarations) Field(node *ast.Field) error {
 	// Analyze the field type to decide what to emit
 
 	switch typeNode := node.Type.(type) {
-	case *ast.StarExpr:
+	case *ast.StarExpr, *ast.FuncType:
+		// nil pointer / nil func
 		_, err := c.scopes.SymbolEmit(node.Pos(), native.OpNullId)
 		return err
 	case *ast.MapType:
@@ -788,8 +855,12 @@ func (c *Declarations) handleInterfaceDefine(pos token.Pos, iSymbol *tables.Symb
 
 // handleInterfaceAssign validates and assigns a concrete type to an interface, ensuring the implementation is compatible.
 func (c *Declarations) handleInterfaceAssign(pos token.Pos, iSymbol *tables.Symbol, concreteSymbol *tables.Symbol) error {
-	interfaceName := iSymbol.InterfaceName()
-	structName := concreteSymbol.StructName()
+	return c.interfaceWrap(pos, iSymbol.InterfaceName(), concreteSymbol.StructName())
+}
+
+// interfaceWrap wraps the struct value on top of the stack into an interface
+// object of interfaceName, with the method table of structName.
+func (c *Declarations) interfaceWrap(pos token.Pos, interfaceName string, structName string) error {
 	// Compatibility check
 	if !c.definitionTable.StructImplements(structName, interfaceName) {
 		return fmt.Errorf("cannot use value of type %s as type %s: %s does not implement %s", structName, interfaceName, structName, interfaceName)
@@ -1153,13 +1224,16 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 			return nil
 		}
 	case *ast.SelectorExpr:
+		// A field promoted from an embedded struct is written through its explicit path.
+		lhs = promoteSelector(c.scopes, c.definitionTable, lhs)
 		switch tok {
 		case token.DEFINE:
 			return fmt.Errorf("[handleVariableAssign] cannot define a field with :=")
 		case token.ASSIGN:
-			// Try to use the fast path for simple receivers (e.g. myVar.Field)
-
-			if receiverIdent := tables.GetIdent(lhs.X); receiverIdent != nil {
+			// Try to use the fast path for simple receivers (e.g. myVar.Field). Only a
+			// plain identifier qualifies: for d.Base.id the receiver is d.Base, whose
+			// GetIdent would be the type name Base.
+			if receiverIdent, isIdent := lhs.X.(*ast.Ident); isIdent {
 				// The fast path assigns into the slot of a plain local or a
 				// global; free and boxed locals (cells) take the general path.
 				if symbol, ok := c.scopes.SymbolResolve(receiverIdent.Name); ok &&

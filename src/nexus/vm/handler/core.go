@@ -512,6 +512,14 @@ func (v *Core) Return(returnValues []objects.IObject) {
 		}
 	}
 
+	// Named results: once its deferred calls have run, a function returns the current
+	// values of its named result variables, which a deferred call may have changed
+	// (e.g. setting err after recover), as in Go. This also covers the clean return
+	// of a frame that recovered from a panic.
+	if slots := v.currFrame.compiledFunction.NamedResults(); len(slots) > 0 {
+		returnValues = v.namedResultValues(slots)
+	}
+
 	// CASE 2: We are in a frame that just finished (e.g. 'defer' closure) and must restore its parent's return flow.
 	if v.currFrame.HasParentReturnValues() {
 		savedReturnValues := v.currFrame.PopParentReturnValues()
@@ -530,6 +538,27 @@ func (v *Core) Return(returnValues []objects.IObject) {
 		// CASE 3: Standard return. No, pending 'defer' calls, and we're not inside a 'defer' chain.
 		v.returnApply(returnValues)
 	}
+}
+
+// namedResultValues reads the named result variables of the current frame (see
+// objects.Func.SetNamedResults: a negative slot is a boxed variable, held in a cell).
+// Like the values popped by OpReturn, the last result comes first.
+func (v *Core) namedResultValues(slots []int) []objects.IObject {
+	bp := v.currFrame.BasePointer()
+	n := len(slots)
+	out := make([]objects.IObject, n)
+	for i, slot := range slots {
+		boxed := slot < 0
+		if boxed {
+			slot = -slot - 1
+		}
+		val := v.stack.PeekAbsolute(uint(bp + slot))
+		if cell, ok := val.(*objects.ObjectPointer); ok && boxed {
+			val = *cell.Value()
+		}
+		out[n-1-i] = val
+	}
+	return out
 }
 
 func (v *Core) returnApply(returnValues []objects.IObject) {

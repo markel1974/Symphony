@@ -206,6 +206,14 @@ const (
 	// OpLocalBoxGetId pushes the value held by the cell of a boxed local.
 	OpLocalBoxGetId
 
+	// OpValueCopyId replaces a struct on top of the stack with its value copy
+	// (Go assignment semantics); any other value is left as is.
+	OpValueCopyId
+
+	// OpFieldAddressId pops a field name and a struct (or a pointer to one)
+	// and pushes the address of the field (&s.f).
+	OpFieldAddressId
+
 	// OpUnknownId represents an undefined and latest opcode in the instruction set
 	OpUnknownId
 )

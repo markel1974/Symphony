@@ -56,6 +56,8 @@ func (c *Loops) Finalize() error {
 
 // ForStmt compiles an AST for-loop statement by handling initialization, condition, body, post-iteration step, and loop structure.
 func (c *Loops) ForStmt(node *ast.ForStmt) error {
+	c.scopes.BlockEnter() // the init variables belong to the loop
+	defer c.scopes.BlockLeave()
 	if node.Init != nil {
 		if err := c.compile(node.Init); err != nil {
 			return err
@@ -145,6 +147,8 @@ func (c *Loops) RangeStmt(node *ast.RangeStmt) error {
 	if err := c.compile(node.X); err != nil {
 		return err
 	}
+	c.scopes.BlockEnter() // the key/value variables belong to the loop
+	defer c.scopes.BlockLeave()
 	scope, err := c.scopes.Current()
 	if err != nil {
 		return err
@@ -177,8 +181,15 @@ func (c *Loops) RangeStmt(node *ast.RangeStmt) error {
 			//1. Resolve the receiver symbol (myVar)
 			returnTypeName, _ = c.definitionTable.StructTypeNameFromSymbolField(receiverIdent.Name, expr.Sel.Name)
 		}
+	case *ast.CompositeLit:
+		// for _, v := range []T{...}
+		if arr, ok := expr.Type.(*ast.ArrayType); ok {
+			if ident, ok := arr.Elt.(*ast.Ident); ok {
+				returnTypeName = ident.Name
+			}
+		}
 	default:
-		return tables.NewCompilerError(c.fileSet, node, "unsupported range expression: %T", node.X)
+		// any other iterable expression (fs[i], f().items, ...): element type unknown
 	}
 	keySymbol, err := c.functionTable.RangeKey(node)
 	if err != nil {
@@ -203,6 +214,12 @@ func (c *Loops) RangeStmt(node *ast.RangeStmt) error {
 	if valueSymbol != nil {
 		if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpIteratorValueId, iteratorSymbol.Index()); err != nil {
 			return err
+		}
+		// the range variable is a copy of the element (struct elements included)
+		if t, known := valueSymbol.ReturnTypeFirst(); !known || !primitiveTypes[t] {
+			if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpValueCopyId); err != nil {
+				return err
+			}
 		}
 		if err = c.scopes.SymbolEmitSetAndPop(node.Pos(), valueSymbol); err != nil {
 			return err

@@ -32,6 +32,38 @@ type SymbolTable struct {
 	// captured holds the names the function body shares by reference
 	// (see SetCaptured): locals defined with one of these names are boxed.
 	captured map[string]bool
+	// blocks is the stack of the lexical blocks open in the function (see EnterBlock).
+	blocks []*block
+}
+
+// block is a lexical block: the names it defines and the bindings they hide.
+type block struct {
+	defined  map[string]bool
+	shadowed map[string]*Symbol // binding visible before the block (nil: none)
+}
+
+// EnterBlock opens a lexical block ({...}, if/for/switch and their clauses): a
+// name defined in it is a new variable, hiding any outer one until LeaveBlock.
+// Slots are never reused, so the local count is unaffected.
+func (s *SymbolTable) EnterBlock() {
+	s.blocks = append(s.blocks, &block{defined: map[string]bool{}, shadowed: map[string]*Symbol{}})
+}
+
+// LeaveBlock closes the innermost block, making the hidden bindings visible again.
+func (s *SymbolTable) LeaveBlock() {
+	n := len(s.blocks)
+	if n == 0 {
+		return
+	}
+	b := s.blocks[n-1]
+	s.blocks = s.blocks[:n-1]
+	for name, prev := range b.shadowed {
+		if prev == nil {
+			delete(s.symbols, name)
+		} else {
+			s.symbols[name] = prev
+		}
+	}
 }
 
 // NewSymbolTable initializes and returns a new instance of SymbolTable with an empty container and counter set to zero.
@@ -101,8 +133,21 @@ func (s *SymbolTable) SetCaptured(names map[string]bool) {
 
 // Define creates a new Symbol with the given name, assigns it a scope and index, and stores it in the symbol table.
 func (s *SymbolTable) Define(name string) (*Symbol, error) {
-	if symbol, ok := s.symbols[name]; ok {
-		return symbol, nil
+	prev, exists := s.symbols[name]
+	if len(s.blocks) == 0 {
+		if exists {
+			return prev, nil
+		}
+	} else {
+		b := s.blocks[len(s.blocks)-1]
+		if exists && b.defined[name] {
+			return prev, nil // redefinition in the same block (a, err := ...; b, err := ...)
+		}
+		// a new variable in this block, hiding the outer binding (if any)
+		if _, saved := b.shadowed[name]; !saved {
+			b.shadowed[name] = prev
+		}
+		b.defined[name] = true
 	}
 	computedScope := s.computeScope(s.defaultScope)
 	index := len(s.definitions)

@@ -54,11 +54,11 @@ At the core of the compiler is a robust system for managing scopes and symbols (
 
 The compiler covers nearly all of Go:
 
--   **Types:** structs, pointers, slices, arrays, maps, interfaces with type assertions and type switches, and methods on named types.
+-   **Types:** structs with value semantics (assignment, parameters, results, slice/map elements and channel sends copy them; comparison with `==`), embedding with promoted fields and methods, pointers (including `&s.f`), slices, arrays, maps, interfaces with type assertions and type switches, and methods on named types.
 -   **Generics:** generic functions (explicit, e.g. `Max[int](a, b)`, or inferred, e.g. `Max(a, b)`) and generic types with methods (`Stack[T]`). Generics are type-erased: a generic function is compiled once and its calls compile like any other call.
--   **Functions:** first-class functions, closures over free variables, multiple return values, and `defer`/`recover`.
+-   **Functions:** first-class functions, closures sharing captured variables by reference, method values, multiple return values (also passed on as arguments, `f(g())`), named results (including changes made by deferred calls), and `defer`/`recover`.
 -   **Concurrency:** goroutines (`go`), channels, send/receive, and `select`.
--   **Control flow:** `if`, `for` (all forms, including `range`), `switch`, `break` and `continue`.
+-   **Control flow:** `if`, `for` (all forms, including `range`), `switch`, `break` and `continue`, with Go block scoping (including `if`/`switch` init statements).
 
 ### Not yet supported
 
@@ -67,7 +67,5 @@ The compiler rejects these constructs with a compile error:
 -   Labels: labeled `break`/`continue` and `goto`.
 -   `fallthrough`.
 -   Variadic parameters in program-defined functions (`func f(xs ...int)`).
--   Named result parameters (`func f() (r int)`).
--   `++`/`--` on a struct field (`c.n++`; `c.n += 1` works).
--   Methods promoted from an embedded field.
+-   The address of a slice or array element (`&a[i]`).
 -   A type switch without a binding (`switch v.(type)`; `switch x := v.(type)` is the supported form).

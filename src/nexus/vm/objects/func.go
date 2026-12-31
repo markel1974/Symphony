@@ -30,6 +30,7 @@ type Func struct {
 	source        map[int]int
 	free          []*ObjectPointer
 	freeIndices   []int
+	namedResults  []int // local slots of the named results (-(idx+1): boxed), see NamedResults
 	serializer    []any
 }
 
@@ -54,7 +55,7 @@ func newFunc(allocator IAllocator, name string, data []byte, numLocals int, numP
 		source:        source,
 		free:          nil,
 	}
-	f.serializer = []any{&f.name, &f.instructions, &f.numLocals, &f.numParameters, &f.varArgs, &f.source, &f.freeIndices}
+	f.serializer = []any{&f.name, &f.instructions, &f.numLocals, &f.numParameters, &f.varArgs, &f.source, &f.freeIndices, &f.namedResults}
 	return f
 }
 
@@ -207,7 +208,20 @@ func (o *Func) Copy(frame int, _ int) IObject {
 	if len(o.free) > 0 {
 		ret.free = append([]*ObjectPointer{}, o.free...)
 	}
+	ret.namedResults = o.namedResults
 	return ret
+}
+
+// SetNamedResults records the local slots of the function's named results, in
+// order; a boxed one (captured, e.g. by a deferred closure) is encoded -(idx+1).
+func (o *Func) SetNamedResults(slots []int) {
+	o.namedResults = slots
+}
+
+// NamedResults returns the local slots of the named results (see SetNamedResults):
+// the values the function returns once its deferred calls have run, as in Go.
+func (o *Func) NamedResults() []int {
+	return o.namedResults
 }
 
 // Equals determine whether the current Func instance is equal to the provided IObject. Returns false.

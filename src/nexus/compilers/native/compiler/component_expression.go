@@ -75,8 +75,9 @@ func (c *Expression) UnaryExpr(node *ast.UnaryExpr) error {
 			if err != nil {
 				return err
 			}
-			//tempSymbol.SetScope(tables.LocalScope)
-			if err = c.scopes.SymbolEmitDefine(node.Pos(), tempSymbol); err != nil {
+			// Define and pop: only the pointer must be left on the stack (the
+			// struct stayed there too, shifting call arguments: append(ps, &T{})).
+			if err = c.scopes.SymbolEmitDefineAndPop(node.Pos(), tempSymbol); err != nil {
 				return err
 			}
 			opcodeId := native.OpNullId
@@ -91,6 +92,20 @@ func (c *Expression) UnaryExpr(node *ast.UnaryExpr) error {
 				return tables.NewCompilerError(c.fileSet, node, "cannot take the address of a unknown scope")
 			}
 			if _, err = c.scopes.SymbolEmit(node.Pos(), opcodeId, tempSymbol.Index()); err != nil {
+				return err
+			}
+		case *ast.SelectorExpr:
+			// Address of a field (&s.f, &p.f, &d.promoted): the field becomes a cell
+			// shared by the struct and the pointer (see objects.Struct.FieldAddress).
+			sel := promoteSelector(c.scopes, c.definitions, operand)
+			if err := c.compile(sel.X); err != nil {
+				return err
+			}
+			keyConst := c.constants.AddOrGet("", c.gk.NewString(objects.FrameStatic, sel.Sel.Name))
+			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpConstantId, keyConst); err != nil {
+				return err
+			}
+			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpFieldAddressId); err != nil {
 				return err
 			}
 		default:
@@ -161,6 +176,8 @@ func (c *Expression) BinaryExpr(node *ast.BinaryExpr) error {
 
 // SelectorExpr processes a selector expression (e.g., obj.field or pkg.Member) and emits necessary instructions.
 func (c *Expression) SelectorExpr(node *ast.SelectorExpr) error {
+	// A field promoted from an embedded struct reads through its explicit path.
+	node = promoteSelector(c.scopes, c.definitions, node)
 	// Analyze the left-hand side of the dot to determine if it's a variable or a package.
 	switch receiverIdent := node.X.(type) {
 	case *ast.Ident:
@@ -173,7 +190,7 @@ func (c *Expression) SelectorExpr(node *ast.SelectorExpr) error {
 		}
 		// Method value (recv.Method not called): a closure bound to the
 		// receiver evaluated now. A call recv.Method(...) never gets here.
-		if lit, isMethodValue := methodValue(c.scopes, node); isMethodValue {
+		if lit, isMethodValue := methodValue(c.scopes, c.definitions, node); isMethodValue {
 			return c.compile(lit)
 		}
 		if err := c.compile(node.X); err != nil {
@@ -194,6 +211,9 @@ func (c *Expression) SelectorExpr(node *ast.SelectorExpr) error {
 		}
 		return nil
 	case *ast.SelectorExpr:
+		if lit, isMethodValue := methodValue(c.scopes, c.definitions, node); isMethodValue {
+			return c.compile(lit)
+		}
 		rootExpr, selectors := c.flattenSelector(node)
 		// 1. Root Analysis
 		// We need to distinguish whether the root is a variable (Ident) or a computed expression
@@ -231,7 +251,18 @@ func (c *Expression) SelectorExpr(node *ast.SelectorExpr) error {
 		return nil
 
 	default:
-		return tables.NewCompilerError(c.fileSet, node, "[SelectorExpr] unsupported receiver for selector expression: %T", node.X)
+		// Computed receiver (fs[0].n, getX().n, (*p).n): evaluate it, then read the field.
+		if err := c.compile(node.X); err != nil {
+			return err
+		}
+		keyConst := c.constants.AddOrGet("", c.gk.NewString(objects.FrameStatic, node.Sel.Name))
+		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpConstantId, keyConst); err != nil {
+			return err
+		}
+		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpIndexGetId); err != nil {
+			return err
+		}
+		return nil
 	}
 }
 
@@ -239,7 +270,17 @@ func (c *Expression) SelectorExpr(node *ast.SelectorExpr) error {
 func (c *Expression) IncDecStmt(node *ast.IncDecStmt) error {
 	ident, ok := node.X.(*ast.Ident)
 	if !ok {
-		return tables.NewCompilerError(c.fileSet, node, "unsupported IncDec statement for type %T", node.X)
+		// s.n++, a[i]--: same as s.n += 1, through the assignment paths.
+		tok := token.ADD_ASSIGN
+		if node.Tok == token.DEC {
+			tok = token.SUB_ASSIGN
+		}
+		return c.compile(&ast.AssignStmt{
+			Lhs:    []ast.Expr{node.X},
+			TokPos: node.TokPos,
+			Tok:    tok,
+			Rhs:    []ast.Expr{&ast.BasicLit{ValuePos: node.TokPos, Kind: token.INT, Value: "1"}},
+		})
 	}
 	symbol, ok := c.scopes.SymbolResolve(ident.Name)
 	if !ok {

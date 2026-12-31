@@ -21,6 +21,7 @@ type Functions struct {
 	definitionTable *tables.DefinitionTable
 	fileSet         *token.FileSet
 	closureCounter  int
+	namedResults    [][]*tables.Symbol // per function being compiled (innermost last): its named results
 	compile         func(node ast.Node) error
 }
 
@@ -154,6 +155,9 @@ func (c *Functions) funcBodyCompile(fd *tables.FunctionDescription) error {
 		if err = c.scopes.SymbolBoxParams(node.Pos(), recv); err != nil {
 			return err
 		}
+		if err = c.copyStructParams(node.Pos(), node.Recv, recv); err != nil {
+			return err
+		}
 	}
 	// Define symbols for input parameters
 	params, err := c.functionTable.SymbolsFromFields(node.Type.Params)
@@ -163,8 +167,24 @@ func (c *Functions) funcBodyCompile(fd *tables.FunctionDescription) error {
 	if err = c.scopes.SymbolBoxParams(node.Pos(), params); err != nil {
 		return err
 	}
-	if err := c.compile(node.Body); err != nil {
+	if err = c.copyStructParams(node.Pos(), node.Type.Params, params); err != nil {
 		return err
+	}
+	named, err := c.defineNamedResults(node.Type.Results)
+	if err != nil {
+		return err
+	}
+	c.namedResults = append(c.namedResults, named)
+	err = c.compile(node.Body)
+	c.namedResults = c.namedResults[:len(c.namedResults)-1]
+	if err != nil {
+		return err
+	}
+	if len(named) > 0 {
+		// falling off the end is a naked return
+		if err = c.emitNamedReturn(node.End(), named); err != nil {
+			return err
+		}
 	}
 	scope, err := c.scopes.Current()
 	if err != nil {
@@ -189,6 +209,9 @@ func (c *Functions) funcBodyCompile(fd *tables.FunctionDescription) error {
 		return tables.NewCompilerError(c.fileSet, node, "undefined function: %s", fd.Name)
 	}
 	compiledFn := c.gk.NewFunc(objects.FrameStatic, fd.Name, code, nLocals, nParams, false, source)
+	if fn, isFunc := compiledFn.(*objects.Func); isFunc {
+		fn.SetNamedResults(namedResultSlots(named))
+	}
 	//fnSymbol.SetObject(compiledFn)
 	if err = c.constants.SetIndex(fnSymbol.Index(), compiledFn); err != nil {
 		return tables.NewCompilerError(c.fileSet, node, err.Error())
@@ -214,8 +237,15 @@ func (c *Functions) funcBodyCompile(fd *tables.FunctionDescription) error {
 // It also manages nested function calls by pre-evaluating them and storing results in temporary variables.
 // Returns an error if the call expression contains invalid or unresolved references.
 func (c *Functions) CallExpr(node *ast.CallExpr) error {
+	// append stores its elements by value: copy the appended structs.
+	copyFrom := -1
+	if id, ok := node.Fun.(*ast.Ident); ok && id.Name == "append" && node.Ellipsis == token.NoPos {
+		if _, userDefined := c.scopes.SymbolResolve(id.Name); !userDefined {
+			copyFrom = 1
+		}
+	}
 	emitArgs := func(args []ast.Expr, definedSymbols map[ast.Expr]*tables.Symbol) error {
-		for _, arg := range args {
+		for idx, arg := range args {
 			if tempSymbol, ok := definedSymbols[arg]; ok {
 				if err := c.scopes.SymbolEmitGet(node.Pos(), tempSymbol); err != nil {
 					return err
@@ -223,6 +253,11 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 			} else {
 				if err := c.compile(arg); err != nil {
 					return err
+				}
+				if copyFrom >= 0 && idx >= copyFrom {
+					if err := emitValueCopy(c.scopes, node.Pos(), arg); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -251,14 +286,14 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 		if argIdent := tables.GetIdent(arg); argIdent != nil {
 			argSymbol, _ = c.scopes.SymbolResolve(argIdent.Name)
 		}
-		if call, isCall := arg.(*ast.CallExpr); isCall {
+		if call, isCall := arg.(*ast.CallExpr); isCall && c.multiValueExtra(node) == 0 {
 			if err := c.compile(call); err != nil {
 				return err
 			}
 			if err := createTmpSymbol(arg, "__temp_call", tmpSymbolMap); err != nil {
 				return err
 			}
-		} else if lit, isMethodValue := methodValue(c.scopes, arg); isMethodValue {
+		} else if lit, isMethodValue := methodValue(c.scopes, c.definitionTable, arg); isMethodValue {
 			// A method value compiles to a binder call: hoist it like any
 			// nested call, a callee frame must not start above pending args.
 			if err := c.compile(lit); err != nil {
@@ -329,7 +364,7 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 				return err
 			}
 			spread := 0
-			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args), spread); err != nil {
+			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args)+c.multiValueExtra(node), spread); err != nil {
 				return err
 			}
 			return nil
@@ -341,7 +376,7 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 			return err
 		}
 		spread := 0
-		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args), spread); err != nil {
+		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args)+c.multiValueExtra(node), spread); err != nil {
 			return err
 		}
 		return nil
@@ -353,7 +388,7 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 			return err
 		}
 		spread := 0
-		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args), spread); err != nil {
+		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args)+c.multiValueExtra(node), spread); err != nil {
 			return err
 		}
 		return nil
@@ -374,7 +409,7 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 				return err
 			}
 			spread := 0
-			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args), spread); err != nil {
+			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args)+c.multiValueExtra(node), spread); err != nil {
 				return err
 			}
 			return nil
@@ -386,13 +421,16 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 			return err
 		}
 		spread := 0
-		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args), spread); err != nil {
+		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args)+c.multiValueExtra(node), spread); err != nil {
 			return err
 		}
 		return nil
 	case *ast.SelectorExpr:
 		receiverIdent, ok := fun.X.(*ast.Ident)
 		if !ok {
+			if handled, err := c.callOnComputedReceiver(node, fun, tmpSymbolMap, emitArgs); handled {
+				return err
+			}
 			// Explicit generic instantiation on a generic type: Stack[int].Push(v).
 			// The receiver type name is resolved through the IndexExpr/IndexListExpr
 			// wrapper; the runtime representation is type-erased so the plain
@@ -413,7 +451,7 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 					return err
 				}
 				spread := 0
-				if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args), spread); err != nil {
+				if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args)+c.multiValueExtra(node), spread); err != nil {
 					return err
 				}
 				return nil
@@ -438,7 +476,7 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 			}
 			selIdx := c.constants.AddOrGet("", c.gk.NewString(objects.FrameStatic, fun.Sel.Name))
 			spread := 0
-			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallInterfaceId, len(node.Args), spread, selIdx); err != nil {
+			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallInterfaceId, len(node.Args)+c.multiValueExtra(node), spread, selIdx); err != nil {
 				return err
 			}
 			return nil
@@ -448,6 +486,10 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 		if receiverSymbol.IsStruct() {
 			mangledName := tables.GetMangledName(receiverSymbol.StructName(), fun.Sel.Name)
 			methodSymbol, ok := c.scopes.SymbolResolve(mangledName)
+			if _, isField := structField(c.definitionTable, receiverSymbol.StructName(), fun.Sel.Name); !ok && isField {
+				// A field of func type called directly: s.callback(x).
+				return c.callValue(node, tmpSymbolMap, emitArgs)
+			}
 			if !ok {
 				return tables.NewCompilerError(c.fileSet, node, "undefined method '%s' for type '%s'", fun.Sel.Name, receiverSymbol.StructName())
 			}
@@ -459,7 +501,7 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 				return err
 			}
 			spread := 0
-			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(finalArgs), spread); err != nil {
+			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(finalArgs)+c.multiValueExtra(node), spread); err != nil {
 				return err
 			}
 			return nil
@@ -469,6 +511,64 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 		// Any other callee expression yielding a function value: mk()(...), (f)(...).
 		return c.callValue(node, tmpSymbolMap, emitArgs)
 	}
+}
+
+// callOnComputedReceiver compiles a method call whose receiver is a field chain
+// rather than a variable: n.b.Bump(), r.Base.Get(), s.w.Write(p) with w an
+// interface field. It reports false when the receiver type cannot be resolved.
+func (c *Functions) callOnComputedReceiver(node *ast.CallExpr, fun *ast.SelectorExpr, tmpSymbolMap map[ast.Expr]*tables.Symbol,
+	emitArgs func([]ast.Expr, map[ast.Expr]*tables.Symbol) error) (bool, error) {
+	spread := 0
+	if structName, ok := exprStructName(c.scopes, c.definitionTable, fun.X); ok {
+		methodSymbol, ok := c.scopes.SymbolResolve(tables.GetMangledName(structName, fun.Sel.Name))
+		if !ok {
+			// A field of func type called directly: s.callback(x).
+			return true, c.callValue(node, tmpSymbolMap, emitArgs)
+		}
+		if err := c.scopes.SymbolEmitGet(node.Pos(), methodSymbol); err != nil {
+			return true, err
+		}
+		finalArgs := append([]ast.Expr{fun.X}, node.Args...)
+		if err := emitArgs(finalArgs, tmpSymbolMap); err != nil {
+			return true, err
+		}
+		_, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(finalArgs)+c.multiValueExtra(node), spread)
+		return true, err
+	}
+	if sel, ok := fun.X.(*ast.SelectorExpr); ok {
+		if base, ok := exprStructName(c.scopes, c.definitionTable, sel.X); ok {
+			if field, ok := structField(c.definitionTable, base, sel.Sel.Name); ok {
+				if _, container, kind := field.Options(); container == "" && kind == "interface" {
+					if err := c.compile(fun.X); err != nil {
+						return true, err
+					}
+					if err := emitArgs(node.Args, tmpSymbolMap); err != nil {
+						return true, err
+					}
+					selIdx := c.constants.AddOrGet("", c.gk.NewString(objects.FrameStatic, fun.Sel.Name))
+					_, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallInterfaceId, len(node.Args)+c.multiValueExtra(node), spread, selIdx)
+					return true, err
+				}
+			}
+		}
+	}
+	return false, nil
+}
+
+// multiValueExtra returns how many values beyond one the arguments of a call
+// supply: f(g()) with g declared with n > 1 results passes all n of them, as in Go.
+func (c *Functions) multiValueExtra(node *ast.CallExpr) int {
+	if len(node.Args) != 1 {
+		return 0
+	}
+	inner, ok := node.Args[0].(*ast.CallExpr)
+	if !ok {
+		return 0
+	}
+	if n := len(c.declarations.declaredResultTypes(inner)); n > 1 {
+		return n - 1
+	}
+	return 0
 }
 
 // callValue compiles a call whose callee is an arbitrary expression evaluating to a
@@ -482,7 +582,7 @@ func (c *Functions) callValue(node *ast.CallExpr, tmpSymbolMap map[ast.Expr]*tab
 		return err
 	}
 	spread := 0
-	if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args), spread); err != nil {
+	if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCallId, len(node.Args)+c.multiValueExtra(node), spread); err != nil {
 		return err
 	}
 	return nil
@@ -490,6 +590,8 @@ func (c *Functions) callValue(node *ast.CallExpr, tmpSymbolMap map[ast.Expr]*tab
 
 // BlockStmt compiles each statement in the provided block and returns an error if any compilation step fails.
 func (c *Functions) BlockStmt(node *ast.BlockStmt) error {
+	c.scopes.BlockEnter()
+	defer c.scopes.BlockLeave()
 	for _, s := range node.List {
 		if err := c.compile(s); err != nil {
 			return err
@@ -515,8 +617,11 @@ func (c *Functions) SendStmt(node *ast.SendStmt) error {
 	if err := c.compile(node.Chan); err != nil {
 		return err
 	}
-	// Then push the value to send
+	// Then push the value to send (a struct is sent by value)
 	if err := c.compile(node.Value); err != nil {
+		return err
+	}
+	if err := emitValueCopy(c.scopes, node.Pos(), node.Value); err != nil {
 		return err
 	}
 	if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpChanSendId); err != nil {
@@ -527,6 +632,9 @@ func (c *Functions) SendStmt(node *ast.SendStmt) error {
 
 // ReturnStmt compiles a return statement, handling cases for both void and value returns, and emits corresponding bytecode.
 func (c *Functions) ReturnStmt(node *ast.ReturnStmt) error {
+	if n := len(c.namedResults); n > 0 && len(c.namedResults[n-1]) > 0 {
+		return c.namedReturn(node, c.namedResults[n-1])
+	}
 	if len(node.Results) == 0 {
 		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpReturnId, 0); err != nil {
 			return err
@@ -535,6 +643,10 @@ func (c *Functions) ReturnStmt(node *ast.ReturnStmt) error {
 	}
 	for _, result := range node.Results {
 		if err := c.compile(result); err != nil {
+			return err
+		}
+		// a struct is returned by value
+		if err := emitValueCopy(c.scopes, node.Pos(), result); err != nil {
 			return err
 		}
 	}
@@ -680,8 +792,23 @@ func (c *Functions) handleClosure(node *ast.FuncLit) (int, error) {
 	if err = c.scopes.SymbolBoxParams(node.Pos(), params); err != nil {
 		return -1, err
 	}
-	if err := c.compile(node.Body); err != nil {
+	if err = c.copyStructParams(node.Pos(), node.Type.Params, params); err != nil {
 		return -1, err
+	}
+	named, err := c.defineNamedResults(node.Type.Results)
+	if err != nil {
+		return -1, err
+	}
+	c.namedResults = append(c.namedResults, named)
+	err = c.compile(node.Body)
+	c.namedResults = c.namedResults[:len(c.namedResults)-1]
+	if err != nil {
+		return -1, err
+	}
+	if len(named) > 0 {
+		if err = c.emitNamedReturn(node.End(), named); err != nil {
+			return -1, err
+		}
 	}
 	scope, err := c.scopes.Current()
 	if err != nil {
@@ -701,6 +828,9 @@ func (c *Functions) handleClosure(node *ast.FuncLit) (int, error) {
 		return -1, err
 	}
 	compiledFn := c.gk.NewFunc(objects.FrameStatic, closureName, code, nLocals, nParams, false, source)
+	if fn, isFunc := compiledFn.(*objects.Func); isFunc {
+		fn.SetNamedResults(namedResultSlots(named))
+	}
 	fn, ok := compiledFn.(*objects.Func)
 	if !ok {
 		return -1, fmt.Errorf("unexpected function type")

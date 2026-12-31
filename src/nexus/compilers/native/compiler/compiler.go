@@ -291,8 +291,10 @@ func (c *Compiler) collectDeclarations() error {
 	if c.rootNode == nil {
 		return fmt.Errorf("nil file node")
 	}
-	// step 1: Separate declarations by category
-	for _, decl := range c.rootNode.Decls {
+	// step 1: Separate declarations by category, including the forwarding
+	// methods that promote the methods of embedded structs (see promoted.go).
+	decls := append(append([]ast.Decl{}, c.rootNode.Decls...), promotedMethodDecls(c.rootNode.Decls)...)
+	for _, decl := range decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
 			c.functions.Declare(d)

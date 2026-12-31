@@ -15,7 +15,8 @@ func init() {
 // The Code field holds the actual IObject instance being wrapped.
 type ObjectPointer struct {
 	IAllocator
-	data *IObject
+	data      *IObject
+	fieldCell bool // the storage of a struct field whose address was taken (see Struct.FieldAddress)
 }
 
 // NewObjectPointer creates a new ObjectPointer instance wrapping the provided IObject pointer.// NewObjectPointer creates a new ObjectPointer instance with the provided IObject Code.
@@ -40,6 +41,7 @@ func (o *ObjectPointer) setAllocator(allocator IAllocator) {
 // Setup initializes the ObjectPointer by setting its frame and acquiring the provided IObject reference.
 func (o *ObjectPointer) Setup(frame int, v *IObject) {
 	o.setFrame(frame)
+	o.fieldCell = false
 	o.acquire(v)
 }
 

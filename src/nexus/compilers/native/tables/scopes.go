@@ -179,10 +179,24 @@ func (c *Scopes) SymbolRebuildScope(symbol string, scope SymbolScope) (*Symbol, 
 
 // SymbolResolve attempts to resolve the given symbol in the current or initial symbol table and returns it if found.
 func (c *Scopes) SymbolResolve(symbol string) (*Symbol, bool) {
+	// a local of the function being compiled hides a global with the same name
+	if obj, ok := c.symbolTable.symbols[symbol]; ok && obj.Scope() == LocalScope {
+		return obj, true
+	}
 	if obj, ok := c.initSymbolTable.Resolve(symbol); ok {
 		return obj, true
 	}
 	return c.symbolTable.Resolve(symbol)
+}
+
+// BlockEnter opens a lexical block in the function being compiled (see SymbolTable.EnterBlock).
+func (c *Scopes) BlockEnter() {
+	c.symbolTable.EnterBlock()
+}
+
+// BlockLeave closes the innermost lexical block (see SymbolTable.LeaveBlock).
+func (c *Scopes) BlockLeave() {
+	c.symbolTable.LeaveBlock()
 }
 
 // SymbolResolveOrDefine resolves a symbol by name or defines it if not found, returning the symbol or an error if defining fails.

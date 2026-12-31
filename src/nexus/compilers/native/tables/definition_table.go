@@ -185,13 +185,41 @@ func (f *DefinitionTable) InterfaceContainer() map[string]*InterfaceDescription 
 	return f.interfaceTable.Container()
 }
 
+// basicTypes are Go's predeclared basic types.
+var basicTypes = map[string]bool{
+	"int": true, "int8": true, "int16": true, "int32": true, "int64": true,
+	"uint": true, "uint8": true, "uint16": true, "uint32": true, "uint64": true, "uintptr": true,
+	"float32": true, "float64": true, "string": true, "bool": true, "byte": true, "rune": true,
+}
+
+// basicLitTypes are the default types of untyped literals.
+var basicLitTypes = map[token.Token]string{
+	token.INT: "int", token.FLOAT: "float64", token.STRING: "string", token.CHAR: "rune",
+}
+
 // TypeInference determines the type of the given expression and returns the type name and a boolean indicating success.
 func (f *DefinitionTable) TypeInference(expr ast.Expr) (string, bool) {
 	var ret string
 	switch rhs := expr.(type) {
+	case *ast.BasicLit:
+		ret = basicLitTypes[rhs.Kind]
+	case *ast.BinaryExpr:
+		switch rhs.Op {
+		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ, token.LAND, token.LOR:
+			ret = "bool"
+		default:
+			if t, ok := f.TypeInference(rhs.X); ok && basicTypes[t] {
+				ret = t
+			} else if t, ok := f.TypeInference(rhs.Y); ok && basicTypes[t] {
+				ret = t
+			}
+		}
 	case *ast.Ident:
 		if v, ok := f.scopes.SymbolResolve(rhs.Name); ok {
 			ret = v.StructName()
+			if t, known := v.ReturnTypeFirst(); ret == "" && known && basicTypes[t] && !v.Constant() {
+				ret = t // a variable of a basic type
+			}
 		}
 	case *ast.CompositeLit: // es. MyStruct{...}
 		if ident := GetIdent(rhs.Type); ident != nil {
@@ -202,19 +230,42 @@ func (f *DefinitionTable) TypeInference(expr ast.Expr) (string, bool) {
 			if funcSymbol, ok := f.scopes.SymbolResolve(ident.Name); ok && len(funcSymbol.ReturnTypes()) > 0 {
 				// We assume the first return type
 				returnType := funcSymbol.ReturnTypes()[0]
-				// Verify if the returned type is a struct
+				// Verify if the returned type is a struct or a basic type
 				if typeSymbol, ok := f.scopes.SymbolResolve(returnType); ok && typeSymbol.IsStruct() {
+					ret = returnType
+				} else if basicTypes[returnType] {
 					ret = returnType
 				}
 			}
 		}
-	case *ast.UnaryExpr: // es. &MyStruct{}
+	case *ast.UnaryExpr: // es. &MyStruct{}, &x, &s.f
 		if rhs.Op == token.AND {
 			if compLit, ok := rhs.X.(*ast.CompositeLit); ok {
 				if ident := GetIdent(compLit.Type); ident != nil {
 					if returnSymbol, ok := f.scopes.SymbolResolve(ident.Name); ok && returnSymbol.IsStruct() {
 						ret = returnSymbol.Name()
 					}
+				}
+			} else {
+				// the struct a pointer points to (pointer and value share the type name)
+				return f.TypeInference(rhs.X)
+			}
+		}
+	case *ast.StarExpr: // *p
+		return f.TypeInference(rhs.X)
+	case *ast.ParenExpr:
+		return f.TypeInference(rhs.X)
+	case *ast.SelectorExpr: // s.f with f a struct-typed field
+		if base, ok := f.TypeInference(rhs.X); ok {
+			if sd, ok := f.structTable.Get(base); ok {
+				for _, field := range sd.Fields() {
+					if field.FieldName() != rhs.Sel.Name {
+						continue
+					}
+					if _, container, kind := field.Options(); container == "" && kind == "struct" {
+						ret = field.FieldBase()
+					}
+					break
 				}
 			}
 		}

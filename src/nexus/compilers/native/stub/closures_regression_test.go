@@ -239,6 +239,132 @@ func main() {
 	}
 }
 `},
+		// Embedding as in Go: promoted fields (read, write, ++, depth 2, via
+		// pointer), promoted methods (call, shadowing, method value, interface),
+		// method calls on field chains, interface and func fields in literals.
+		{"embedding", `package main
+
+type Base struct {
+	id int
+}
+
+func (b *Base) Bump() { b.id = b.id + 1 }
+
+func (b *Base) Get() int { return b.id }
+
+func (b *Base) Add(x int, y int) int {
+	b.id = b.id + x + y
+	return b.id
+}
+
+type Mid struct {
+	Base
+	tag string
+}
+
+type Der struct {
+	Mid
+	name string
+}
+
+type Over struct {
+	Base
+}
+
+func (o *Over) Get() int { return 100 }
+
+type Getter interface {
+	Get() int
+}
+
+type Holder struct {
+	g Getter
+	b Base
+	f func(int) int
+}
+
+func show(g Getter) int { return g.Get() }
+
+func check(ok bool, what string) {
+	if !ok {
+		panic(what)
+	}
+}
+
+func main() {
+	m := Mid{Base: Base{id: 4}, tag: "t"}
+	check(m.id == 4 && m.Base.id == 4, "read")
+	m.id = 6
+	check(m.Base.id == 6, "write")
+	m.id++
+	m.id += 2
+	check(m.id == 9, "incr")
+	m.Bump()
+	check(m.Get() == 10, "promoted method")
+	check(m.Add(1, 2) == 13, "promoted method args")
+	d := Der{Mid: Mid{Base: Base{id: 1}}, name: "d"}
+	d.id = 10
+	d.Bump()
+	check(d.id == 11 && d.Mid.Base.id == 11 && d.Get() == 11, "depth 2")
+	o := Over{Base: Base{id: 3}}
+	check(o.Get() == 100 && o.Base.Get() == 3, "shadowing")
+	check(show(&m) == 13 && show(&o) == 100, "interface")
+	f := d.Get
+	check(f() == 11, "promoted method value")
+	h := Holder{g: &m, b: Base{id: 2}, f: func(x int) int { return x * 3 }}
+	h.b.Bump()
+	check(h.b.Get() == 3, "method on field chain")
+	check(h.g.Get() == 13, "interface field")
+	check(h.f(5) == 15, "func field")
+	p := &Mid{Base: Base{id: 20}}
+	p.id = 21
+	p.Bump()
+	check(p.id == 22 && p.Get() == 22, "via pointer")
+}
+`},
+		// Calls nested in expressions: the callee frame used to start at the
+		// caller's locals, overwriting the operands pending on the stack.
+		{"calls inside expressions", `package main
+
+func one() int { return 1 }
+
+func counter() func() int {
+	c := 0
+	return func() int {
+		c = c + 1
+		return c
+	}
+}
+
+func mk() func(int) int { return func(x int) int { return x * 2 } }
+
+func pair() (a, b int) { return 4, 5 }
+
+func main() {
+	if one()+one()*2 != 3 {
+		panic("arithmetic")
+	}
+	a := counter()
+	b := counter()
+	a()
+	if a() != 2 || b() != 1 {
+		panic("logical")
+	}
+	fs := []func() int{one}
+	if fs[0]() != 1 {
+		panic("indexed call")
+	}
+	g := func() int { return 3 }
+	y := g()
+	if y != 3 || mk()(5) != 10 {
+		panic("call of call")
+	}
+	p, q := pair()
+	if p != 4 || q != 5 {
+		panic("named results")
+	}
+}
+`},
 	}
 	for _, c := range cases {
 		c := c
