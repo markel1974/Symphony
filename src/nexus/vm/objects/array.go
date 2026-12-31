@@ -3,6 +3,8 @@ package objects
 import (
 	"bytes"
 	"encoding/gob"
+	"fmt"
+	"io"
 	"reflect"
 	"strings"
 )
@@ -19,6 +21,13 @@ func init() {
 type Array struct {
 	IAllocator
 	data []IObject
+	// fixed marks a Go array ([N]T) rather than a slice: a value, copied on
+	// assignment like a struct (see ValueCopy).
+	fixed bool
+	// shared marks an array whose storage other arrays use too (s[a:b],
+	// append within the capacity): releasing it must not release the
+	// elements, which the others still hold.
+	shared bool
 }
 
 // NewArray creates and returns a new Array object initialized with the provided slice of IObject elements.
@@ -40,6 +49,8 @@ func (o *Array) setAllocator(allocator IAllocator) {
 // Setup initializes the Array with a specific frame and truncates the input slice if it exceeds MaxArrayLen.
 func (o *Array) Setup(frame int, v []IObject) {
 	o.setFrame(frame)
+	o.fixed = false
+	o.shared = false
 	if len(v) > MaxArrayLen {
 		v = v[0:MaxArrayLen]
 	}
@@ -180,6 +191,15 @@ func (o *Array) LogicalOp(_ int, op LogicalOperator, rhsIn IObject) (IObject, er
 		ret, err := logicalOpNil(op)
 		return o.GateKeeper().FromBoolError(ret, err)
 	}
+	// Go array comparison ([N]T): equal when all elements are equal.
+	if rhs, ok := rhsIn.(*Array); ok && o.fixed && rhs.fixed {
+		switch op {
+		case OperatorLogicalEq:
+			return o.GateKeeper().FromBoolError(o.Equals(rhs), nil)
+		case OperatorLogicalNotEq:
+			return o.GateKeeper().FromBoolError(!o.Equals(rhs), nil)
+		}
+	}
 	return nil, ErrInvalidOperator
 }
 
@@ -222,7 +242,9 @@ func (o *Array) Copy(frame int, depth int) IObject {
 		}
 		c = append(c, elem.Copy(frame, depth+1))
 	}
-	return o.GateKeeper().NewArray(frame, c)
+	a := o.GateKeeper().NewArray(frame, c).(*Array)
+	a.fixed = o.fixed
+	return a
 }
 
 // Falsy returns true if the array is empty, otherwise false.
@@ -265,6 +287,12 @@ func (o *Array) IndexSet(index IObject, value IObject) error {
 	if idx < 0 || idx >= int64(len(o.data)) {
 		return ErrIndexOutOfBounds
 	}
+	// the array holds a reference, as Map and Struct do: the value must outlive
+	// the frame that created it (xs[0] = v in a callee)
+	if old := o.data[idx]; old != nil {
+		old.ReleaseRef()
+	}
+	value.AddRef()
 	o.data[idx] = value
 	return nil
 }
@@ -295,6 +323,9 @@ func (o *Array) GobEncode() ([]byte, error) {
 	if err := encoder.Encode(o.data); err != nil {
 		return nil, err
 	}
+	if err := encoder.Encode(o.fixed); err != nil {
+		return nil, err
+	}
 	return buf.Bytes(), nil
 }
 
@@ -305,5 +336,132 @@ func (o *Array) GobDecode(data []byte) error {
 	if err := decoder.Decode(&o.data); err != nil {
 		return err
 	}
+	// fixed was added later: data encoded before it has no such value
+	if err := decoder.Decode(&o.fixed); err != nil && err != io.EOF {
+		return err
+	}
 	return nil
+}
+
+// Slice returns s[low:high:max] (max < 0 when not given): a slice sharing the
+// storage of s, as in Go. The bounds must satisfy 0 <= low <= high <= max <= cap(s).
+func (o *Array) Slice(frame int, low int, high int, max int) (IObject, error) {
+	c := cap(o.data)
+	if max < 0 {
+		max = c
+	}
+	if low < 0 || high < low || max < high || max > c {
+		if max > c {
+			return nil, fmt.Errorf("slice bounds out of range [::%d] with capacity %d", max, c)
+		}
+		if high > max {
+			return nil, fmt.Errorf("slice bounds out of range [:%d] with capacity %d", high, max)
+		}
+		return nil, fmt.Errorf("slice bounds out of range [%d:%d]", low, high)
+	}
+	o.shared = true
+	s := o.GateKeeper().NewArray(frame, o.data[low:high:max]).(*Array)
+	s.shared = true
+	return s, nil
+}
+
+// AppendValues returns append(s, values...): a new slice, which shares the
+// storage of s while it has room (cap(s) is not exceeded), as in Go; s itself
+// is unchanged.
+func (o *Array) AppendValues(frame int, values []IObject) IObject {
+	old := o.data
+	if len(old)+len(values) > MaxArrayLen {
+		values = values[:max(0, MaxArrayLen-len(old))]
+	}
+	grown := len(old)+len(values) > cap(old)
+	data := append(old, values...)
+	for _, v := range values {
+		v.AddRef()
+	}
+	out := o.GateKeeper().NewArray(frame, data).(*Array)
+	if grown {
+		// new storage holding the old elements as well: one more holder each
+		for _, v := range old {
+			if v != nil && v.Frame() != FrameStatic {
+				v.AddRef()
+			}
+		}
+	} else {
+		o.shared = true
+		out.shared = true
+	}
+	return out
+}
+
+// Fixed reports whether the array is a Go array ([N]T), a value, rather than a slice.
+func (o *Array) Fixed() bool {
+	return o.fixed
+}
+
+// Capacity returns the capacity of the slice (the length of an array).
+func (o *Array) Capacity() int {
+	if o.fixed {
+		return len(o.data)
+	}
+	return cap(o.data)
+}
+
+// ValueCopy returns a copy of an array ([N]T): Go arrays are values. Its struct
+// and array elements are copied too, the others (slices, maps, pointers...)
+// shared. A slice is returned as is.
+func (o *Array) ValueCopy(frame int) IObject {
+	if !o.fixed {
+		return o
+	}
+	c := make([]IObject, len(o.data))
+	for i, v := range o.data {
+		c[i] = ValueCopyOf(frame, v)
+	}
+	a := o.GateKeeper().NewArray(frame, c).(*Array)
+	a.fixed = true
+	return a
+}
+
+// FillZero sets the elements never assigned (make([]T, n)) to the zero value
+// of T, a copy each when T is a struct or an array.
+func (o *Array) FillZero(frame int, zero IObject) {
+	for i, v := range o.data {
+		if v == nil {
+			o.data[i] = ValueCopyOf(frame, zero)
+		}
+	}
+}
+
+// MakeFixed turns the array into a Go array of n elements, the missing ones
+// (a literal [n]T{a, b} lists fewer) set to the zero value.
+func (o *Array) MakeFixed(frame int, n int, zero IObject) {
+	for len(o.data) < n {
+		o.data = append(o.data, ValueCopyOf(frame, zero))
+	}
+	o.data = o.data[:n:n] // an array has no spare capacity (cap(a[:]) == n)
+	o.fixed = true
+}
+
+// ElementAddress returns a pointer to element idx, &a[i]: it refers to the
+// element's storage, so writes through either are seen by both.
+func (o *Array) ElementAddress(frame int, idx int) (IObject, error) {
+	if idx < 0 || idx >= len(o.data) {
+		return nil, ErrIndexOutOfBounds
+	}
+	return o.GateKeeper().NewObjectPointer(frame, &o.data[idx]), nil
+}
+
+// ValueCopyOf returns v as Go assigns it: a copy for a struct or an array
+// ([N]T), the value itself (with one more reference) otherwise.
+func ValueCopyOf(frame int, v IObject) IObject {
+	switch x := v.(type) {
+	case *Struct:
+		return x.ValueCopy(frame)
+	case *Array:
+		if x.fixed {
+			return x.ValueCopy(frame)
+		}
+	}
+	v.AddRef()
+	return v
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/gob"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 )
 
@@ -130,6 +131,8 @@ func (o *Struct) AsString() string {
 	for k, v := range o.view() {
 		pairs = append(pairs, fmt.Sprintf("%s: %s", k, v.AsString()))
 	}
+	// in a fixed order: the string is also the key of a struct in a map
+	sort.Strings(pairs)
 	return fmt.Sprintf("{%s}", strings.Join(pairs, ", "))
 }
 
@@ -223,13 +226,7 @@ func (o *Struct) Copy(frame int, depth int) IObject {
 func (o *Struct) ValueCopy(frame int) IObject {
 	c := make(map[string]IObject, len(o.data))
 	for k, v := range o.data {
-		v = fieldValue(v)
-		if s, ok := v.(*Struct); ok {
-			c[k] = s.ValueCopy(frame)
-			continue
-		}
-		v.AddRef()
-		c[k] = v
+		c[k] = ValueCopyOf(frame, fieldValue(v))
 	}
 	return o.GateKeeper().NewStruct(frame, o.typeName, c)
 }

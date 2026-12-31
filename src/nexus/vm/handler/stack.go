@@ -172,6 +172,16 @@ func (v *Stack) SetAbsolute(absolute uint, obj objects.IObject) {
 	v.stack[absolute] = obj
 }
 
+// ClearRange resets the slots [start, end) to undefined. A new frame clears its
+// locals: left over from earlier calls, they would still reference objects that
+// now belong to someone else, and the frame releases its slots when it returns.
+func (v *Stack) ClearRange(start uint, end uint) {
+	undefined := v.gk.UndefinedValue()
+	for i := start; i < end; i++ {
+		v.stack[i] = undefined
+	}
+}
+
 // PeekAbsolute retrieves the object at the specified absolute index in the stack without modifying the stack pointer.
 func (v *Stack) PeekAbsolute(absolute uint) objects.IObject {
 	if absolute >= v.sp {

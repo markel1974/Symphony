@@ -24,6 +24,7 @@ type Declarations struct {
 	functionTables  *tables.FunctionTable
 	initRef         map[string]int
 	compile         func(node ast.Node) error
+	decls           fileDecls // constants and named types, see zero.go
 }
 
 // NewDeclarations creates and returns a new instance of Declarations with the provided gatekeeper, tables, and imports.
@@ -89,6 +90,9 @@ func (c *Declarations) DeclStmt(node *ast.DeclStmt) error {
 
 // GenDecl processes a generic declaration node from the AST, compiling each specification within the declaration.
 func (c *Declarations) GenDecl(node *ast.GenDecl) error {
+	if node.Tok == token.CONST {
+		return c.compileConstDecl(node)
+	}
 	for _, spec := range node.Specs {
 		if err := c.compile(spec); err != nil {
 			return err
@@ -167,6 +171,22 @@ func (c *Declarations) TypeSpec(node *ast.TypeSpec) error {
 		}
 		symbol.SetInterface(typeName)
 		symbol.SetObject(c.gk.NewString(objects.FrameStatic, "interface:"+symbol.Name()))
+	default:
+		if node.Assign.IsValid() {
+			return nil // an alias (type A = int) is the type it names
+		}
+		if st, isStruct := c.structDef(node.Type); isStruct {
+			// type B A with A a struct: a struct with the fields of A (not its methods)
+			return c.TypeSpec(&ast.TypeSpec{Name: node.Name, TypeParams: node.TypeParams, Type: st})
+		}
+		// a named non-struct type (type Color int, type L []int): it can have
+		// methods; its values are those of the underlying type
+		c.definitionTable.NamedAdd(typeName, node.Type)
+		symbol, err := c.scopes.SymbolDefineType(typeName)
+		if err != nil {
+			return err
+		}
+		symbol.SetNamedType(typeName)
 	}
 	return nil
 }
@@ -174,6 +194,15 @@ func (c *Declarations) TypeSpec(node *ast.TypeSpec) error {
 // ValueSpec processes an ast.ValueSpec node representing variable declarations, initializing declared variables as needed.
 // It supports both initialized declarations (with values) and uninitialized declarations (with types or inferred types).
 func (c *Declarations) ValueSpec(node *ast.ValueSpec) error {
+	// var a, b = f() / var v, ok = m[k] / var t, ok = x.(T): one value for several
+	// names, compiled as the equivalent a, b := ...
+	if len(node.Values) == 1 && len(node.Names) > 1 {
+		lhs := make([]ast.Expr, len(node.Names))
+		for i, name := range node.Names {
+			lhs[i] = name
+		}
+		return c.AssignStmt(&ast.AssignStmt{Lhs: lhs, TokPos: node.Pos(), Tok: token.DEFINE, Rhs: node.Values})
+	}
 	// CASE 1: Declaration has an initialization value (e.g. var x = 10)
 	if len(node.Values) > 0 {
 		for i, name := range node.Names {
@@ -221,6 +250,8 @@ func (c *Declarations) ValueSpec(node *ast.ValueSpec) error {
 
 			if definedSymbol != nil && definedSymbol.IsStruct() {
 				c.definitionTable.TypeAssign(symbol, definedSymbol.StructName())
+			} else if typeIdent, isIdent := node.Type.(*ast.Ident); isIdent && definedSymbol != nil && definedSymbol.NamedType() == typeIdent.Name {
+				c.definitionTable.TypeAssign(symbol, typeIdent.Name) // var c Color = 2
 			} else if definedSymbol != nil && definedSymbol.IsInterface() {
 				inferredTypeName, _ := c.definitionTable.TypeInference(node.Values[i])
 				if len(inferredTypeName) == 0 {
@@ -277,7 +308,8 @@ func (c *Declarations) ValueSpec(node *ast.ValueSpec) error {
 				if typeSymbol.IsInterface() {
 					c.definitionTable.InterfaceAssign(symbol, typeIdent.Name)
 				} else if typeSymbol.IsStruct() {
-					isStructType = true
+					// only T itself has a zero struct: *T, []T, [N]T, map[K]T do not
+					_, isStructType = node.Type.(*ast.Ident)
 					c.definitionTable.TypeAssign(symbol, typeIdent.Name)
 				}
 			}
@@ -293,11 +325,16 @@ func (c *Declarations) ValueSpec(node *ast.ValueSpec) error {
 				}
 			}
 		} else if typeIdent, isIdent := node.Type.(*ast.Ident); isIdent && !symbol.IsInterface() {
-			// basic type: its zero value (0, "", false); nil for anything unknown
-			if err = c.emitEmbedded(node.Pos(), typeIdent.Name); err != nil {
+			// basic type (or a named type based on one): its zero value (0, "", false)
+			if err = c.emitZero(node.Pos(), typeIdent); err != nil {
 				return err
 			}
 			c.definitionTable.TypeAssign(symbol, typeIdent.Name)
+		} else if _, fixed := isFixedArray(node.Type); fixed {
+			// [N]T: N zero values
+			if err = c.emitZero(node.Pos(), node.Type); err != nil {
+				return tables.NewCompilerError(c.fileSet, node, err.Error())
+			}
 		} else {
 			if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpNullId); err != nil {
 				return err
@@ -419,6 +456,17 @@ func (c *Declarations) AssignStmt(node *ast.AssignStmt) error {
 	if len(node.Rhs) == 0 {
 		return tables.NewCompilerError(c.fileSet, node, "invalid number of values to assign")
 	}
+	if node.Tok != token.ASSIGN && node.Tok != token.DEFINE {
+		// x op= v: handleVariableAssign reads x, evaluates v and stores the result;
+		// v must not be evaluated beforehand (it would be left on the stack).
+		if len(node.Lhs) != 1 || len(node.Rhs) != 1 {
+			return tables.NewCompilerError(c.fileSet, node, "assignment operation %s requires single-valued expressions", node.Tok)
+		}
+		if err := c.handleVariableAssign(node.Pos(), node.Tok, node.Rhs[0], node.Lhs[0], ""); err != nil {
+			return tables.NewCompilerError(c.fileSet, node, err.Error())
+		}
+		return nil
+	}
 	switch rhsType := node.Rhs[0].(type) {
 	case *ast.CallExpr:
 		// handle x = f(1, 2)
@@ -430,6 +478,12 @@ func (c *Declarations) AssignStmt(node *ast.AssignStmt) error {
 			return err
 		}
 		returnTypes := c.declaredResultTypes(rhsType)
+		if len(returnTypes) == 0 && len(node.Lhs) == 1 {
+			// a conversion, I(v): its type is known
+			if t, ok := c.definitionTable.TypeInference(rhsType); ok && t != "" {
+				returnTypes = []string{t}
+			}
+		}
 		if len(returnTypes) == 0 {
 			// Callee without a known signature: a function value held in a variable
 			// (g := func() int {...}; y := g()), fs[i](), mk()(), methods, package
@@ -463,6 +517,20 @@ func (c *Declarations) AssignStmt(node *ast.AssignStmt) error {
 			rhsContainer[idx] = &rhs{node: node.Rhs[0], returnType: ""}
 		}
 	default:
+		if index, isIndex := rhsType.(*ast.IndexExpr); isIndex && len(node.Lhs) == 2 && len(node.Rhs) == 1 {
+			// v, ok := m[k]
+			if err := c.compile(index.X); err != nil {
+				return err
+			}
+			if err := c.compile(index.Index); err != nil {
+				return err
+			}
+			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpIndexGetOkId); err != nil {
+				return err
+			}
+			rhsContainer = []*rhs{{node: node.Rhs[0]}, {node: node.Rhs[0], returnType: "bool"}}
+			break
+		}
 		if len(node.Lhs) != len(node.Rhs) {
 			return tables.NewCompilerError(c.fileSet, node, "invalid number of values to assign")
 		}
@@ -565,17 +633,44 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 		}
 		return nil
 	case *ast.ArrayType:
-		for _, elt := range node.Elts {
+		elts, err := c.literalElements(node.Elts)
+		if err != nil {
+			return tables.NewCompilerError(c.fileSet, node, err.Error())
+		}
+		for _, elt := range elts {
+			if elt == nil { // not listed in a keyed literal ([5]int{1: 10}): the zero value
+				if err = c.emitZero(node.Pos(), val.Elt); err != nil {
+					return tables.NewCompilerError(c.fileSet, node, err.Error())
+				}
+				continue
+			}
 			elt = withElidedType(elt, val.Elt)
-			if err := c.compile(elt); err != nil {
+			if err = c.compile(elt); err != nil {
 				return err
 			}
-			if err := emitValueCopy(c.scopes, node.Pos(), elt); err != nil {
+			if err = emitValueCopy(c.scopes, node.Pos(), elt); err != nil {
 				return err
 			}
 		}
-		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCreateArrayId, len(node.Elts)); err != nil {
+		if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpCreateArrayId, len(elts)); err != nil {
 			return err
+		}
+		node = &ast.CompositeLit{Type: node.Type, Lbrace: node.Lbrace, Elts: elts, Rbrace: node.Rbrace}
+		if val.Len != nil {
+			// [N]T{...} or [...]T{...}: a Go array, padded with zero values
+			n := len(node.Elts)
+			if _, isEllipsis := val.Len.(*ast.Ellipsis); !isEllipsis {
+				var err error
+				if n, err = c.constInt(val.Len); err != nil {
+					return tables.NewCompilerError(c.fileSet, node, err.Error())
+				}
+				if len(node.Elts) > n {
+					return tables.NewCompilerError(c.fileSet, node, "array index %d out of bounds [0:%d]", n, n)
+				}
+			}
+			if err := c.emitArrayFix(node.Pos(), val.Elt, n); err != nil {
+				return tables.NewCompilerError(c.fileSet, node, err.Error())
+			}
 		}
 		return nil
 	case *ast.MapType:
@@ -595,7 +690,7 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCreateMapId, len(node.Elts)*2); err != nil {
 			return err
 		}
-		return nil
+		return c.emitElementZero(node.Pos(), val.Value, false)
 	case *ast.SelectorExpr:
 		if receiverIdent, ok := val.X.(*ast.Ident); ok {
 			c.imports.EmitPackage(node.Pos(), receiverIdent.Name, val.Sel.Name)
@@ -686,9 +781,14 @@ func (c *Declarations) Field(node *ast.Field) error {
 		return err
 	case *ast.MapType:
 		// make(map[K]V)
-		_, err := c.scopes.SymbolEmit(node.Pos(), native.OpCreateMapId, 0)
-		return err
+		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpCreateMapId, 0); err != nil {
+			return err
+		}
+		return c.emitElementZero(node.Pos(), typeNode.Value, false)
 	case *ast.ArrayType:
+		if typeNode.Len != nil {
+			return c.emitZero(node.Pos(), typeNode) // [N]T
+		}
 		// make([]T, 0)
 		_, err := c.scopes.SymbolEmit(node.Pos(), native.OpCreateArrayId, 0)
 		return err
@@ -706,12 +806,8 @@ func (c *Declarations) Field(node *ast.Field) error {
 			return c.compileZeroStruct(node.Pos(), typeName)
 		}
 
-		// Otherwise it's a Primitive (int, string, bool) or an alias
-		// Look for the zero value in the initRef references
-		if err := c.emitEmbedded(node.Pos(), typeName); err != nil {
-			return err
-		}
-		return nil
+		// Otherwise it's a Primitive (int, string, bool) or a named type based on one
+		return c.emitZero(node.Pos(), typeNode)
 
 	// 5. SELECTOR (e.g. pkg.MyType)
 	case *ast.SelectorExpr:
@@ -855,7 +951,7 @@ func (c *Declarations) handleInterfaceDefine(pos token.Pos, iSymbol *tables.Symb
 
 // handleInterfaceAssign validates and assigns a concrete type to an interface, ensuring the implementation is compatible.
 func (c *Declarations) handleInterfaceAssign(pos token.Pos, iSymbol *tables.Symbol, concreteSymbol *tables.Symbol) error {
-	return c.interfaceWrap(pos, iSymbol.InterfaceName(), concreteSymbol.StructName())
+	return c.interfaceWrap(pos, iSymbol.InterfaceName(), concreteSymbol.MethodTypeName())
 }
 
 // interfaceWrap wraps the struct value on top of the stack into an interface
@@ -1189,18 +1285,16 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 			}
 			return nil
 		default:
-			// Handles a[i] += v
-			// 1. Get
-			if err := c.compile(lhs.X); err != nil { // a
+			// Handles a[i] op= v: OpIndexSet takes the container, the index and,
+			// on top, the value a[i] op v.
+			for _, e := range []ast.Expr{lhs.X, lhs.Index, lhs.X, lhs.Index} { // a i a i
+				if err := c.compile(e); err != nil {
+					return err
+				}
+			}
+			if _, err := c.scopes.SymbolEmit(pos, native.OpIndexGetId); err != nil { // a i a[i]
 				return err
 			}
-			if err := c.compile(lhs.Index); err != nil { // i
-				return err
-			}
-			if _, err := c.scopes.SymbolEmit(pos, native.OpIndexGetId); err != nil {
-				return err
-			}
-			// 2. Operate
 			if err := c.compile(rhsIn); err != nil { // v
 				return err
 			}
@@ -1209,13 +1303,6 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 				return fmt.Errorf("[handleVariableAssign] unsupported assignment operator: %s", tok)
 			}
 			if _, err := c.scopes.SymbolEmit(pos, adapter.op, adapter.arguments...); err != nil {
-				return err
-			}
-			// 3. Set
-			if err := c.compile(lhs.X); err != nil { // a
-				return err
-			}
-			if err := c.compile(lhs.Index); err != nil { // i
 				return err
 			}
 			if _, err := c.scopes.SymbolEmit(pos, native.OpIndexSetId); err != nil {
@@ -1320,7 +1407,7 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 			if err = c.scopes.SymbolEmitGet(pos, tmpResultSymbol); err != nil {
 				return err
 			}
-			if _, err = c.scopes.SymbolEmit(pos, native.OpIndexSetId); err != nil {
+			if err = c.scopes.SymbolEmitAndPop(pos, native.OpIndexSetId); err != nil {
 				return err
 			}
 			return nil
@@ -1330,7 +1417,29 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 		switch tok {
 		case token.DEFINE:
 			return fmt.Errorf("[handleVariableAssign] cannot define a variable with dereference")
+		case token.ASSIGN:
+			if err := c.compile(lhs.X); err != nil {
+				return err
+			}
+			if err := c.scopes.SymbolEmitAndPop(pos, native.OpDerefSetId); err != nil {
+				return err
+			}
+			return nil
 		default:
+			// *p op= v: *p = *p op v
+			if err := c.compile(lhs); err != nil {
+				return err
+			}
+			if err := c.compile(rhsIn); err != nil {
+				return err
+			}
+			adapter, ok := BinaryAdapterFor(tok)
+			if !ok {
+				return fmt.Errorf("[handleVariableAssign] unsupported assignment operator: %s", tok)
+			}
+			if _, err := c.scopes.SymbolEmit(pos, adapter.op, adapter.arguments...); err != nil {
+				return err
+			}
 			if err := c.compile(lhs.X); err != nil {
 				return err
 			}
@@ -1342,6 +1451,43 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 	default:
 		return fmt.Errorf("[handleVariableAssign] unsupported left-hand side in assignment: %T", lhs)
 	}
+}
+
+// literalElements lays out the elements of a slice or array literal by index:
+// []T{a, 5: b, c} puts a at 0, b at 5 and c at 6. Indices not listed are nil
+// (their zero value). Without keys the elements are returned as they are.
+func (c *Declarations) literalElements(elts []ast.Expr) ([]ast.Expr, error) {
+	keyed := false
+	for _, e := range elts {
+		if _, ok := e.(*ast.KeyValueExpr); ok {
+			keyed = true
+			break
+		}
+	}
+	if !keyed {
+		return elts, nil
+	}
+	var out []ast.Expr
+	next := 0
+	for _, e := range elts {
+		value := e
+		if kv, ok := e.(*ast.KeyValueExpr); ok {
+			idx, err := c.constInt(kv.Key)
+			if err != nil {
+				return nil, fmt.Errorf("index must be a non-negative integer constant")
+			}
+			next, value = idx, kv.Value
+		}
+		for len(out) <= next {
+			out = append(out, nil)
+		}
+		if out[next] != nil {
+			return nil, fmt.Errorf("duplicate index %d in array or slice literal", next)
+		}
+		out[next] = value
+		next++
+	}
+	return out, nil
 }
 
 // compileZeroStruct generates code for initializing a struct with zero-values for all its fields based on its definition.
@@ -1367,7 +1513,12 @@ func (c *Declarations) compileZeroStruct(pos token.Pos, structName string) error
 		// Emit Value (Recursion!)
 		// Here too we need to decide if it's a nested struct or a primitive
 		isPtr, container, kind := field.Options()
-		if !isPtr && container == "" && kind == "struct" {
+		if decl, ok := field.FieldNode().(*ast.Field); ok {
+			// the zero value of the declared type ([]T, map[K]V, [N]T, ...)
+			if err = c.Field(decl); err != nil {
+				return err
+			}
+		} else if !isPtr && container == "" && kind == "struct" {
 			// RECURSION: A struct inside a struct
 			if err = c.compileZeroStruct(pos, field.FieldBase()); err != nil {
 				return err

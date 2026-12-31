@@ -3,37 +3,98 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Symphony Emulator</title>
-    <style>
-        body { margin: 0; display: flex; justify-content: center; align-items: center; height: 100vh; background-color: #333; }
-        canvas { width: 100%; height: 100% }
-    </style>
+    <title>Symphony WebAssembly Emulator &amp; VT100 Console</title>
+    <link rel="stylesheet" href="styles.css">
     <script src="wasm_exec.js"></script>
     <script src="graphics.js"></script>
     <script src="audio.js"></script>
     <script src="inputs.js"></script>
+    <script src="vt100.js"></script>
     <script src="boot.js"></script>
 </head>
 <body>
-<canvas id="canvas" width="640" height="480"></canvas>
+<header class="app-topbar">
+    <div class="brand-group">
+        <h1 class="brand-title">Symphony</h1>
+        <span id="focus-pill" class="focus-pill" data-target="c64" aria-live="polite">Input: C64</span>
+    </div>
+    <div class="topbar-actions">
+        <button
+            type="button"
+            id="btn-toggle-console"
+            class="ui-btn"
+            aria-expanded="false"
+            aria-controls="console-panel"
+        >
+            VT100 Console <span class="kbd-hint" aria-hidden="true">Ctrl+`</span>
+        </button>
+    </div>
+</header>
+
+<main id="workspace" class="workspace" data-layout="split">
+    <div id="c64-stage" class="c64-stage" data-focused="true">
+        <canvas id="canvas" width="640" height="480" aria-label="Commodore 64 Display"></canvas>
+    </div>
+
+    <div id="split-resizer" class="split-resizer" aria-hidden="true" hidden></div>
+
+    <aside id="console-panel" class="console-panel" aria-label="Symphony VT100 Console" hidden>
+        <div class="console-header">
+            <div class="console-meta">
+                <h2 class="console-title">VT100 Kernel Shell</h2>
+                <span id="console-dims" class="console-dims">80x24</span>
+            </div>
+            <div class="console-toolbar">
+                <button type="button" id="btn-console-wm" class="ui-btn wm-btn" aria-pressed="false">WM (Ctrl+D)</button>
+                <button type="button" id="btn-console-ctrlc" class="ui-btn">Ctrl+C</button>
+                <button type="button" id="btn-console-esc" class="ui-btn">Esc</button>
+                <button type="button" id="btn-console-clear" class="ui-btn">Clear</button>
+                <button type="button" id="btn-console-reconnect" class="ui-btn">Reconnect</button>
+                <button type="button" id="btn-console-maximize" class="ui-btn" aria-pressed="false">Full</button>
+                <button type="button" id="btn-console-close" class="ui-btn">Close</button>
+            </div>
+        </div>
+        <div id="wm-help-strip" class="wm-help-strip" hidden>
+            WM Selection: Tab/Q cycle window &bull; Arrows/WASD move &bull; +/- scale &bull; Ctrl+D apply
+        </div>
+        <div id="vt100-viewport" class="vt100-viewport">
+            <canvas id="vt100-canvas" class="vt100-canvas" aria-hidden="true"></canvas>
+            <textarea
+                id="vt100-input"
+                class="vt100-input"
+                aria-label="Symphony VT100 terminal input"
+                autocapitalize="off"
+                autocomplete="off"
+                spellcheck="false"
+                rows="1"
+            ></textarea>
+        </div>
+    </aside>
+</main>
 
 <script>
+    const urlParams = new URLSearchParams(window.location.search);
     const config = {
-        cartridgeName: "mayhem.crt",
+        cartridgeName: urlParams.get("crt") !== null ? urlParams.get("crt") : "mayhem.crt",
         cartridgeBuffer: undefined,
         useStub: false,
+        noShell: false,
+        consoleAuth: urlParams.get("auth") === "1",
+        openConsoleOnBoot: urlParams.get("console") === "1",
     };
+
     async function fetchCartridge(name) {
         const cartridgeData = await fetch(name);
         return cartridgeData.arrayBuffer();
     }
+
     if (config.cartridgeName) {
         fetchCartridge(config.cartridgeName).then((data) => {
-            config.cartridgeBuffer = data
+            config.cartridgeBuffer = data;
             boot(config);
-        })
+        });
     } else {
-        boot(config)
+        boot(config);
     }
 </script>
 </body>

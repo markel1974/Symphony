@@ -48,13 +48,13 @@ func (op *OpGlobalPtrGet) Bind(vm handler.IVM) error {
 // Execute retrieves a global value by its index, checks its type, and pushes a pointer object onto the stack.
 func (op *OpGlobalPtrGet) Execute(decoder *handler.Decoder) {
 	globalIndex := decoder.Operand(0)
-	val, err := op.vm.GlobalsGet(uint(globalIndex))
+	slot, err := op.vm.GlobalsSlot(uint(globalIndex))
 	if err != nil {
 		op.vm.Shutdown(err)
 		return
 	}
-	ptr := op.vm.CreateObjectPointer(val)
-	op.vm.StackPush(ptr)
+	// a pointer to the global's storage: writes through it change the global
+	op.vm.StackPush(objects.NewGlobalPointer(op.vm.Factory(), op.vm.FrameId(), slot))
 }
 
 // Compile generates the compiled representation of the OpGlobalPtrGet operation or returns an unimplemented error.

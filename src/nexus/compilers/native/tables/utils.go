@@ -134,6 +134,9 @@ func GetIdent(expr ast.Expr) *ast.Ident {
 	case *ast.ArrayType:
 		// Array/slice case ([]MyType): continue searching on the element type
 		return GetIdent(t.Elt)
+	case *ast.Ellipsis:
+		// Variadic parameter (...MyType): a []MyType, like ArrayType
+		return GetIdent(t.Elt)
 	case *ast.MapType:
 		// Map case (map[KeyType]ValueType): we are interested in the value type
 		return GetIdent(t.Value)
@@ -211,6 +214,16 @@ func GetReceiverType(expr ast.Expr, useObjects bool) (string, error) {
 			return "", fmt.Errorf("unsupported array return type: %T", v.Elt)
 		}
 		return ArrayDefinition + z.Name, nil
+	case *ast.Ellipsis:
+		// a variadic parameter ...T is a []T
+		if useObjects {
+			return objects.ArrayType, nil
+		}
+		elt, err := GetReceiverType(v.Elt, false)
+		if err != nil {
+			return "", err
+		}
+		return ArrayDefinition + elt, nil
 	case *ast.MapType:
 		if useObjects {
 			return objects.MapType, nil

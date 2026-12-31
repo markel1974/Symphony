@@ -53,9 +53,17 @@ func (op *OpDerefSet) Execute(_ *handler.Decoder) {
 		op.vm.Shutdown(fmt.Errorf("invalid operation: cannot assign to a non-pointer type %s", pointerObj.TypeName()))
 		return
 	}
-	if err := ptr.AssignValue(valueToSet); err != nil {
-		op.vm.Shutdown(err)
-		return
+	if _, isStruct := (*ptr.Value()).(*objects.Struct); isStruct {
+		// *p = v on a struct overwrites its fields in place: the struct object
+		// is the variable (a method receiver holds the same object)
+		if err := ptr.AssignValue(valueToSet); err != nil {
+			op.vm.Shutdown(err)
+			return
+		}
+	} else {
+		// any other value is stored into the pointed storage; the old value
+		// may be shared (y := x), so it must not be modified in place
+		op.vm.Factory().SetPointer(ptr, valueToSet)
 	}
 	op.vm.StackPush(valueToSet)
 }

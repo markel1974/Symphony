@@ -99,6 +99,13 @@ func (f *FunctionTable) CountParams(fieldList *ast.FieldList) int {
 	return count
 }
 
+// primitiveTypeNames are Go's basic types.
+var primitiveTypeNames = map[string]bool{
+	"int": true, "int8": true, "int16": true, "int32": true, "int64": true,
+	"uint": true, "uint8": true, "uint16": true, "uint32": true, "uint64": true, "uintptr": true,
+	"float32": true, "float64": true, "string": true, "bool": true, "byte": true, "rune": true,
+}
+
 // SymbolsFromFields creates and returns a slice of Symbols for the function parameters.
 func (f *FunctionTable) SymbolsFromFields(fieldList *ast.FieldList) ([]*Symbol, error) {
 	if fieldList == nil {
@@ -110,6 +117,11 @@ func (f *FunctionTable) SymbolsFromFields(fieldList *ast.FieldList) ([]*Symbol, 
 		if ident := GetIdent(p.Type); ident != nil {
 			typeName = ident.Name
 		}
+		if arr, ok := p.Type.(*ast.ArrayType); ok && arr.Len != nil && primitiveTypeNames[typeName] {
+			// an array of a basic type is not a value of that type (it is copied
+			// on assignment, see compiler.needsValueCopy)
+			typeName = ""
+		}
 		for _, name := range p.Names {
 			symbol, err := f.scopes.SymbolDefine(name.Name)
 			if err != nil {
@@ -118,6 +130,8 @@ func (f *FunctionTable) SymbolsFromFields(fieldList *ast.FieldList) ([]*Symbol, 
 			if err = f.definitionTable.Assign(symbol, typeName); err != nil {
 				return nil, err
 			}
+			_, isPtr := p.Type.(*ast.StarExpr)
+			symbol.SetPointer(isPtr)
 			symbols = append(symbols, symbol)
 		}
 	}

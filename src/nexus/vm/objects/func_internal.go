@@ -44,6 +44,7 @@ const (
 	CallIdSprintf
 	CallIdMake
 	CallIdClose
+	CallIdCap
 )
 
 // _callIdContainer maps string keys to their corresponding CallId constants for identifying various operations or types.
@@ -67,6 +68,7 @@ var _callIdContainer = map[string]CallId{
 	"string": CallIdString,
 	"time":   CallIdTime,
 	"close":  CallIdClose,
+	"cap":    CallIdCap,
 }
 
 // init initializes the package by registering the FuncInternal type with the gob encoder/decoder.
@@ -265,8 +267,34 @@ func (o *FuncInternal) prepare(id CallId) {
 		o.fn = o.make
 	case CallIdClose:
 		o.fn = o.close
+	case CallIdCap:
+		o.fn = o.cap
 	default:
 		o.fn = o.undefined
+	}
+}
+
+// cap returns the capacity of a slice, an array or a channel.
+func (o *FuncInternal) cap(frame int, args []IObject) (IObject, error) {
+	if len(args) != 1 {
+		return nil, ErrInvalidArgumentsNumber
+	}
+	v := args[0]
+	if ptr, ok := v.(*ObjectPointer); ok {
+		v = *ptr.Value()
+	}
+	switch x := v.(type) {
+	case *Array:
+		return o.GateKeeper().NewInt(frame, int64(x.Capacity())), nil
+	case *Bytes:
+		return o.GateKeeper().NewInt(frame, int64(cap(x.AsBytes()))), nil
+	case *Chan:
+		return o.GateKeeper().NewInt(frame, int64(x.Data().Capacity())), nil
+	default:
+		if v.Nil() {
+			return o.GateKeeper().NewInt(frame, 0), nil
+		}
+		return nil, NewInvalidArgumentError(0, "slice, array or channel", v.TypeName())
 	}
 }
 
@@ -300,6 +328,11 @@ func (o *FuncInternal) close(frame int, args []IObject) (IObject, error) {
 func (o *FuncInternal) string(frame int, args []IObject) (IObject, error) {
 	if len(args) != 1 {
 		return nil, ErrInvalidArgumentsNumber
+	}
+	switch v := args[0].(type) {
+	case *Int, *Char:
+		// string(r) of an integer is the UTF-8 encoding of the rune r, as in Go
+		return o.GateKeeper().NewString(frame, string(rune(v.AsInt64()))), nil
 	}
 	return o.GateKeeper().NewString(frame, args[0].AsString()), nil
 }
@@ -403,16 +436,15 @@ func (o *FuncInternal) printf(_ int, args []IObject) (IObject, error) {
 // It requires at least two arguments: the target array and the elements to append.
 // Returns the modified or new array and an error if invalid arguments are provided.
 func (o *FuncInternal) append(frame int, args []IObject) (IObject, error) {
-	if len(args) < 2 {
+	if len(args) == 0 {
 		return nil, ErrInvalidArgumentsNumber
+	}
+	if len(args) == 1 {
+		return args[0], nil // append(s), or append(s, empty...)
 	}
 	switch arg := args[0].(type) {
 	case *Array:
-		//return o.GateKeeper().NewArray(frame, append(arg.Values(), args[1:]...)), nil
-		for _, v := range args[1:] {
-			arg.Append(v)
-		}
-		return arg, nil
+		return arg.AppendValues(frame, args[1:]), nil
 	default:
 		return o.GateKeeper().NewArray(frame, args[1:]), nil
 	}

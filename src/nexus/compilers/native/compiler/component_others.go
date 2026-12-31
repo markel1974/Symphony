@@ -39,7 +39,8 @@ func (o *Others) Prepare() error {
 
 // Compile processes all stored import declarations and validates them, returning an error if compilation fails.
 func (o *Others) Compile() error {
-	for _, decl := range o.container {
+	// the package variables are initialized in dependency order, as in Go
+	for _, decl := range o.declarations.initOrder(o.container) {
 		if err := o.compile(decl); err != nil {
 			return err
 		}

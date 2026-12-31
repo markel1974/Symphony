@@ -17,6 +17,7 @@ type ObjectPointer struct {
 	IAllocator
 	data      *IObject
 	fieldCell bool // the storage of a struct field whose address was taken (see Struct.FieldAddress)
+	global    bool // refers to a global variable: the values stored are static, as globals are
 }
 
 // NewObjectPointer creates a new ObjectPointer instance wrapping the provided IObject pointer.// NewObjectPointer creates a new ObjectPointer instance with the provided IObject Code.
@@ -42,6 +43,7 @@ func (o *ObjectPointer) setAllocator(allocator IAllocator) {
 func (o *ObjectPointer) Setup(frame int, v *IObject) {
 	o.setFrame(frame)
 	o.fieldCell = false
+	o.global = false
 	o.acquire(v)
 }
 
@@ -178,7 +180,11 @@ func (o *ObjectPointer) Falsy() bool {
 
 // Equals checks if the current ObjectPointer is equal to the provided IObject by comparing their memory addresses.
 func (o *ObjectPointer) Equals(x IObject) bool {
-	return o == x
+	// two pointers are equal when they refer to the same storage (&a[i] == &a[i])
+	if p, ok := x.(*ObjectPointer); ok {
+		return o == p || o.data == p.data
+	}
+	return false
 }
 
 // acquire updates the ObjectPointer with a new IObject reference, sets its frame, and marks the object as static.
@@ -190,6 +196,28 @@ func (o *ObjectPointer) acquire(value *IObject) {
 }
 
 // Count returns the total number of elements in the instance and its sub-elements.
+// store writes v into the storage the pointer refers to (a cell, a variable,
+// an element &a[i]), so that every holder of that storage sees it.
+func (o *ObjectPointer) store(v IObject) {
+	if o.global {
+		v.SetStatic() // like Globals.Set: a global value is never released
+	}
+	*o.data = v
+	if v.Frame() != FrameStatic {
+		v.AddRef()
+	}
+}
+
+// NewGlobalPointer returns a pointer to the storage of a global variable (&g).
+func NewGlobalPointer(gk IGateKeeper, frame int, slot *IObject) IObject {
+	if p, isPtr := (*slot).(*ObjectPointer); isPtr {
+		return p // as CreateObjectPointer: a pointer value is returned as is
+	}
+	p := gk.NewObjectPointer(frame, slot).(*ObjectPointer)
+	p.global = true
+	return p
+}
+
 func (o *ObjectPointer) Count() int {
 	return 1
 }

@@ -64,6 +64,9 @@ func (fd *StructField) Options() (bool, string, string) {
 func (fd *StructField) FieldClone() IStructField {
 	out := NewStructField(fd.base)
 	out.fieldName = fd.fieldName
+	if decl, ok := fd.fieldNode.(*ast.Field); ok {
+		out.fieldNode = decl // the field declaration, for its zero value (not a method's FuncDecl)
+	}
 	out.pointer = fd.pointer
 	out.container = fd.container
 	out.kind = fd.kind

@@ -102,6 +102,13 @@ func (st *StructTable) AddStruct(name string) *Struct {
 	return st.tryAddStruct(name, StructTypeDefined)
 }
 
+// AddNamed adds a named non-struct type (type Color int) defined as underlying.
+func (st *StructTable) AddNamed(name string, underlying ast.Expr) *Struct {
+	sd := st.tryAddStruct(name, StructTypeNamed)
+	sd.underlying = underlying
+	return sd
+}
+
 // tryAddStruct retrieves an existing Struct or creates a new one with the given name and type classification.
 func (st *StructTable) tryAddStruct(name string, kind StructType) *Struct {
 	sd, ok := st.container[name]
@@ -191,6 +198,10 @@ func (st *StructTable) TypeNameFromSymbolField(name string, fieldName string) (s
 // BindSymbol assigns a struct name and types to a Symbol, validates the struct, and creates a description object.
 func (st *StructTable) BindSymbol(symbol *Symbol, typeName string) {
 	if sd, ok := st.container[typeName]; ok {
+		if sd.sType == StructTypeNamed {
+			symbol.SetNamedType(typeName) // methods, but the value of the underlying type
+			return
+		}
 		fields := sd.FieldsName()
 		symbol.SetStruct(typeName, fields)
 		return

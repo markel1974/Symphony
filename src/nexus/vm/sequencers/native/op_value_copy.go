@@ -44,8 +44,13 @@ func (op *OpValueCopy) Bind(vm handler.IVM) error {
 
 // Execute runs the opcode.
 func (op *OpValueCopy) Execute(_ *handler.Decoder) {
-	if s, ok := op.vm.StackPeek().(*objects.Struct); ok {
-		op.vm.StackSetSP(1, s.ValueCopy(op.vm.FrameId()))
+	switch v := op.vm.StackPeek().(type) {
+	case *objects.Struct:
+		op.vm.StackSetSP(1, v.ValueCopy(op.vm.FrameId()))
+	case *objects.Array:
+		if v.Fixed() { // a Go array ([N]T) is a value too
+			op.vm.StackSetSP(1, v.ValueCopy(op.vm.FrameId()))
+		}
 	}
 }
 

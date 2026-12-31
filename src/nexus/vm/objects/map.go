@@ -20,6 +20,9 @@ func init() {
 type Map struct {
 	IAllocator
 	data map[string]IObject
+	// zero is the zero value of the element type, returned for a missing key
+	// (nil when unknown: the lookup yields undefined).
+	zero IObject
 }
 
 // NewMap creates and returns a new instance of Map initialized with the provided map of string keys to IObject Code.
@@ -48,6 +51,7 @@ func (o *Map) setAllocator(allocator IAllocator) {
 // Setup initializes the Map object by setting its frame and replacing its data with the provided key-value pairs map.
 func (o *Map) Setup(frame int, v map[string]IObject) {
 	o.setFrame(frame)
+	o.zero = nil
 	if len(v) > MaxMapLen {
 		// todo truncate map
 	}
@@ -188,13 +192,28 @@ func (o *Map) Equals(in IObject) bool {
 
 // IndexGet retrieves the Code associated with the given index in the map. Returns UndefinedValue if the index does not exist.
 // An error is returned if the index type is invalid.
-func (o *Map) IndexGet(_ int, index IObject) (IObject, error) {
-	strIdx := index.AsString()
-	res, ok := o.data[strIdx]
-	if !ok {
-		return o.GateKeeper().UndefinedValue(), nil
-	}
+func (o *Map) IndexGet(frame int, index IObject) (IObject, error) {
+	res, _ := o.Lookup(frame, index)
 	return res, nil
+}
+
+// Lookup returns the element for index and whether it is present: for a missing
+// key, the zero value of the element type (v, ok := m[k]).
+func (o *Map) Lookup(frame int, index IObject) (IObject, bool) {
+	res, ok := o.data[index.AsString()]
+	if ok {
+		return res, true
+	}
+	if o.zero != nil {
+		return ValueCopyOf(frame, o.zero), false
+	}
+	return o.GateKeeper().UndefinedValue(), false
+}
+
+// SetZero records the zero value of the element type (see Lookup).
+func (o *Map) SetZero(zero IObject) {
+	zero.AddRef()
+	o.zero = zero
 }
 
 // IndexSet sets the specified Code at the given string-convertible index in the Map. Returns an error for invalid index types.

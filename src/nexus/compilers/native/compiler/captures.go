@@ -16,7 +16,10 @@ import (
 // only matters when the function defines a local with that name, and boxing
 // a local that is not actually shared is correct (just an indirection
 // more), while missing a shared one would give the closure a copy.
-func capturedNames(body *ast.BlockStmt) map[string]bool {
+//
+// ptrMethods are the methods with a pointer receiver of the named non-struct
+// types: x.M() passes &x to them (a struct is passed as it is, being a reference).
+func capturedNames(body *ast.BlockStmt, ptrMethods map[string]bool) map[string]bool {
 	names := map[string]bool{}
 	if body == nil {
 		return names
@@ -26,6 +29,12 @@ func capturedNames(body *ast.BlockStmt) map[string]bool {
 		case *ast.UnaryExpr:
 			if id, ok := t.X.(*ast.Ident); ok && t.Op == token.AND {
 				names[id.Name] = true
+			}
+		case *ast.CallExpr:
+			if sel, ok := t.Fun.(*ast.SelectorExpr); ok && ptrMethods[sel.Sel.Name] {
+				if id, ok := sel.X.(*ast.Ident); ok {
+					names[id.Name] = true
+				}
 			}
 		case *ast.FuncLit:
 			collectIdents(t.Body, names)

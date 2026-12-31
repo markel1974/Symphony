@@ -240,6 +240,9 @@ func exprStructName(scopes *tables.Scopes, defs *tables.DefinitionTable, expr as
 		if _, container, kind := field.Options(); container != "" || kind != "struct" {
 			return "", false
 		}
+		if _, named := defs.NamedUnderlying(field.FieldBase()); named {
+			return "", false // a named non-struct type (type L []int), not a struct
+		}
 		return field.FieldBase(), true
 	}
 	return "", false

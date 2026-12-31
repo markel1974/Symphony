@@ -137,8 +137,8 @@ func (v *Core) CreateError(src objects.IObject) objects.IObject {
 
 // CreateSlice creates a slice using the provided high, low, and target objects and returns the resulting IObject.
 // If an error occurs during slice creation, it sets the error on the Core and returns an undefined value.
-func (v *Core) CreateSlice(highIdx int, lowIdx int, targetObj objects.IObject) objects.IObject {
-	ret, err := v.Factory().CreateSlice(v.currFrame.Id(), highIdx, lowIdx, targetObj)
+func (v *Core) CreateSlice(highIdx int, lowIdx int, maxIdx int, targetObj objects.IObject) objects.IObject {
+	ret, err := v.Factory().CreateSlice(v.currFrame.Id(), highIdx, lowIdx, maxIdx, targetObj)
 	if err != nil {
 		v.Shutdown(err)
 		return v.gk.UndefinedValue()
@@ -239,6 +239,11 @@ func (v *Core) GlobalsGet(idx uint) (objects.IObject, error) {
 	return v.globals.Get(idx)
 }
 
+// GlobalsSlot returns the storage of a global variable, for its address (&g).
+func (v *Core) GlobalsSlot(idx uint) (*objects.IObject, error) {
+	return v.globals.Slot(idx)
+}
+
 // GlobalsSet assigns an object to the global store at the specified index.
 func (v *Core) GlobalsSet(idx uint, obj objects.IObject) error {
 	return v.globals.Set(idx, obj)
@@ -289,7 +294,12 @@ func (v *Core) Call(value objects.IObject, async bool, spread bool, numArgs int)
 		return
 	}
 
-	if spread {
+	// f(s...) on a variadic function hands s over as the variadic parameter
+	// itself (same backing array, as in Go); any other callee gets the elements
+	// of s as separate arguments.
+	fn, isFunc := value.(*objects.Func)
+	passSlice := spread && isFunc && fn.VarArgs()
+	if spread && !passSlice {
 		var args []objects.IObject
 		obj := v.stack.Pop()
 		switch z := obj.(type) {
@@ -301,26 +311,26 @@ func (v *Core) Call(value objects.IObject, async bool, spread bool, numArgs int)
 			v.Shutdown(fmt.Errorf("unexpected type (array required): %s", obj.TypeName()))
 			return
 		}
-		if argsLen := len(args); argsLen > 0 {
-			for _, item := range args {
-				v.stack.Push(item)
-			}
-			numArgs += argsLen - 1
+		for _, item := range args {
+			v.stack.Push(item)
 		}
+		numArgs += len(args) - 1
 	}
 
 	switch ce := value.(type) {
 	case *objects.Func:
-		if ce.VarArgs() {
-			np := ce.NumParameters()
-			if np > 0 {
-				np--
+		if ce.VarArgs() && !passSlice {
+			// the arguments past the fixed ones become the variadic slice
+			// (empty when there are none)
+			np := ce.NumParameters() - 1
+			varArgs := numArgs - np
+			if varArgs < 0 {
+				v.Shutdown(fmt.Errorf("%s invalid arguments [vargs: true] : want>=%d, got=%d", ce.Name(), np, numArgs))
+				return
 			}
-			if varArgs := numArgs - np; varArgs > 0 {
-				elements := v.stack.PopArray(uint(varArgs))
-				v.stack.Push(v.gk.NewArray(v.currFrame.Id(), elements))
-				numArgs = np + 1
-			}
+			elements := v.stack.PopArray(uint(varArgs))
+			v.stack.Push(v.gk.NewArray(v.currFrame.Id(), elements))
+			numArgs = np + 1
 		} else {
 			if np := ce.NumParameters(); numArgs != np {
 				v.Shutdown(fmt.Errorf("%s invalid arguments [vargs: %v] : want>=%d, got=%d", ce.Name(), ce.VarArgs(), np, numArgs))
@@ -718,7 +728,9 @@ func (v *Core) prepareForCall(callee *objects.Func, numArgs int, calleeSlot bool
 	v.currFrame.Bind(v.GetIp(), callee, bp, calleeSlot)
 
 	// 4. Set stack pointer to include arguments and space for new locals
-	v.stack.SetStackPointer(uint(bp + numArgs + callee.NumLocals()))
+	end := uint(bp + numArgs + callee.NumLocals())
+	v.stack.SetStackPointer(end)
+	v.stack.ClearRange(uint(bp+numArgs), end)
 	v.ReseIp()
 
 	return v.currFrame

@@ -76,7 +76,14 @@ func (op *OpCallInterface) Execute(decoder *handler.Decoder) {
 		op.vm.Shutdown(fmt.Errorf("method '%s' called on non-interface value of type '%s'", methodNameObj.AsString(), interfaceObj.TypeName()))
 		return
 	}
-	op.vm.StackSetSP(uint(offset), value)
+	// Lay the call out as any other: [callee, receiver, args...]. The interface
+	// slot takes the callee and the arguments move up one slot for the receiver.
+	op.vm.StackPush(value)
+	for k := 1; k <= numArgs; k++ {
+		op.vm.StackSetSP(uint(k), op.vm.StackPeekSP(uint(k+1)))
+	}
+	op.vm.StackSetSP(uint(numArgs+1), value)
+	op.vm.StackSetSP(uint(numArgs+2), callee)
 	hasSpread := spread > 0
 	totalArgs := numArgs + 1 //receiver
 	op.vm.Call(callee, false, hasSpread, totalArgs)

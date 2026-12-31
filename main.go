@@ -135,13 +135,13 @@ func BuildDrives(d string) ([]*config.Drive, error) {
 	return drives, nil
 }
 
-func vmTestRunner() {
+func vmTestRunner(debug bool) {
 	//const prefix = "simple"
 	//const prefix = "simple3"
 	const prefix = "test_"
 	//const prefix = "sum"
 	var args []interface{} = nil
-	if err := stub.Launch(prefix, "native", "main", args, true); err != nil {
+	if err := stub.Launch(prefix, "native", "main", args, debug); err != nil {
 		log.Fatal(err)
 	}
 	//if err := stub.MemPlotTest(true); err != nil {
@@ -173,6 +173,7 @@ func main() {
 	var noShell bool
 	var reflector string
 	var vmTest bool
+	var vmTestDebug bool
 
 	flag.BoolVar(&showHelp, "h", false, "show this help")
 	flag.BoolVar(&showVersion, "v", false, "show version")
@@ -186,6 +187,7 @@ func main() {
 	flag.BoolVar(&noShell, "k", false, "disable shell")
 	flag.StringVar(&reflector, "g", "", "generate reflect file")
 	flag.BoolVar(&vmTest, "z", false, "launch vm tests")
+	flag.BoolVar(&vmTestDebug, "zd", false, "launch vm tests with debug")
 	flag.Parse()
 
 	if showHelp {
@@ -198,8 +200,8 @@ func main() {
 		return
 	}
 
-	if vmTest {
-		vmTestRunner()
+	if vmTest || vmTestDebug {
+		vmTestRunner(vmTestDebug)
 		return
 	}
 

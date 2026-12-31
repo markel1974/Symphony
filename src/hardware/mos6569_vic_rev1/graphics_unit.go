@@ -831,6 +831,14 @@ func (gr *GraphicsUnit) drawPixel(x int) {
 	gr.beam.Draw(x, pc)
 }
 
+func (gr *GraphicsUnit) reloadColorLUT() {
+	gr.colorLUT[gColB0C] = gr.b0c
+	gr.colorLUT[gColB1C] = gr.b1c
+	gr.colorLUT[gColB2C] = gr.b2c
+	gr.colorLUT[gColB3C] = gr.b3c
+	gr.reloadGsrColorLUT()
+}
+
 func (gr *GraphicsUnit) reloadGsrColorLUT() {
 	cBuf, vBuf := gr.gsr.CBuf(), gr.gsr.VBuf()
 	gr.colorLUT[gColCBuf] = cBuf & colorMax
@@ -838,12 +846,4 @@ func (gr *GraphicsUnit) reloadGsrColorLUT() {
 	gr.colorLUT[gColVBufL] = vBuf & colorMax
 	gr.colorLUT[gColVBufH] = vBuf >> 4
 	gr.colorLUT[gColECM] = gr.colorLUT[vBuf>>6]
-}
-
-func (gr *GraphicsUnit) reloadColorLUT() {
-	gr.colorLUT[gColB0C] = gr.b0c
-	gr.colorLUT[gColB1C] = gr.b1c
-	gr.colorLUT[gColB2C] = gr.b2c
-	gr.colorLUT[gColB3C] = gr.b3c
-	gr.reloadGsrColorLUT()
 }

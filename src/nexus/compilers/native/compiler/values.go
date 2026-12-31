@@ -66,15 +66,15 @@ func isStructValueType(defs *tables.DefinitionTable, t ast.Expr) bool {
 	return isStruct && !defs.StructIsBuiltin(ident.Name)
 }
 
-// copyStructParams makes the callee own a copy of every struct parameter (or
-// receiver) passed by value, so changes to it do not reach the caller.
+// copyStructParams makes the callee own a copy of every struct or array ([N]T)
+// parameter (or receiver) passed by value, so changes to it do not reach the caller.
 func (c *Functions) copyStructParams(pos token.Pos, fields *ast.FieldList, symbols []*tables.Symbol) error {
 	if fields == nil {
 		return nil
 	}
 	byValue := map[string]bool{}
 	for _, f := range fields.List {
-		if isStructValueType(c.definitionTable, f.Type) {
+		if _, isArray := isFixedArray(f.Type); isArray || isStructValueType(c.definitionTable, f.Type) {
 			for _, n := range f.Names {
 				byValue[n.Name] = true
 			}

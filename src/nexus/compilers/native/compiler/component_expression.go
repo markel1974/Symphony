@@ -108,6 +108,20 @@ func (c *Expression) UnaryExpr(node *ast.UnaryExpr) error {
 			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpFieldAddressId); err != nil {
 				return err
 			}
+		case *ast.IndexExpr:
+			// Address of an element (&a[i]): a pointer to the element's storage
+			// (see objects.Array.ElementAddress).
+			if err := c.compile(operand.X); err != nil {
+				return err
+			}
+			if err := c.compile(operand.Index); err != nil {
+				return err
+			}
+			if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpElementAddressId); err != nil {
+				return err
+			}
+		case *ast.ParenExpr:
+			return c.compile(&ast.UnaryExpr{OpPos: node.OpPos, Op: token.AND, X: operand.X})
 		default:
 			return tables.NewCompilerError(c.fileSet, node, "cannot take the address of %T", node.X)
 		}
@@ -344,6 +358,14 @@ func (c *Expression) SliceExpr(node *ast.SliceExpr) error {
 		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpNullId); err != nil {
 			return err
 		}
+	}
+	// 4. The 'max' index (s[low:high:max]), undefined when omitted
+	if node.Max != nil {
+		if err := c.compile(node.Max); err != nil {
+			return err
+		}
+	} else if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpNullId); err != nil {
+		return err
 	}
 	if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpIndexSliceId); err != nil {
 		return err

@@ -844,11 +844,13 @@ func TestOpIndexSlice(t *testing.T) {
 	body = append(body, c...)
 	body = append(body, d...)
 	body = append(body, tc.compile(OpCreateArrayId, 4)...)
-	// Slice pops high, low, target. Push target (already on stack), then low=1, high=3.
+	// Slice pops max, high, low, target. Push target (already on stack), then
+	// low=1, high=3 and no max (undefined).
 	low := tc.pushConst(1)
 	high := tc.pushConst(3)
 	body = append(body, low...)
 	body = append(body, high...)
+	body = append(body, tc.compile(OpNullId)...)
 	body = append(body, tc.compile(OpIndexSliceId)...)
 	body = append(body, tc.compile(OpReturnId, 1)...)
 	out := tc.runOk(body, 0, 0)
@@ -865,16 +867,18 @@ func TestOpIndexSlice(t *testing.T) {
 
 func TestOpDerefSet(t *testing.T) {
 	tc := newTestCore(t)
-	// Define local 0 = 1, push the value 77, then take a pointer to local 0 so
-	// the pointer sits on top. OpDerefSet pops pointer (top) then value, so the
-	// stack must be [value, pointer]. Deref-get -> 77.
+	// Define the boxed local 0 = 1 (an addressed local lives in a cell, which
+	// is its address), push the value 77, then the cell so the pointer sits on
+	// top. OpDerefSet pops pointer (top) then value, so the stack must be
+	// [value, pointer]. Reading the local -> 77.
 	body := tc.pushConst(1)
-	body = append(body, tc.compile(OpLocalDefineId, 0)...)
+	body = append(body, tc.compile(OpLocalBoxDefineId, 0)...)
+	body = append(body, tc.compile(OpPopId)...)
 	body = append(body, tc.pushConst(77)...)
-	body = append(body, tc.compile(OpLocalPtrGetId, 0)...)
+	body = append(body, tc.compile(OpLocalGetId, 0)...)
 	body = append(body, tc.compile(OpDerefSetId)...)
-	body = append(body, tc.compile(OpLocalPtrGetId, 0)...)
-	body = append(body, tc.compile(OpDerefGetId)...)
+	body = append(body, tc.compile(OpPopId)...)
+	body = append(body, tc.compile(OpLocalBoxGetId, 0)...)
 	body = append(body, tc.compile(OpReturnId, 1)...)
 	out := tc.runOk(body, 1, 0)
 	if got := tc.intVal(out[0]); got != 77 {

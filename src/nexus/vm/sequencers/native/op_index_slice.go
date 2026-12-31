@@ -46,9 +46,16 @@ func (op *OpIndexSlice) Bind(vm handler.IVM) error {
 
 // Execute processes the slice operation on the stack, adjusting bounds and supporting various object types like arrays and strings.
 func (op *OpIndexSlice) Execute(_ *handler.Decoder) {
-	highObj := op.vm.StackPop()
-	lowObj := op.vm.StackPop()
-	targetObj := op.vm.StackPop()
+	// stack: target, low, high, max (an omitted bound is undefined)
+	vm := op.vm
+	maxObj := vm.StackPop()
+	highObj := vm.StackPop()
+	lowObj := vm.StackPop()
+	targetObj := vm.StackPop()
+	max := -1 // target[low:high]: up to the capacity of target
+	if _, ok := maxObj.(*objects.Undefined); !ok {
+		max = int(maxObj.AsInt64())
+	}
 	var high int
 	var low int
 	if _, ok := highObj.(*objects.Undefined); ok {
@@ -61,8 +68,7 @@ func (op *OpIndexSlice) Execute(_ *handler.Decoder) {
 	} else {
 		low = int(lowObj.AsInt64())
 	}
-	slice := op.vm.CreateSlice(high, low, targetObj)
-	op.vm.StackPush(slice)
+	vm.StackPush(vm.CreateSlice(high, low, max, targetObj))
 }
 
 // Compile generates the compiled representation of the OpIndexSlice operation or returns an unimplemented error.

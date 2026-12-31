@@ -44,7 +44,7 @@ const (
 	fgBrightBlue    colorCode = "\033[34;1m"
 	fgBrightMagenta colorCode = "\033[35;1m"
 	fgBrightCyan    colorCode = "\033[36;1m"
-	fgBrightWhite   colorCode = "\033[37;1"
+	fgBrightWhite   colorCode = "\033[37;1m"
 )
 
 const (
@@ -64,7 +64,7 @@ const (
 	bgBrightBlue    colorCode = "\033[44;1m"
 	bgBrightMagenta colorCode = "\033[45;1m"
 	bgBrightCyan    colorCode = "\033[46;1m"
-	bgBrightWhite   colorCode = "\033[47;1"
+	bgBrightWhite   colorCode = "\033[47;1m"
 )
 
 const (

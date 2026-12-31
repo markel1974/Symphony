@@ -54,16 +54,25 @@ At the core of the compiler is a robust system for managing scopes and symbols (
 
 The compiler covers nearly all of Go:
 
--   **Types:** structs with value semantics (assignment, parameters, results, slice/map elements and channel sends copy them; comparison with `==`), embedding with promoted fields and methods, pointers (including `&s.f`), slices, arrays, maps, interfaces with type assertions and type switches, and methods on named types.
+-   **Types:** structs with value semantics (assignment, parameters, results, slice/map elements and channel sends copy them; comparison with `==`), embedding with promoted fields and methods, pointers (including `&s.f`, `&a[i]` and `&g` on globals), fixed-size arrays with value semantics (`[N]T`, `[...]T{}`, keyed literals, comparison), slices sharing their backing array (`s[a:b]`, `s[a:b:c]`, `cap`, `append` writing into it while it has room), maps (comma-ok lookup `v, ok := m[k]`, zero value for missing keys), zero values for every declared type, interfaces with type assertions, type switches and conversions (`interface{}(x)`, `any(x)`, `Stringer(v)`), and methods on named types: structs, named non-struct types (`type Color int`, `type L []int` with pointer methods such as `func (l *L) Add(v int)`, `type H func(int) int`) and types defined from a struct type (`type B A`), with conversions (`Color(2)`, `A(b)`).
+-   **Constants:** evaluated at compile time as in Go: `iota` (also in expressions, `1 << (10 * iota)`), the implicit repetition of the previous expression and type in a group, typed constants (`Red Color = iota`), arithmetic, shifts, comparisons, conversions and `len` of a constant string. Package variables are initialized in dependency order (`var a = b + 1` before `var b = 2` initializes `b` first, also through the functions an initializer calls).
 -   **Generics:** generic functions (explicit, e.g. `Max[int](a, b)`, or inferred, e.g. `Max(a, b)`) and generic types with methods (`Stack[T]`). Generics are type-erased: a generic function is compiled once and its calls compile like any other call.
--   **Functions:** first-class functions, closures sharing captured variables by reference, method values, multiple return values (also passed on as arguments, `f(g())`), named results (including changes made by deferred calls), and `defer`/`recover`.
+-   **Functions:** first-class functions, closures sharing captured variables by reference, method values, variadic parameters (`func f(xs ...int)`, called as `f(1, 2)` or `f(s...)`), multiple return values (also passed on as arguments, `f(g())`), named results (including changes made by deferred calls), and `defer` (arguments evaluated at the `defer` statement)/`recover`.
 -   **Concurrency:** goroutines (`go`), channels, send/receive, and `select`.
 -   **Control flow:** `if`, `for` (all forms, including `range`), `switch` (with or without a tag, `fallthrough`), type switches (several types per case, `case nil`, with or without a binding), `break` and `continue` (also labeled), `goto`, with Go block scoping (including `if`/`switch` init statements).
 
-### Not yet supported
+### Differences from Go
 
-The compiler rejects these constructs with a compile error:
+Measured against Go 1.27 with a set of small programs, each one feature. These
+compile and run but behave differently, or are rejected:
 
--   Variadic parameters in program-defined functions (`func f(xs ...int)`).
--   The address of a slice or array element (`&a[i]`).
--   Conversion to an interface type (`interface{}(x)`); assigning to an interface variable works.
+-   **Integer and float types.** Every integer is an `int64`: `int8`, `uint8`, `uint16`, `uint32` do not wrap around (`uint8(0) - 1` is `-1`), a `uint64` above `MaxInt64` prints negative and `>>` on it keeps the sign. `byte(x)` gives a character. A `float64` declared or passed with an integer value stays an integer (`var f float64 = 1; f / 2` is `0`), and `float32` values are not rounded.
+-   **Runtime panics.** Integer division by zero, an index or slice bound out of range and a write to a nil map stop the program instead of raising a panic that `recover` can catch; reading a field through a nil pointer yields `nil`.
+-   **`fmt`.** A struct prints as `map[X:1 S:a]` (and lists its methods) instead of `{1 a}`; `%+v` and `&{...}` are not reproduced; `String()` and `Error()` methods are not called by `fmt`.
+-   **Strings.** `[]byte(s)` and `[]rune(s)` are `nil`; `range` over a string yields the index of each rune instead of its byte offset.
+-   **Go 1.22 and later.** A `for` loop variable is shared by all iterations (closures see its last value); `range` over an integer and over a function (iterators) are not supported.
+-   **Builtins.** `new`, `clear`, `min`, `max`, `complex`, `real` and `imag` are not supported.
+-   **Types.** Anonymous struct types (`struct{ X int }{1}`), method expressions (`T.M`), interfaces embedding interfaces, a conversion to a struct type used as a method receiver (`B(a).M()`). An interface holding a nil pointer compares equal to `nil`. In a generic function a variable of a type parameter (`var s T`) has no zero value.
+-   **Channels.** The comma-ok receive `v, ok := <-c`.
+-   **Methods of standard library types.** `strings.Builder`, `sync.WaitGroup`, `sync.Mutex`, `time.Duration` methods cannot be called.
+-   **Standard library.** `sort`, `strings.Join`, `strings.Split`, `strings.Fields`, `errors.Is`, `errors.Unwrap`, `math.MaxInt64` and `strconv.FormatInt` are missing; `strconv.Atoi` returns its two results in reverse order.

@@ -46,6 +46,10 @@ func (f *DefinitionTable) InferAssign(symbol *Symbol, inferredTypeName string, r
 			return
 		}
 	}
+	if f.interfaceTable.Has(inferredTypeName) {
+		f.InterfaceAssign(symbol, inferredTypeName)
+		return
+	}
 	f.TypeAssign(symbol, inferredTypeName)
 }
 
@@ -78,6 +82,21 @@ func (f *DefinitionTable) StructHas(name string) bool {
 // StructIsBuiltin checks if a struct with the given name is considered a built-in type in the struct table.
 func (f *DefinitionTable) StructIsBuiltin(name string) bool {
 	return f.structTable.IsBuiltin(name)
+}
+
+// NamedAdd adds a named non-struct type (type Color int) to the type table.
+func (f *DefinitionTable) NamedAdd(name string, underlying ast.Expr) {
+	f.structTable.AddNamed(name, underlying)
+}
+
+// NamedUnderlying returns the definition of the named non-struct type name
+// (int for type Color int) and whether name is one.
+func (f *DefinitionTable) NamedUnderlying(name string) (ast.Expr, bool) {
+	sd, ok := f.structTable.Get(name)
+	if !ok || sd.Type() != StructTypeNamed {
+		return nil, false
+	}
+	return sd.underlying, true
 }
 
 // StructAdd adds a new struct with the given name to the struct table.
@@ -216,7 +235,7 @@ func (f *DefinitionTable) TypeInference(expr ast.Expr) (string, bool) {
 		}
 	case *ast.Ident:
 		if v, ok := f.scopes.SymbolResolve(rhs.Name); ok {
-			ret = v.StructName()
+			ret = v.MethodTypeName()
 			if t, known := v.ReturnTypeFirst(); ret == "" && known && basicTypes[t] && !v.Constant() {
 				ret = t // a variable of a basic type
 			}
@@ -225,14 +244,31 @@ func (f *DefinitionTable) TypeInference(expr ast.Expr) (string, bool) {
 		if ident := GetIdent(rhs.Type); ident != nil {
 			ret = ident.Name
 		}
+		if arr, ok := rhs.Type.(*ast.ArrayType); ok && arr.Len != nil && basicTypes[ret] {
+			ret = "" // [N]int{...} is an array (a value copied on assignment), not an int
+		}
 	case *ast.CallExpr: // es. NewStruct()
+		if fun, ok := rhs.Fun.(*ast.Ident); ok && len(rhs.Args) == 1 && f.interfaceTable.Has(fun.Name) {
+			ret = fun.Name // conversion to an interface type: Stringer(v)
+			break
+		}
+		if fun, ok := rhs.Fun.(*ast.Ident); ok && len(rhs.Args) == 1 {
+			if _, named := f.NamedUnderlying(fun.Name); named {
+				ret = fun.Name // conversion to a named type: Color(2)
+				break
+			}
+			if sym, ok := f.scopes.SymbolResolve(fun.Name); ok && sym.StructName() == fun.Name && len(sym.ReturnTypes()) == 0 {
+				ret = fun.Name // conversion to a struct type: A(b)
+				break
+			}
+		}
 		if ident := GetIdent(rhs.Fun); ident != nil {
 			if funcSymbol, ok := f.scopes.SymbolResolve(ident.Name); ok && len(funcSymbol.ReturnTypes()) > 0 {
 				// We assume the first return type
 				returnType := funcSymbol.ReturnTypes()[0]
 				// Verify if the returned type is a struct or a basic type
-				if typeSymbol, ok := f.scopes.SymbolResolve(returnType); ok && typeSymbol.IsStruct() {
-					ret = returnType
+				if typeSymbol, ok := f.scopes.SymbolResolve(returnType); ok && typeSymbol.MethodTypeName() != "" {
+					ret = returnType // a struct or a named type
 				} else if basicTypes[returnType] {
 					ret = returnType
 				}

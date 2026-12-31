@@ -1,6 +1,8 @@
 package tables
 
 import (
+	"go/constant"
+
 	"github.com/markel1974/symphony/src/nexus/vm/objects"
 )
 
@@ -22,6 +24,13 @@ type Symbol struct {
 	boxed bool
 	// boxReady is set once code creating the cell has been emitted.
 	boxReady bool
+	// namedType is the named non-struct type of the symbol (type Color int),
+	// which gives it methods; for a type symbol, the type itself.
+	namedType string
+	// constValue is the value of a constant (const N = 3), known at compile time.
+	constValue constant.Value
+	// pointer marks a parameter or receiver declared as a pointer (*T).
+	pointer bool
 }
 
 // NewSymbol creates a new Symbol instance with the specified constant index, name, index, and scope.
@@ -51,7 +60,51 @@ func (s *Symbol) Clone() *Symbol {
 		structFields:  s.structFields,
 		returnTypes:   s.returnTypes,
 		object:        s.object,
+		namedType:     s.namedType,
+		constValue:    s.constValue,
+		pointer:       s.pointer,
 	}
+}
+
+// SetPointer marks the symbol as holding a pointer (*T).
+func (s *Symbol) SetPointer(p bool) {
+	s.pointer = p
+}
+
+// IsPointer reports whether the symbol was declared as a pointer (*T).
+func (s *Symbol) IsPointer() bool {
+	return s.pointer
+}
+
+// SetNamedType gives the symbol a named non-struct type (type Color int).
+func (s *Symbol) SetNamedType(name string) {
+	s.namedType = name
+	s.structName = ""
+	s.interfaceName = ""
+}
+
+// NamedType returns the named non-struct type of the symbol, "" if none.
+func (s *Symbol) NamedType() string {
+	return s.namedType
+}
+
+// MethodTypeName returns the type whose methods the symbol has: its struct or
+// its named non-struct type ("" for the others).
+func (s *Symbol) MethodTypeName() string {
+	if s.structName != "" {
+		return s.structName
+	}
+	return s.namedType
+}
+
+// SetConstValue records the compile-time value of a constant.
+func (s *Symbol) SetConstValue(v constant.Value) {
+	s.constValue = v
+}
+
+// ConstValue returns the compile-time value of a constant, nil for the others.
+func (s *Symbol) ConstValue() constant.Value {
+	return s.constValue
 }
 
 // Name returns the name of the Symbol.
@@ -90,6 +143,7 @@ func (s *Symbol) SetStruct(structName string, fields []string) {
 	s.structName = structName
 	s.structFields = fields
 	s.interfaceName = ""
+	s.namedType = ""
 }
 
 // StructName returns the name of the struct associated with the Symbol.
@@ -111,6 +165,7 @@ func (s *Symbol) IsStruct() bool {
 func (s *Symbol) SetInterface(name string) {
 	s.interfaceName = name
 	s.structName = "" // cant' be a struct and an interface at the same time
+	s.namedType = ""
 }
 
 // IsInterface checks if a Symbol represents an interface by verifying if its interfaceName field is non-empty.

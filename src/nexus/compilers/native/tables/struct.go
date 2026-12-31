@@ -8,6 +8,9 @@ const (
 	StructTypeBuiltin StructType = iota
 	StructTypeDefined
 	StructTypePackage
+	// StructTypeNamed is a named non-struct type (type Color int, type L []int):
+	// it has methods but no fields; its values are those of the underlying type.
+	StructTypeNamed
 )
 
 // Struct represents a structured data type containing a name, type classification, and a collection of field descriptions.
@@ -24,6 +27,13 @@ type Struct struct {
 	fieldNode    ast.Node
 	totalSize    int
 	finalized    bool
+	underlying   ast.Expr // the definition of a StructTypeNamed type
+}
+
+// Underlying returns the definition of a named non-struct type (int for type
+// Color int), nil for a struct.
+func (sd *Struct) Underlying() ast.Expr {
+	return sd.underlying
 }
 
 // NewStruct creates and returns a pointer to a StructData instance, initializing its fields and type.

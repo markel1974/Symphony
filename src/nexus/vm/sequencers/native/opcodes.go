@@ -214,6 +214,22 @@ const (
 	// and pushes the address of the field (&s.f).
 	OpFieldAddressId
 
+	// OpArrayFixId (operand: n) pops the zero value of the element type and turns
+	// the array below it into a Go array ([n]T) of n elements.
+	OpArrayFixId
+
+	// OpZeroValueId pops the zero value of an element type and gives it to the
+	// map (returned for missing keys) or slice (make([]T, n)) below it.
+	OpZeroValueId
+
+	// OpIndexGetOkId pops a key and a map and pushes the element and whether
+	// the key is present (v, ok := m[k]).
+	OpIndexGetOkId
+
+	// OpElementAddressId pops an index and a slice or array and pushes the
+	// address of the element (&a[i]).
+	OpElementAddressId
+
 	// OpUnknownId represents an undefined and latest opcode in the instruction set
 	OpUnknownId
 )

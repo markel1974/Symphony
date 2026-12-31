@@ -10,5 +10,9 @@ function boot(config) {
         setupInputs(inst);
 
         setupGraphics(inst);
+
+        if (typeof setupConsole === "function") {
+            setupConsole(inst);
+        }
     });
 }

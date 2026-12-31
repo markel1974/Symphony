@@ -447,6 +447,579 @@ func main() {
 	}
 }
 `},
+		{"variadic functions", `package main
+
+import "fmt"
+
+type Acc struct{ total int }
+
+func (a *Acc) Add(xs ...int) {
+	for _, x := range xs {
+		a.total += x
+	}
+}
+
+type Adder interface {
+	Add(xs ...int)
+}
+
+func sum(xs ...int) int {
+	t := 0
+	for _, x := range xs {
+		t += x
+	}
+	return t
+}
+
+func count(prefix string, xs ...interface{}) int { return len(xs) }
+
+func set0(xs ...int) { xs[0] = 99 }
+
+func logf(format string, args ...interface{}) string { return fmt.Sprintf(format, args...) }
+
+func main() {
+	if sum() != 0 || sum(1) != 1 || sum(1, 2, 3) != 6 {
+		panic("variadic arguments")
+	}
+	s := []int{4, 5, 6}
+	if sum(s...) != 15 || sum(s[1:]...) != 11 {
+		panic("spread")
+	}
+	if count("p") != 0 || count("p", 1, "a", 2.5) != 3 {
+		panic("fixed and variadic parameters")
+	}
+	set0(s...)
+	if s[0] != 99 {
+		panic("spread shares the slice")
+	}
+	a := &Acc{}
+	a.Add(1, 2)
+	a.Add()
+	a.Add(s...)
+	var ad Adder = a
+	ad.Add(10, 20)
+	if a.total != 143 {
+		panic("variadic methods")
+	}
+	f := sum
+	g := func(xs ...int) int { return len(xs) }
+	if f(1, 1) != 2 || g() != 0 || g(1, 2) != 2 {
+		panic("variadic function values")
+	}
+	if logf("%d-%s", 3, "z") != "3-z" || logf("plain") != "plain" {
+		panic("spread to a package function")
+	}
+	done := make(chan int)
+	go func(xs ...int) { done <- sum(xs...) }(5, 5)
+	if <-done != 10 {
+		panic("variadic goroutine")
+	}
+}
+`},
+		{"interface conversions", `package main
+
+type Stringer interface{ String() string }
+
+type T struct{ n int }
+
+func (t T) String() string {
+	if t.n == 4 {
+		return "T4"
+	}
+	return "T"
+}
+
+func describe(v interface{}) string {
+	switch x := v.(type) {
+	case int:
+		if x == 5 {
+			return "int5"
+		}
+		return "int"
+	case string:
+		return "string " + x
+	}
+	return "other"
+}
+
+func main() {
+	e := interface{}(5)
+	if describe(e) != "int5" || describe(interface{}("q")) != "string q" || describe(any(1.5)) != "other" {
+		panic("conversion to the empty interface")
+	}
+	var x interface{} = interface{}(3)
+	if n, ok := x.(int); !ok || n != 3 {
+		panic("assertion after a conversion")
+	}
+	st := Stringer(T{n: 4})
+	if st.String() != "T4" {
+		panic("conversion to an interface with methods")
+	}
+}
+`},
+		{"defer arguments, assignment operators, calls", `package main
+
+import "fmt"
+
+type A struct{ t int }
+
+var log string
+
+func show(tag string, v int) { log += fmt.Sprint(tag, v, ";") }
+
+func deferred() {
+	x := 1
+	defer show("x", x)
+	s := []int{1, 2}
+	defer show("len", len(s))
+	x = 2
+	s = append(s, 3)
+}
+
+func set0(xs []int) { xs[0] = 99 }
+
+func j(sep string, n int) string { return sep + "x" }
+
+func main() {
+	deferred()
+	if log != "len2;x1;" {
+		panic("deferred arguments are evaluated at the defer statement: " + log)
+	}
+	t := 0
+	a := &A{}
+	b := A{}
+	s := []int{0, 0}
+	m := map[string]int{"k": 1}
+	y := 0
+	p := &y
+	for i := 0; i < 100000; i++ {
+		t += i
+		a.t += 1
+		b.t -= 1
+		s[1] += 2
+		*p += 3
+		t++
+		s[0]++
+	}
+	m["k"] *= 5
+	if t != 4999950000+100000 || a.t != 100000 || b.t != -100000 || s[1] != 200000 || s[0] != 100000 || y != 300000 || m["k"] != 5 {
+		panic("assignment operators")
+	}
+	v := []int{4, 5}
+	set0(v)
+	if v[0] != 99 {
+		panic("element stored by a callee")
+	}
+	if fmt.Sprint(j("+", 1), "|"+j(",", 2)) != "+x|,x" {
+		panic("results of two calls in one expression")
+	}
+}
+`},
+		{"arrays", `package main
+
+import "fmt"
+
+const N = 3
+
+type P struct{ x, y int }
+
+type Grid struct {
+	cells [2][2]int
+	name  string
+}
+
+type Vec [3]float64
+
+func sum(a [N]int) int {
+	a[0] = 100 // a copy
+	t := 0
+	for _, v := range a {
+		t += v
+	}
+	return t
+}
+
+func main() {
+	var a [3]int
+	a[1] = 4
+	if len(a) != 3 || cap(a) != 3 || fmt.Sprint(a) != "[0 4 0]" {
+		panic("zero array")
+	}
+	b := a
+	b[0] = 9
+	if a[0] != 0 || a == b || !(a != b) {
+		panic("arrays are values")
+	}
+	c := [N]int{1, 2}
+	d := [...]string{"x", "y", "z", "w"}
+	if fmt.Sprint(c) != "[1 2 0]" || len(d) != 4 || sum(c) != 102 || c[0] != 1 {
+		panic("array literals and parameters")
+	}
+	q := [2][2]int{{1, 2}, {3, 4}}
+	q2 := q
+	q2[0][0] = 9
+	if q[0][0] != 1 {
+		panic("nested arrays are copied")
+	}
+	for _, row := range q {
+		row[0] = 100
+	}
+	if q[1][0] != 3 {
+		panic("range copies array elements")
+	}
+	var ps [2]P
+	ps[1].x = 5
+	qs := ps
+	qs[1].x = 6
+	if ps[1].x != 5 {
+		panic("arrays of structs")
+	}
+	var g Grid
+	g.cells[1][0] = 3
+	g2 := g
+	g2.cells[1][0] = 4
+	h := Grid{name: "h"}
+	if g.cells[1][0] != 3 || h.cells[1][1] != 0 {
+		panic("array fields")
+	}
+	var v Vec
+	v[1] = 1.5
+	if v[1] != 1.5 || len(v) != 3 {
+		panic("named array type")
+	}
+	keyed := [5]int{1: 10, 3: 30}
+	if fmt.Sprint(keyed) != "[0 10 0 30 0]" {
+		panic("keyed array literal")
+	}
+	s := a[:]
+	s[2] = 11
+	if a[2] != 11 || cap(s) != 3 {
+		panic("slicing an array shares it")
+	}
+}
+`},
+		{"slices, maps and zero values", `package main
+
+type P struct{ x int }
+
+func main() {
+	s := []int{1, 2, 3, 4}
+	t := s[1:3]
+	t[0] = 9
+	if s[1] != 9 || len(t) != 2 || cap(t) != 3 {
+		panic("a slice shares the array of the slice it was taken from")
+	}
+	sl := make([]int, 2, 10)
+	if len(sl) != 2 || cap(sl) != 10 || sl[0]+sl[1] != 0 {
+		panic("make with a capacity")
+	}
+	if cap(make(chan int, 4)) != 4 {
+		panic("cap of a channel")
+	}
+	zs := make([]P, 2)
+	zs[0].x = 1
+	if zs[1].x != 0 {
+		panic("make of structs")
+	}
+	counts := map[string]int{}
+	counts["a"]++
+	counts["a"]++
+	counts["b"] += 5
+	if counts["a"] != 2 || counts["b"] != 5 || counts["zz"] != 0 {
+		panic("missing keys are zero values")
+	}
+	if make(map[string]P)["none"].x != 0 {
+		panic("missing struct element")
+	}
+	v, ok := counts["a"]
+	if v != 2 || !ok {
+		panic("comma-ok, present")
+	}
+	v, ok = counts["missing"]
+	if v != 0 || ok {
+		panic("comma-ok, missing")
+	}
+	if _, found := counts["q"]; found {
+		panic("comma-ok in if")
+	}
+	var w, present = counts["b"]
+	if w != 5 || !present {
+		panic("comma-ok in var")
+	}
+	var ps []P
+	var p *P
+	if len(ps) != 0 || ps != nil || p != nil {
+		panic("nil slices and pointers")
+	}
+}
+`},
+		{"pointers to elements", `package main
+
+type P struct{ x, y int }
+
+var g int
+var h = 3
+
+func bump(p *int) { *p += 10 }
+
+func main() {
+	nums := []int{1, 2, 3}
+	p := &nums[1]
+	*p = 20
+	if nums[1] != 20 {
+		panic("write through an element pointer")
+	}
+	nums[1] = 21
+	if *p != 21 {
+		panic("element write seen through the pointer")
+	}
+	bump(&nums[2])
+	pts := []P{{1, 2}, {3, 4}}
+	pp := &pts[1]
+	pp.x = 30
+	arr := [3]int{7, 8, 9}
+	ap := &arr[0]
+	*ap = 70
+	if nums[2] != 13 || pts[1].x != 30 || arr[0] != 70 {
+		panic("element pointers")
+	}
+	if &nums[0] != &nums[0] || &nums[0] == &nums[1] {
+		panic("pointer equality")
+	}
+	x := 5
+	y := x
+	xp := &x
+	*xp = 7
+	if x != 7 || y != 5 {
+		panic("a write through a pointer changes only the pointed variable")
+	}
+	c := 5
+	d := c
+	f := func() int { return c }
+	c = 8
+	e := 8
+	if d != 5 || f() != 8 || e != 8 {
+		panic("assigning a captured variable changes only that variable")
+	}
+	gp := &g
+	*gp = 5
+	k := h
+	bump(&h)
+	if g != 5 || *gp != 5 || h != 13 || k != 3 {
+		panic("pointers to globals")
+	}
+}
+`},
+		{"append and full slice expressions", `package main
+
+type P struct{ n int }
+
+func grow(s []int) []int { return append(s, 99) }
+
+func main() {
+	a := make([]int, 3, 10)
+	b := append(a, 4)
+	c := append(a, 5)
+	if len(a) != 3 || b[3] != 5 || c[3] != 5 {
+		panic("append shares the storage while it has room, and leaves its operand alone")
+	}
+	var s []int
+	for i := 0; i < 5; i++ {
+		s = append(s, i)
+	}
+	t := s
+	s = append(s, 5)
+	if len(t) != 5 || len(s) != 6 {
+		panic("append returns a new slice")
+	}
+	x := []int{1, 2, 3, 4, 5}
+	y := x[1:3:3]
+	if len(y) != 2 || cap(y) != 2 {
+		panic("s[low:high:max]")
+	}
+	y = append(y, 40)
+	y[0] = 0
+	if x[1] != 2 || x[3] != 4 {
+		panic("append past the capacity copies")
+	}
+	u := grow(x[:1])
+	if x[1] != 99 || len(u) != 2 {
+		panic("append within the capacity writes into the array")
+	}
+	if len(x[:cap(x)]) != 5 || len(x[:2][:4]) != 4 {
+		panic("reslicing up to the capacity")
+	}
+	ps := []P{}
+	for i := 0; i < 3; i++ {
+		ps = append(ps, P{i})
+	}
+	q := ps[1:]
+	q[0].n = 10
+	if ps[1].n != 10 {
+		panic("slices of structs share the elements")
+	}
+}
+`},
+		{"named non-struct types", `package main
+
+type Color int
+
+func (c Color) String() string { return [...]string{"R", "G", "B"}[c] }
+func (c Color) Next() Color   { return (c + 1) % 3 }
+
+type L []int
+
+func (l L) Sum() int {
+	s := 0
+	for _, v := range l {
+		s += v
+	}
+	return s
+}
+func (l *L) Add(v int) { *l = append(*l, v) }
+func (l *L) Twice()    { l.Add(l.Sum()) }
+
+type H func(int) int
+
+func (h H) Twice(x int) int { return h(h(x)) }
+
+type Celsius float64
+
+func (c Celsius) F() float64 { return float64(c)*9/5 + 32 }
+
+type Stringer interface{ String() string }
+
+type Box struct {
+	c    Color
+	list L
+}
+
+type A struct{ n int }
+
+func (a A) Get() int { return a.n }
+
+type B A
+
+func (b B) Twice() int { return b.n * 2 }
+
+func show(s Stringer) string { return "<" + s.String() + ">" }
+func paint() Color          { return Color(2) }
+
+func main() {
+	c := Color(1)
+	var d Color = 2
+	var z Color
+	if c.String() != "G" || d.String() != "B" || z.String() != "R" || c.Next().String() != "B" || int(c)+1 != 2 {
+		panic("methods on a named integer type")
+	}
+	var l L
+	l.Add(2)
+	l.Add(3)
+	l.Twice()
+	if l.Sum() != 10 || len(l) != 3 {
+		panic("pointer methods on a named slice type")
+	}
+	h := H(func(x int) int { return x + 1 })
+	if h.Twice(1) != 3 {
+		panic("methods on a named function type")
+	}
+	if Celsius(100).F() != 212 || Celsius(37.5).F() != 99.5 {
+		panic("conversion to a named float type")
+	}
+	var s Stringer = c
+	if s.String() != "G" || show(d) != "<B>" || show(Color(0)) != "<R>" {
+		panic("named types in interfaces")
+	}
+	b := Box{c: 1}
+	b.list.Add(7)
+	if b.c.String() != "G" || b.list.Sum() != 7 || paint().String() != "B" || (c + 1).String() != "B" {
+		panic("method receivers computed by expressions")
+	}
+	ab := B{n: 1}
+	var bz B
+	aa := A(ab)
+	aa.n = 5
+	bc := B(aa)
+	if ab.n != 1 || ab.Twice() != 2 || bz.n != 0 || aa.Get() != 5 || bc.Twice() != 10 {
+		panic("a type defined from a struct type")
+	}
+}
+`},
+		{"constants and initialization order", `package main
+
+type Weekday int
+
+const (
+	Sunday Weekday = iota
+	Monday
+	Tuesday
+)
+
+func (d Weekday) Name() string { return [...]string{"Sun", "Mon", "Tue"}[d] }
+
+const (
+	_  = iota
+	KB = 1 << (10 * iota)
+	MB
+)
+
+const (
+	A, B = iota, iota * 10
+	C, D
+)
+
+const S = "ab" + "cd"
+const N = len(S)
+const F = 7 / 2.0
+const I = 7 / 2
+const Mask uint8 = ^uint8(0)
+const Late = Early + 1
+const Early = 10
+
+var arr [N]int
+
+var a = b + 1
+var b = f()
+var counter int
+var first = next()
+var second = next()
+
+func f() int    { return Early * 2 }
+func next() int { counter++; return counter }
+
+func main() {
+	if Sunday != 0 || Tuesday != 2 || Tuesday.Name() != "Tue" || (Sunday + 1).Name() != "Mon" {
+		panic("iota with a named type")
+	}
+	if KB != 1024 || MB != 1048576 || A != 0 || B != 0 || C != 1 || D != 10 {
+		panic("iota in expressions and implicit repetition")
+	}
+	if N != 4 || len(arr) != 4 || F != 3.5 || I != 3 || Mask != 255 || Late != 11 {
+		panic("constant expressions")
+	}
+	if string(rune('a'+1)) != "b" {
+		panic("string of a rune")
+	}
+	const local = 3
+	const (
+		x = local * iota
+		y
+		z
+	)
+	if x != 0 || y != 3 || z != 6 {
+		panic("local constants")
+	}
+	func() {
+		const local = 9
+		if local != 9 {
+			panic("shadowed constant")
+		}
+	}()
+	if a != 21 || b != 20 || first != 1 || second != 2 {
+		panic("package variables are initialized in dependency order")
+	}
+}
+`},
 	}
 	for _, c := range cases {
 		c := c

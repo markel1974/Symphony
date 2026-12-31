@@ -42,7 +42,7 @@ type IVMStackOnly interface {
 	CreateError(obj objects.IObject) objects.IObject
 	CreateClosure(fn *objects.Func, objRequired []objects.IObject) objects.IObject
 	CreateObjectPointer(obj objects.IObject) objects.IObject
-	CreateSlice(highIdx int, lowIdx int, targetObj objects.IObject) objects.IObject
+	CreateSlice(highIdx int, lowIdx int, maxIdx int, targetObj objects.IObject) objects.IObject
 
 	Factory() objects.IGateKeeper
 	Shutdown(err error)
@@ -63,6 +63,7 @@ type IVMReadWrite interface {
 	IVMReadOnly
 	GlobalsGet(idx uint) (objects.IObject, error)
 	GlobalsSet(idx uint, obj objects.IObject) error
+	GlobalsSlot(idx uint) (*objects.IObject, error)
 }
 
 // IVMControlFlow defines an interface for managing instruction pointers and control flow within a virtual machine.

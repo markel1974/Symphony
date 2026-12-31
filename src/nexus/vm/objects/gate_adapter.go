@@ -29,7 +29,10 @@ func (ga *GateAdapter) LogicalOpInt64(op LogicalOperator, lhs int64, rhs int64) 
 
 // CreateSlice generates a slice of a target object using the given low and high indices and returns the resulting object.
 // The method supports slicing Arrays, Strings, and Bytes, returning an error if the target type is unsupported.
-func (ga *GateAdapter) CreateSlice(frameId int, highIdx int, lowIdx int, target IObject) (IObject, error) {
+func (ga *GateAdapter) CreateSlice(frameId int, highIdx int, lowIdx int, maxIdx int, target IObject) (IObject, error) {
+	if arr, ok := target.(*Array); ok {
+		return arr.Slice(frameId, lowIdx, highIdx, maxIdx)
+	}
 	numElem := target.Length()
 	if lowIdx > highIdx {
 		lowIdx = highIdx
@@ -46,9 +49,6 @@ func (ga *GateAdapter) CreateSlice(frameId int, highIdx int, lowIdx int, target 
 	}
 
 	switch left := target.(type) {
-	case *Array:
-		slice := left.CopyRange(uint(lowIdx), uint(highIdx))
-		return ga.factory.NewArray(frameId, slice), nil
 	case *String:
 		data := left.GetValue()
 		slice := data[lowIdx:highIdx]

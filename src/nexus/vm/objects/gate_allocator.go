@@ -316,11 +316,12 @@ func (f *GateAllocator) SetPointer(ptr *ObjectPointer, newValue IObject) {
 	if oldValue.Equals(newValue) {
 		return
 	}
-	ptr.acquire(&newValue)
+	ptr.store(newValue)
+	// The old value is not given back to the pool: other variables may still
+	// hold it without a reference of their own (y := x shares the object), and
+	// recycling it would change them. Go's GC reclaims it when unreachable.
 	if oldValue.Frame() != FrameStatic {
-		if oldValue.ReleaseRef() <= 0 {
-			f.releaseObject(oldValue.Frame(), oldValue)
-		}
+		oldValue.ReleaseRef()
 	}
 }
 
@@ -400,7 +401,9 @@ func (f *GateAllocator) releaseObject(frame int, obj IObject) {
 	switch o := obj.(type) {
 	case *ObjectPointer:
 		target := *o.data
-		if target.Frame() != FrameStatic {
+		// only an object of the frame being released: a pointer into a caller's
+		// frame (a cell holding &x passed down) must not release it
+		if target.Frame() != FrameStatic && target.Frame() == frame {
 			if target.ReleaseRef() <= 0 {
 				f.releaseObject(target.Frame(), target)
 			}
@@ -427,8 +430,10 @@ func (f *GateAllocator) releaseObject(frame int, obj IObject) {
 		o.data = nil
 		f.poolError.Put(o)
 	case *Array:
-		f.ReleaseObjects(frame, o.data)
-		o.data = o.data[:0]
+		if !o.shared { // shared storage: the other arrays still hold the elements
+			f.ReleaseObjects(frame, o.data)
+		}
+		o.data = nil
 		f.poolArray.Put(o)
 	case *Map:
 		for _, v := range o.data {

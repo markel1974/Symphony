@@ -35,6 +35,14 @@ func (g *Globals) Get(index uint) (objects.IObject, error) {
 	return g.container[index], nil
 }
 
+// Slot returns the storage of global index, for its address (&g).
+func (g *Globals) Slot(index uint) (*objects.IObject, error) {
+	if index >= uint(len(g.container)) {
+		return nil, fmt.Errorf("invalid global index: %d", index)
+	}
+	return &g.container[index], nil
+}
+
 // Set updates the value at the specified index in the container. Emits an error signal if the index is invalid.
 func (g *Globals) Set(index uint, value objects.IObject) error {
 	if index >= uint(len(g.container)) {

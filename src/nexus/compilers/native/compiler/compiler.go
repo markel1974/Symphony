@@ -279,6 +279,7 @@ func (c *Compiler) defaultPipeline() []func() error {
 // File processes the given AST file node, categorizes declarations, and compiles them in a defined order while handling errors.
 func (c *Compiler) File(node *ast.File) error {
 	c.rootNode = node
+	c.declarations.collectFileDecls(node)
 	pipeline := c.defaultPipeline()
 	for _, fn := range pipeline {
 		if err := fn(); err != nil {
