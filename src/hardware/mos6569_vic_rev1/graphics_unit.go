@@ -525,7 +525,7 @@ func (gr *GraphicsUnit) DrawForeground() {
 		gr.draw4NoLoad(colStart, 0)
 	} else {
 		gr.column.Update(colStart, colStart+xScroll, gr.gfxData, gr.charData, gr.colorData)
-		gr.draw4WithLoadAt(colStart, colStart+xScroll)
+		gr.draw4WithLoad(colStart, colStart+xScroll)
 	}
 
 	gr.drawnEnd = colStart + xScroll + characterPixelWidth
@@ -676,19 +676,19 @@ func (gr *GraphicsUnit) Phase2() {
 				gr.column.load = false
 				gr.draw4NoLoad(x0, 4)
 			} else {
-				gr.draw4WithLoadAt(x0, gr.column.loadX)
+				gr.draw4WithLoad(x0, gr.column.loadX)
 			}
 		} else {
 			ml.Pixel4(mode)
-			gr.drawPixel(x0)
+			gr.draw1WithLoad(x0)
 			ml.Pixel5(mode)
-			gr.drawPixel(x0 + 1)
+			gr.draw1WithLoad(x0 + 1)
 			ml.Pixel6(mode)
-			gr.drawPixel(x0 + 2)
+			gr.draw1WithLoad(x0 + 2)
 			if ml.Pixel7() {
 				gr.gsr.ClearMultiColorFlipFlop()
 			}
-			gr.drawPixel(x0 + 3)
+			gr.draw1WithLoad(x0 + 3)
 		}
 	}
 	// φ2: commit the pending fake-color transition only when one is pending.
@@ -713,9 +713,10 @@ func (gr *GraphicsUnit) draw4NoLoad(x0 int, fgShift uint) {
 	if gBuf == 0 && (!multiColor || gsr.mcFlop || gsr.pixel == 0) {
 		gsr.pixel = 0
 		c0 := gr.colorLUT[pal[0]]
-		if !gr.beam.put4Fast(x0, [4]uint8{c0, c0, c0, c0}) {
-			gr.beam.draw4Cold(x0, c0, c0, c0, c0)
-		}
+		gr.beam.Draw4(x0, c0, c0, c0, c0)
+		//if !gr.beam.put4Fast(x0, [4]uint8{c0, c0, c0, c0}) {
+		//	gr.beam.draw4Cold(x0, c0, c0, c0, c0)
+		//}
 		return
 	}
 
@@ -726,9 +727,10 @@ func (gr *GraphicsUnit) draw4NoLoad(x0 int, fgShift uint) {
 		c1 := gr.colorLUT[pal[hiresVal&pixelValueMask]]
 		cb := [2]uint8{c0, c1}
 		p0, p1, p2, p3 := cb[(gBuf>>7)&1], cb[(gBuf>>6)&1], cb[(gBuf>>5)&1], cb[(gBuf>>4)&1]
-		if !gr.beam.put4Fast(x0, [4]uint8{p0, p1, p2, p3}) {
-			gr.beam.draw4Cold(x0, p0, p1, p2, p3)
-		}
+		gr.beam.Draw4(x0, p0, p1, p2, p3)
+		//if !gr.beam.put4Fast(x0, [4]uint8{p0, p1, p2, p3}) {
+		//	gr.beam.draw4Cold(x0, p0, p1, p2, p3)
+		//}
 		if (gBuf & 0x10) != 0 {
 			gsr.pixel = hiresVal
 		} else {
@@ -752,9 +754,10 @@ func (gr *GraphicsUnit) draw4NoLoad(x0 int, fgShift uint) {
 		m := gBuf & 0xa0
 		gr.collisions.foreground |= (m | (m >> 1)) >> fgShift
 		c0, c1 := c[p0], c[p1]
-		if !gr.beam.put4Fast(x0, [4]uint8{c0, c0, c1, c1}) {
-			gr.beam.draw4Cold(x0, c0, c0, c1, c1)
-		}
+		gr.beam.Draw4(x0, c0, c0, c1, c1)
+		//if !gr.beam.put4Fast(x0, [4]uint8{c0, c0, c1, c1}) {
+		//	gr.beam.draw4Cold(x0, c0, c0, c1, c1)
+		//}
 		gsr.pixel = p1
 		gsr.gBuf = gBuf << 4
 		return
@@ -776,9 +779,10 @@ func (gr *GraphicsUnit) draw4NoLoad(x0 int, fgShift uint) {
 	}
 	gr.collisions.foreground |= fg >> fgShift
 	c0, c1, c3 := c[p0], c[p1], c[p3]
-	if !gr.beam.put4Fast(x0, [4]uint8{c0, c1, c1, c3}) {
-		gr.beam.draw4Cold(x0, c0, c1, c1, c3)
-	}
+	gr.beam.Draw4(x0, c0, c1, c1, c3)
+	//if !gr.beam.put4Fast(x0, [4]uint8{c0, c1, c1, c3}) {
+	//	gr.beam.draw4Cold(x0, c0, c1, c1, c3)
+	//}
 	gsr.pixel = p3
 	gsr.gBuf = gBuf << 4
 }
@@ -786,7 +790,7 @@ func (gr *GraphicsUnit) draw4NoLoad(x0 int, fgShift uint) {
 // draw4WithLoadAt renders 4 pixels [x0..x0+3] with stable modeLatch where a GSR load occurs at loadX in (x0..x0+3].
 //
 //go:nosplit
-func (gr *GraphicsUnit) draw4WithLoadAt(x0, loadX int) {
+func (gr *GraphicsUnit) draw4WithLoad(x0, loadX int) {
 	gsr := gr.gsr
 	ml := gr.modeLatch
 	pal := &_graphicsColors[ml.ColorMode()&displayModeMask]
@@ -811,12 +815,13 @@ func (gr *GraphicsUnit) draw4WithLoadAt(x0, loadX int) {
 	if fg != 0 {
 		gr.collisions.foreground |= fg
 	}
-	if !gr.beam.put4Fast(x0, p) {
-		gr.beam.draw4Cold(x0, p[0], p[1], p[2], p[3])
-	}
+	gr.beam.Draw4(x0, p[0], p[1], p[2], p[3])
+	//if !gr.beam.put4Fast(x0, p) {
+	//	gr.beam.draw4Cold(x0, p[0], p[1], p[2], p[3])
+	//}
 }
 
-func (gr *GraphicsUnit) drawPixel(x int) {
+func (gr *GraphicsUnit) draw1WithLoad(x int) {
 	if gr.column.load && x == gr.column.loadX {
 		gr.gsr.Load(gr.column.gBuf, gr.column.vBuf, gr.column.cBuf)
 		gr.reloadGsrColorLUT()

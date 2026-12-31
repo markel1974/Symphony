@@ -283,37 +283,32 @@ func (s *RasterBeam) Draw(offset int, color uint8) {
 	}
 }
 
-// put4Fast writes 4 4-byte-aligned pixels in a single 32-bit store when within [resolved, lineWidth-4].
-// Pure leaf function (cost < 80) so Go inlines the fast path with zero call overhead.
-//
-//go:nosplit
-func (s *RasterBeam) put4Fast(offset int, p [4]uint8) bool {
-	if uint(offset) > uint(s.lineWidth-4) || offset < s.resolved {
-		return false
-	}
-	*(*[4]uint8)(s.pixels[uint(offset)&(pixelsMask&^3):]) = p
-	if offset+4 > s.drawnEnd {
-		s.drawnEnd = offset + 4
-	}
-	return true
-}
-
 // Draw4 sets 4 4-byte-aligned pixels starting at offset.
 //
 //go:nosplit
-func (s *RasterBeam) Draw4(offset int, c0, c1, c2, c3 uint8) {
-	if !s.put4Fast(offset, [4]uint8{c0, c1, c2, c3}) {
-		s.draw4Cold(offset, c0, c1, c2, c3)
+func (s *RasterBeam) Draw4(startOffset int, c0, c1, c2, c3 uint8) {
+	const dist = 4
+	endOffset := startOffset + dist
+	if uint(startOffset) > uint(s.lineWidth-dist) || startOffset < s.resolved {
+		// SLOW PATH
+		p := [dist]uint8{c0, c1, c2, c3}
+		for x := range dist {
+			offset := startOffset + x
+			if uint(offset) >= uint(s.lineWidth) {
+				if offset > s.drawnEnd {
+					s.drawnEnd = offset
+				}
+				return
+			}
+			s.put(offset, p[x])
+		}
+	} else {
+		// FAST PATH
+		*(*[dist]uint8)(s.pixels[uint(startOffset)&(pixelsMask&^3):]) = [dist]uint8{c0, c1, c2, c3}
 	}
-}
-
-//go:noinline
-//go:nosplit
-func (s *RasterBeam) draw4Cold(offset int, c0, c1, c2, c3 uint8) {
-	s.Draw(offset, c0)
-	s.Draw(offset+1, c1)
-	s.Draw(offset+2, c2)
-	s.Draw(offset+3, c3)
+	if endOffset > s.drawnEnd {
+		s.drawnEnd = endOffset
+	}
 }
 
 // Draw8 sets 8 pixels starting at GetOffset to color.
