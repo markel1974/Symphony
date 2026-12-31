@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/gob"
+	"io"
 	"reflect"
 	"strconv"
 )
@@ -20,6 +21,9 @@ func init() {
 type Int struct {
 	IAllocator
 	data int64
+	// kind is the Go integer type of the value: the results of its operations
+	// are reduced to its width (uint8(255)+1 == 0). A uint64 holds its bits.
+	kind IntKind
 }
 
 // NewInt creates and returns a new instance of the Int struct initialized with the specified int64 Code.
@@ -39,10 +43,37 @@ func (o *Int) setAllocator(allocator IAllocator) {
 func (o *Int) Setup(frame int, v int64) {
 	o.setFrame(frame)
 	o.data = v
+	o.kind = IntKindInt
+}
+
+// Kind returns the Go integer type of the value.
+func (o *Int) Kind() IntKind {
+	return o.kind
+}
+
+// WithValue returns an Int of the same type holding v, reduced to its width.
+func (o *Int) WithValue(frame int, v int64) IObject {
+	return NewIntKind(o.GateKeeper(), frame, v, o.kind)
 }
 
 // AsInterface converts the object into a generic interface{} type and returns the underlying data.
 func (o *Int) AsInterface() interface{} {
+	switch o.kind {
+	case IntKindInt8:
+		return int8(o.data)
+	case IntKindInt16:
+		return int16(o.data)
+	case IntKindInt32:
+		return int32(o.data)
+	case IntKindUint8:
+		return uint8(o.data)
+	case IntKindUint16:
+		return uint16(o.data)
+	case IntKindUint32:
+		return uint32(o.data)
+	case IntKindUint64:
+		return uint64(o.data)
+	}
 	return o.data
 }
 
@@ -63,6 +94,9 @@ func (o *Int) AsInt64() int64 {
 
 // AsFloat64 returns the len of the array as an int64 Code.
 func (o *Int) AsFloat64() float64 {
+	if o.kind == IntKindUint64 {
+		return float64(uint64(o.data))
+	}
 	return float64(o.data)
 }
 
@@ -75,6 +109,9 @@ func (o *Int) AsBytes() []byte {
 
 // AsString returns the string representation of the Int Code using base 10 format.
 func (o *Int) AsString() string {
+	if o.kind == IntKindUint64 {
+		return strconv.FormatUint(uint64(o.data), 10)
+	}
 	return strconv.FormatInt(o.data, 10)
 }
 
@@ -85,6 +122,7 @@ func (o *Int) AssignValue(v IObject) error {
 		return ErrNotAssignable
 	}
 	o.data = target.data
+	o.kind = target.kind
 	return nil
 }
 
@@ -145,20 +183,59 @@ func (o *Int) LogicalOp(_ int, op LogicalOperator, rhsIn IObject) (IObject, erro
 		ret, err := logicalOpNil(op)
 		return o.GateKeeper().FromBoolError(ret, err)
 	}
+	switch rhs := rhsIn.(type) {
+	case *Float: // an untyped constant compared with a float
+		ret, err := logicalOpFloat64(o.AsFloat64(), op, rhs.data)
+		return o.GateKeeper().FromBoolError(ret, err)
+	case *Int:
+		if o.kind == IntKindUint64 || rhs.kind == IntKindUint64 {
+			// unsigned order: flipping the sign bit maps it onto the signed one
+			ret, err := logicalOpInt64(o.data^minInt64, op, rhs.data^minInt64)
+			return o.GateKeeper().FromBoolError(ret, err)
+		}
+		ret, err := logicalOpInt64(o.data, op, rhs.data)
+		return o.GateKeeper().FromBoolError(ret, err)
+	}
 	ret, err := logicalOpInt64(o.data, op, rhsIn.AsInt64())
 	return o.GateKeeper().FromBoolError(ret, err)
 }
 
 // ArithmeticOp performs a binary arithmetic operation on the Int object using the specified operator and right-hand operand.
 func (o *Int) ArithmeticOp(frame int, op ArithmeticOperator, rhsIn IObject) (IObject, error) {
-	ret, err := arithmeticOpInt64(o.data, op, rhsIn.AsInt64())
+	kind := o.kind
+	var rhs int64
+	switch r := rhsIn.(type) {
+	case *Int:
+		rhs = r.data
+		if kind == IntKindInt && op != OperatorShl && op != OperatorShr {
+			kind = r.kind // an untyped constant takes the type of the other operand
+		}
+	case *Float: // an untyped constant with a float operand: a float operation
+		return floatResult(o.GateKeeper(), frame, o.AsFloat64(), op, r.data, r.single)
+	default:
+		rhs = rhsIn.AsInt64()
+	}
+	var ret int64
+	var err error
+	if kind == IntKindUint64 {
+		ret, err = arithmeticOpUint64(uint64(o.data), op, uint64(rhs))
+	} else {
+		ret, err = arithmeticOpInt64(o.data, op, rhs)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if ret == o.data {
+	if kind == IntKindInt {
+		if ret == o.data && o.kind == IntKindInt {
+			return o, nil
+		}
+		return o.GateKeeper().NewInt(frame, ret), nil
+	}
+	ret = wrapInt(ret, kind)
+	if ret == o.data && kind == o.kind {
 		return o, nil
 	}
-	return o.GateKeeper().NewInt(frame, ret), nil
+	return NewIntKind(o.GateKeeper(), frame, ret, kind), nil
 }
 
 // UnaryOp performs a unary operation on the Int object using the specified UnaryOperator. Returns a new object or an error.
@@ -167,12 +244,12 @@ func (o *Int) UnaryOp(frame int, op UnaryOperator) (IObject, error) {
 	if err != nil {
 		return nil, err
 	}
-	return o.GateKeeper().NewInt(frame, val), nil
+	return o.WithValue(frame, val), nil
 }
 
 // Copy creates and returns a new instance of the Int object with the same Code as the current instance.
 func (o *Int) Copy(frame int, _ int) IObject {
-	return o.GateKeeper().NewInt(frame, o.data)
+	return NewIntKind(o.GateKeeper(), frame, o.data, o.kind)
 }
 
 // Falsy checks whether the integer Code is considered falsy. Returns true if the Code is 0, otherwise false.
@@ -186,7 +263,7 @@ func (o *Int) Equals(x IObject) bool {
 	if !ok {
 		return false
 	}
-	return o.data == t.data
+	return o.data == t.data && o.kind == t.kind
 }
 
 // Count returns the total number of elements in the instance and its sub-elements.
@@ -201,6 +278,9 @@ func (o *Int) GobEncode() ([]byte, error) {
 	if err := encoder.Encode(o.data); err != nil {
 		return nil, err
 	}
+	if err := encoder.Encode(o.kind); err != nil {
+		return nil, err
+	}
 	return buf.Bytes(), nil
 }
 
@@ -209,6 +289,10 @@ func (o *Int) GobDecode(data []byte) error {
 	buf := bytes.NewBuffer(data)
 	decoder := gob.NewDecoder(buf)
 	if err := decoder.Decode(&o.data); err != nil {
+		return err
+	}
+	// kind was added later: data encoded before it has no such value
+	if err := decoder.Decode(&o.kind); err != nil && err != io.EOF {
 		return err
 	}
 	return nil

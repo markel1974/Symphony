@@ -62,7 +62,7 @@ func (op *OpTypeCheck) Execute(decoder *handler.Decoder) {
 			op.vm.Shutdown(err)
 			return
 		}
-		if io.Value().TypeName() == targetTypeObj.AsString() {
+		if objects.HasType(io.Value(), targetTypeObj.AsString()) {
 			op.vm.StackPush(op.vm.Factory().TrueValue())
 		} else {
 			op.vm.StackPush(op.vm.Factory().FalseValue())

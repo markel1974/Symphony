@@ -65,7 +65,7 @@ func (op *OpTypeAssert) Execute(decoder *handler.Decoder) {
 			op.vm.Shutdown(err)
 			return
 		}
-		if concreteValue.TypeName() == targetTypeObj.AsString() {
+		if objects.HasType(concreteValue, targetTypeObj.AsString()) {
 			valid = true
 		}
 	}

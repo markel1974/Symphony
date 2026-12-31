@@ -129,6 +129,9 @@ func (c *Declarations) emitZero(pos token.Pos, t ast.Expr) error {
 		if sym, ok := c.scopes.SymbolResolve(e.Name); ok && sym.IsStruct() {
 			return c.compileZeroStruct(pos, e.Name)
 		}
+		if typed, err := c.numericZero(pos, e.Name); typed || err != nil {
+			return err // uint8(0), float32(0)
+		}
 		return c.emitEmbedded(pos, e.Name) // basic type, nil otherwise
 	case *ast.ArrayType:
 		if e.Len == nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/gob"
+	"io"
 	"math"
 	"reflect"
 	"strconv"
@@ -23,6 +24,9 @@ func init() {
 type Float struct {
 	IAllocator
 	data float64
+	// single marks a float32: its value and the results of its operations are
+	// rounded to float32.
+	single bool
 }
 
 // NewFloat creates and returns a pointer to a new Float object initialized with the specified float64 Code.
@@ -42,10 +46,24 @@ func (o *Float) setAllocator(allocator IAllocator) {
 func (o *Float) Setup(frame int, v float64) {
 	o.setFrame(frame)
 	o.data = v
+	o.single = false
+}
+
+// Single reports whether the value is a float32.
+func (o *Float) Single() bool {
+	return o.single
+}
+
+// WithValue returns a Float of the same type holding v.
+func (o *Float) WithValue(frame int, v float64) IObject {
+	return NewFloatKind(o.GateKeeper(), frame, v, o.single)
 }
 
 // AsInterface converts the object into a generic interface{} type and returns the underlying data.
 func (o *Float) AsInterface() interface{} {
+	if o.single {
+		return float32(o.data)
+	}
 	return o.data
 }
 
@@ -78,6 +96,9 @@ func (o *Float) AsBytes() []byte {
 
 // AsString returns the string representation of the Float object using its internal float64 data.
 func (o *Float) AsString() string {
+	if o.single {
+		return strconv.FormatFloat(o.data, 'f', -1, 32)
+	}
 	return strconv.FormatFloat(o.data, 'f', -1, 64)
 }
 
@@ -149,14 +170,21 @@ func (o *Float) LogicalOp(_ int, op LogicalOperator, rhsIn IObject) (IObject, er
 
 // ArithmeticOp performs an arithmetic operation with the specified operator and returns the result or an error.
 func (o *Float) ArithmeticOp(frame int, op ArithmeticOperator, rhsIn IObject) (IObject, error) {
+	single := o.single
+	if r, ok := rhsIn.(*Float); ok && r.single {
+		single = true
+	}
 	ret, err := arithmeticOpFloat64(o.data, op, rhsIn.AsFloat64())
 	if err != nil {
 		return nil, err
 	}
-	if ret == o.data {
+	if single {
+		ret = float64(float32(ret))
+	}
+	if ret == o.data && single == o.single {
 		return o, nil
 	}
-	return o.GateKeeper().NewFloat(frame, ret), nil
+	return NewFloatKind(o.GateKeeper(), frame, ret, single), nil
 }
 
 // UnaryOp performs a unary operation on the Float object using the specified UnaryOperator. Returns a new object or an error.
@@ -165,12 +193,12 @@ func (o *Float) UnaryOp(frame int, op UnaryOperator) (IObject, error) {
 	if err != nil {
 		return nil, err
 	}
-	return o.GateKeeper().NewFloat(frame, val), nil
+	return o.WithValue(frame, val), nil
 }
 
 // Copy creates and returns a new instance of the Float object, duplicating its current state.
 func (o *Float) Copy(frame int, _ int) IObject {
-	return o.GateKeeper().NewFloat(frame, o.data)
+	return NewFloatKind(o.GateKeeper(), frame, o.data, o.single)
 }
 
 // Falsy determines if the float object is considered falsy, returning true if the data is NaN; otherwise, false.
@@ -184,7 +212,7 @@ func (o *Float) Equals(x IObject) bool {
 	if !ok {
 		return false
 	}
-	return o.data == t.data
+	return o.data == t.data && o.single == t.single
 }
 
 // Count returns the total number of elements in the instance and its sub-elements.
@@ -204,6 +232,9 @@ func (o *Float) GobEncode() ([]byte, error) {
 	if err := encoder.Encode(o.data); err != nil {
 		return nil, err
 	}
+	if err := encoder.Encode(o.single); err != nil {
+		return nil, err
+	}
 	return buf.Bytes(), nil
 }
 
@@ -212,6 +243,10 @@ func (o *Float) GobDecode(data []byte) error {
 	buf := bytes.NewBuffer(data)
 	decoder := gob.NewDecoder(buf)
 	if err := decoder.Decode(&o.data); err != nil {
+		return err
+	}
+	// single was added later: data encoded before it has no such value
+	if err := decoder.Decode(&o.single); err != nil && err != io.EOF {
 		return err
 	}
 	return nil

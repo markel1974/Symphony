@@ -230,6 +230,9 @@ const (
 	// address of the element (&a[i]).
 	OpElementAddressId
 
+	// OpConvertId pops a number and pushes it converted to a numeric type, T(x).
+	OpConvertId
+
 	// OpUnknownId represents an undefined and latest opcode in the instruction set
 	OpUnknownId
 )

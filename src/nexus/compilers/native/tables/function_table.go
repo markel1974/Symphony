@@ -132,6 +132,11 @@ func (f *FunctionTable) SymbolsFromFields(fieldList *ast.FieldList) ([]*Symbol, 
 			}
 			_, isPtr := p.Type.(*ast.StarExpr)
 			symbol.SetPointer(isPtr)
+			if ell, isVariadic := p.Type.(*ast.Ellipsis); isVariadic {
+				symbol.SetDeclType(&ast.ArrayType{Lbrack: ell.Pos(), Elt: ell.Elt}) // ...T is a []T
+			} else {
+				symbol.SetDeclType(p.Type)
+			}
 			symbols = append(symbols, symbol)
 		}
 	}

@@ -27,6 +27,9 @@ type Functions struct {
 	// ptrMethods are the methods with a pointer receiver of the named
 	// non-struct types, by method name and by mangled name (see capturedNames).
 	ptrMethods map[string]bool
+	// results are the result types of the functions being compiled (innermost
+	// last), for the conversion of the returned values.
+	results [][]ast.Expr
 }
 
 // NewFunctions initializes and returns a new Functions instance.
@@ -181,12 +184,17 @@ func (c *Functions) funcBodyCompile(fd *tables.FunctionDescription) error {
 	if err = c.copyStructParams(node.Pos(), node.Type.Params, params); err != nil {
 		return err
 	}
+	if err = c.convertParams(node.Pos(), params); err != nil {
+		return err
+	}
 	named, err := c.defineNamedResults(node.Type.Results)
 	if err != nil {
 		return err
 	}
 	c.namedResults = append(c.namedResults, named)
+	c.results = append(c.results, resultTypes(node.Type.Results))
 	err = c.compile(node.Body)
+	c.results = c.results[:len(c.results)-1]
 	c.namedResults = c.namedResults[:len(c.namedResults)-1]
 	if err != nil {
 		return err
@@ -257,6 +265,9 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 	if conv, ok := c.namedConversion(node); ok {
 		return c.compile(conv)
 	}
+	if handled, err := c.numericConversion(node); handled {
+		return err
+	}
 	if c.isStructConversion(node) {
 		// A(b) between struct types with the same fields: a copy of b
 		if err := c.compile(node.Args[0]); err != nil {
@@ -265,11 +276,16 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 		_, err := c.scopes.SymbolEmit(node.Pos(), native.OpValueCopyId)
 		return err
 	}
-	// append stores its elements by value: copy the appended structs.
+	// append stores its elements by value: copy the appended structs, and
+	// convert them to the element type (append(fs, 1) with fs []float64).
 	copyFrom := -1
+	var appendElem ast.Expr
 	if id, ok := node.Fun.(*ast.Ident); ok && id.Name == "append" && node.Ellipsis == token.NoPos {
 		if _, userDefined := c.scopes.SymbolResolve(id.Name); !userDefined {
 			copyFrom = 1
+			if len(node.Args) > 0 {
+				appendElem = c.declarations.elemType(c.declarations.exprType(node.Args[0]))
+			}
 		}
 	}
 	emitArgs := func(args []ast.Expr, definedSymbols map[ast.Expr]*tables.Symbol) error {
@@ -284,6 +300,9 @@ func (c *Functions) CallExpr(node *ast.CallExpr) error {
 				}
 				if copyFrom >= 0 && idx >= copyFrom {
 					if err := emitValueCopy(c.scopes, node.Pos(), arg); err != nil {
+						return err
+					}
+					if err := c.declarations.emitImplicitConvert(node.Pos(), appendElem); err != nil {
 						return err
 					}
 				}
@@ -942,13 +961,22 @@ func (c *Functions) ReturnStmt(node *ast.ReturnStmt) error {
 		}
 		return nil
 	}
-	for _, result := range node.Results {
+	var types []ast.Expr
+	if n := len(c.results); n > 0 && len(c.results[n-1]) == len(node.Results) {
+		types = c.results[n-1]
+	}
+	for i, result := range node.Results {
 		if err := c.compile(result); err != nil {
 			return err
 		}
 		// a struct is returned by value
 		if err := emitValueCopy(c.scopes, node.Pos(), result); err != nil {
 			return err
+		}
+		if types != nil { // return 1 from a func() float64
+			if err := c.declarations.emitImplicitConvert(node.Pos(), types[i]); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpReturnId, len(node.Results)); err != nil {
@@ -1114,12 +1142,17 @@ func (c *Functions) handleClosure(node *ast.FuncLit) (int, error) {
 	if err = c.copyStructParams(node.Pos(), node.Type.Params, params); err != nil {
 		return -1, err
 	}
+	if err = c.convertParams(node.Pos(), params); err != nil {
+		return -1, err
+	}
 	named, err := c.defineNamedResults(node.Type.Results)
 	if err != nil {
 		return -1, err
 	}
 	c.namedResults = append(c.namedResults, named)
+	c.results = append(c.results, resultTypes(node.Type.Results))
 	err = c.compile(node.Body)
+	c.results = c.results[:len(c.results)-1]
 	c.namedResults = c.namedResults[:len(c.namedResults)-1]
 	if err != nil {
 		return -1, err

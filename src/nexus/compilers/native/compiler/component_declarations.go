@@ -215,9 +215,19 @@ func (c *Declarations) ValueSpec(node *ast.ValueSpec) error {
 			if err := emitValueCopy(c.scopes, node.Pos(), node.Values[i]); err != nil {
 				return err
 			}
+			if node.Type != nil { // var f float64 = 1: the value takes the type
+				if err := c.emitImplicitConvert(node.Pos(), node.Type); err != nil {
+					return err
+				}
+			}
 			symbol, err := c.scopes.SymbolDefine(name.Name)
 			if err != nil {
 				return err
+			}
+			if node.Type != nil {
+				symbol.SetDeclType(node.Type)
+			} else {
+				symbol.SetDeclType(c.exprType(node.Values[i]))
 			}
 
 			var definedSymbol *tables.Symbol
@@ -282,6 +292,7 @@ func (c *Declarations) ValueSpec(node *ast.ValueSpec) error {
 		if err != nil {
 			return err
 		}
+		symbol.SetDeclType(node.Type)
 		if node.Type == nil {
 			if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpNullId); err != nil {
 				return err
@@ -467,12 +478,13 @@ func (c *Declarations) AssignStmt(node *ast.AssignStmt) error {
 		}
 		return nil
 	}
-	switch rhsType := node.Rhs[0].(type) {
+	var first ast.Expr = node.Rhs[0]
+	if len(node.Rhs) > 1 {
+		first = &ast.BadExpr{} // a, b := f(x), g(y): one value each, as below
+	}
+	switch rhsType := first.(type) {
 	case *ast.CallExpr:
 		// handle x = f(1, 2)
-		if len(node.Rhs) > 1 {
-			return tables.NewCompilerError(c.fileSet, node, "invalid number of values to assign")
-		}
 		// Compile the function call (e.g. 'f(1, 2)')
 		if err := c.compile(node.Rhs[0]); err != nil {
 			return err
@@ -613,6 +625,10 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 					if err = emitValueCopy(c.scopes, node.Pos(), valueExpr); err != nil {
 						return err
 					}
+					// P{x: 1} with x a float64: the value takes the type of the field
+					if err = c.emitImplicitConvert(node.Pos(), c.fieldType(structName, field.FieldName())); err != nil {
+						return err
+					}
 				}
 				if err = c.wrapInterfaceField(node.Pos(), field, fieldNode); err != nil {
 					return err
@@ -651,6 +667,9 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 			if err = emitValueCopy(c.scopes, node.Pos(), elt); err != nil {
 				return err
 			}
+			if err = c.emitImplicitConvert(node.Pos(), val.Elt); err != nil {
+				return err
+			}
 		}
 		if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpCreateArrayId, len(elts)); err != nil {
 			return err
@@ -679,11 +698,17 @@ func (c *Declarations) CompositeLit(node *ast.CompositeLit) error {
 			if err := c.compile(withElidedType(kve.Key, val.Key)); err != nil {
 				return err
 			}
+			if err := c.emitImplicitConvert(node.Pos(), val.Key); err != nil {
+				return err
+			}
 			value := withElidedType(kve.Value, val.Value)
 			if err := c.compile(value); err != nil {
 				return err
 			}
 			if err := emitValueCopy(c.scopes, node.Pos(), value); err != nil {
+				return err
+			}
+			if err := c.emitImplicitConvert(node.Pos(), val.Value); err != nil {
 				return err
 			}
 		}
@@ -1201,10 +1226,15 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 		}
 		switch tok {
 		case token.DEFINE:
+			declType := c.exprType(rhsIn) // x := 1.5, x := uint8(v)
+			if _, numeric := objects.NumericKinds[inferredTypeName]; declType == nil && numeric {
+				declType = &ast.Ident{NamePos: pos, Name: inferredTypeName} // a, b := f()
+			}
 			symbol, err := c.scopes.SymbolDefine(lhs.Name)
 			if err != nil {
 				return err
 			}
+			symbol.SetDeclType(declType)
 			c.definitionTable.InferAssign(symbol, inferredTypeName, rhsIn)
 			if err = c.scopes.SymbolEmitDefineAndPop(pos, symbol); err != nil {
 				return err
@@ -1230,6 +1260,10 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 				}
 			} else {
 				c.definitionTable.InferAssign(symbol, inferredTypeName, rhsIn)
+				// f = 1 with f a float64: the value takes the type of the variable
+				if err := c.emitImplicitConvert(pos, symbol.DeclType()); err != nil {
+					return err
+				}
 			}
 			if err := c.scopes.SymbolEmitSetAndPop(pos, symbol); err != nil {
 				return err
@@ -1253,6 +1287,9 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 			if _, err := c.scopes.SymbolEmit(pos, adapter.op, adapter.arguments...); err != nil {
 				return err
 			}
+			if err := c.emitImplicitConvert(pos, symbol.DeclType()); err != nil {
+				return err
+			}
 			if err := c.scopes.SymbolEmitSetAndPop(pos, symbol); err != nil {
 				return err
 			}
@@ -1264,6 +1301,10 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 		case token.DEFINE:
 			return fmt.Errorf("[handleVariableAssign] cannot define variable with index assignment using :=")
 		case token.ASSIGN:
+			// s[i] = 1 with s a []float64: the value takes the element type
+			if err := c.emitImplicitConvert(pos, c.elemType(c.exprType(lhs.X))); err != nil {
+				return err
+			}
 			tempSymbol, err := c.scopes.SymbolDefineUnique("__tmp_index_assign_rhs_")
 			if err != nil {
 				return err
@@ -1317,6 +1358,12 @@ func (c *Declarations) handleVariableAssign(pos token.Pos, tok token.Token, rhsI
 		case token.DEFINE:
 			return fmt.Errorf("[handleVariableAssign] cannot define a field with :=")
 		case token.ASSIGN:
+			// s.f = 1 with f a float64: the value takes the type of the field
+			if base, ok := exprStructName(c.scopes, c.definitionTable, lhs.X); ok {
+				if err := c.emitImplicitConvert(pos, c.fieldType(base, lhs.Sel.Name)); err != nil {
+					return err
+				}
+			}
 			// Try to use the fast path for simple receivers (e.g. myVar.Field). Only a
 			// plain identifier qualifies: for d.Base.id the receiver is d.Base, whose
 			// GetIdent would be the type name Base.

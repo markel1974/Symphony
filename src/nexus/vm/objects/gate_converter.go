@@ -95,17 +95,19 @@ func (gc *GateConverter) FromInterface(frame int, in interface{}) IObject {
 	case string:
 		return gc.gk.NewString(frame, v)
 	case uint:
-		return gc.gk.NewInt(frame, int64(v))
+		return NewIntKind(gc.gk, frame, int64(v), IntKindUint64)
 	case uint16:
-		return gc.gk.NewInt(frame, int64(v))
+		return NewIntKind(gc.gk, frame, int64(v), IntKindUint16)
 	case uint32:
-		return gc.gk.NewInt(frame, int64(v))
+		return NewIntKind(gc.gk, frame, int64(v), IntKindUint32)
 	case uint64:
-		return gc.gk.NewInt(frame, int64(v))
+		return NewIntKind(gc.gk, frame, int64(v), IntKindUint64)
 	case int:
 		return gc.gk.NewInt(frame, int64(v))
+	case int8:
+		return NewIntKind(gc.gk, frame, int64(v), IntKindInt8)
 	case int16:
-		return gc.gk.NewInt(frame, int64(v))
+		return NewIntKind(gc.gk, frame, int64(v), IntKindInt16)
 	case int64:
 		return gc.gk.NewInt(frame, v)
 	case bool:
@@ -116,9 +118,9 @@ func (gc *GateConverter) FromInterface(frame int, in interface{}) IObject {
 	case rune:
 		return gc.gk.NewChar(frame, v)
 	case byte:
-		return gc.gk.NewChar(frame, rune(v))
+		return NewIntKind(gc.gk, frame, int64(v), IntKindUint8)
 	case float32:
-		return gc.gk.NewFloat(frame, float64(v))
+		return NewFloatKind(gc.gk, frame, float64(v), true)
 	case float64:
 		return gc.gk.NewFloat(frame, v)
 	case error:

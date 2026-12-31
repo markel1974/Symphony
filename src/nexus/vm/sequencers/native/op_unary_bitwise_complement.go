@@ -47,6 +47,10 @@ func (op *OpUnaryBitwiseComplement) Bind(vm handler.IVM) error {
 // Execute performs the bitwise complement operation on the top stack value. Sets an error if the value is not an integer.
 func (op *OpUnaryBitwiseComplement) Execute(_ *handler.Decoder) {
 	obj := op.vm.StackPop()
+	if x, ok := obj.(*objects.Int); ok { // keeps its type: ^uint8(0) == 255
+		op.vm.StackPush(x.WithValue(op.vm.FrameId(), ^x.Value()))
+		return
+	}
 	res := op.vm.Factory().NewInt(op.vm.FrameId(), ^obj.AsInt64())
 	op.vm.StackPush(res)
 }

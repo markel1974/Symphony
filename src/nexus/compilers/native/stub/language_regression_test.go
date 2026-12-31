@@ -1020,6 +1020,99 @@ func main() {
 	}
 }
 `},
+		{"sized integers and floats", `package main
+
+type Reg uint8
+
+type CPU struct {
+	A, F  uint8
+	PC    uint16
+	T     uint64
+	speed float64
+	regs  [4]uint8
+}
+
+func (c *CPU) Inc() { c.A++ }
+
+func add8(a, b uint8) uint8  { return a + b }
+func half(x float64) float64 { return x / 2 }
+func three() float64         { return 3 }
+
+func kind(x any) string {
+	switch x.(type) {
+	case int:
+		return "int"
+	case uint8:
+		return "uint8"
+	case float32:
+		return "float32"
+	case float64:
+		return "float64"
+	}
+	return "?"
+}
+
+func main() {
+	var a int8 = 127
+	a++
+	var b uint8
+	b--
+	var c uint32 = 1 << 31
+	c *= 2
+	if a != -128 || b != 255 || c != 0 {
+		panic("integers wrap around at the width of their type")
+	}
+	var x uint64 = 1 << 63
+	if x/3 != 3074457345618258602 || x>>62 != 2 || !(x > 1) || x%10 != 8 {
+		panic("uint64 is unsigned")
+	}
+	m128 := int8(-128)
+	if ^uint8(0x0f) != 240 || -m128 != -128 || uint8(1)<<7 != 128 || int16(40000+0*int(b)) != -25536 {
+		panic("unary operators, shifts and conversions keep the type")
+	}
+	r := Reg(250)
+	r += 10
+	if r != 4 {
+		panic("a named type based on uint8")
+	}
+	cpu := CPU{A: 255, PC: 0xffff}
+	cpu.Inc()
+	cpu.PC++
+	cpu.F = cpu.A - 1
+	cpu.regs[0]--
+	if cpu.A != 0 || cpu.PC != 0 || cpu.F != 255 || cpu.regs[0] != 255 {
+		panic("struct fields and array elements keep their type")
+	}
+	mem := make([]uint8, 4)
+	mem[1] = 200
+	mem[1] += 100
+	h := uint16(0x1234)
+	lo, hi := uint8(h), uint8(h>>8)
+	if mem[1] != 44 || lo != 0x34 || hi != 0x12 || uint16(hi)<<8|uint16(lo) != 0x1234 {
+		panic("bytes")
+	}
+	if add8(200, 100) != 44 || half(3) != 1.5 || three()/2 != 1.5 {
+		panic("parameters and results take their declared type")
+	}
+	var f float64 = 1
+	g := 1.0
+	g = 5
+	fs := []float64{1, 2}
+	fs = append(fs, 3)
+	fm := map[string]float64{"a": 1}
+	if f/2 != 0.5 || g/2 != 2.5 || fs[2]/2 != 1.5 || fm["a"]/2 != 0.5 || 2*f != 2 || !(1 < 1.5*f) {
+		panic("integer constants assigned to floats are floats")
+	}
+	var f32 float32 = 1.0 / 3
+	f39 := 3.9
+	if float64(f32) != 0.3333333432674408 || int(f39) != 3 || int(-f39) != -3 {
+		panic("float32 and float conversions")
+	}
+	if kind(1) != "int" || kind(b) != "uint8" || kind(f) != "float64" || kind(f32) != "float32" {
+		panic("type switches see the numeric types")
+	}
+}
+`},
 	}
 	for _, c := range cases {
 		c := c

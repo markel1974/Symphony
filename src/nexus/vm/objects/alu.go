@@ -92,8 +92,14 @@ func arithmeticOpInt64(lhsValue int64, op ArithmeticOperator, rhsValue int64) (i
 	case OperatorAndNot:
 		return lhsValue &^ rhsValue, nil
 	case OperatorShl:
+		if rhsValue < 0 {
+			return -1, ErrNegativeShift
+		}
 		return lhsValue << rhsValue, nil
 	case OperatorShr:
+		if rhsValue < 0 {
+			return -1, ErrNegativeShift
+		}
 		return lhsValue >> rhsValue, nil
 	default:
 		return -1, ErrInvalidOperator

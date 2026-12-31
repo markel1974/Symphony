@@ -257,6 +257,12 @@ func (f *DefinitionTable) TypeInference(expr ast.Expr) (string, bool) {
 				ret = fun.Name // conversion to a named type: Color(2)
 				break
 			}
+			if _, numeric := objects.NumericKinds[fun.Name]; numeric {
+				if _, shadowed := f.scopes.SymbolResolve(fun.Name); !shadowed {
+					ret = fun.Name // a numeric conversion: uint8(x)
+					break
+				}
+			}
 			if sym, ok := f.scopes.SymbolResolve(fun.Name); ok && sym.StructName() == fun.Name && len(sym.ReturnTypes()) == 0 {
 				ret = fun.Name // conversion to a struct type: A(b)
 				break

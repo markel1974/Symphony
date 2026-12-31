@@ -50,8 +50,9 @@ func (op *OpUnarySub) Execute(_ *handler.Decoder) {
 	obj := op.vm.StackPop()
 	switch x := obj.(type) {
 	case *objects.Float:
-		res := op.vm.Factory().NewFloat(op.vm.FrameId(), -x.Value())
-		op.vm.StackPush(res)
+		op.vm.StackPush(x.WithValue(op.vm.FrameId(), -x.Value()))
+	case *objects.Int: // keeps its type: -int8(-128) == -128
+		op.vm.StackPush(x.WithValue(op.vm.FrameId(), -x.Value()))
 	default:
 		res := op.vm.Factory().NewInt(op.vm.FrameId(), -x.AsInt64())
 		op.vm.StackPush(res)

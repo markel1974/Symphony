@@ -49,9 +49,8 @@ func (op *OpUnaryAdd) Bind(vm handler.IVM) error {
 func (op *OpUnaryAdd) Execute(_ *handler.Decoder) {
 	operand := op.vm.StackPop()
 	switch x := operand.(type) {
-	case *objects.Float:
-		res := op.vm.Factory().NewFloat(op.vm.FrameId(), +x.Value())
-		op.vm.StackPush(res)
+	case *objects.Float, *objects.Int:
+		op.vm.StackPush(x)
 	default:
 		res := op.vm.Factory().NewInt(op.vm.FrameId(), +x.AsInt64())
 		op.vm.StackPush(res)

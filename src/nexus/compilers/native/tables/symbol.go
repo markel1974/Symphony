@@ -1,6 +1,7 @@
 package tables
 
 import (
+	"go/ast"
 	"go/constant"
 
 	"github.com/markel1974/symphony/src/nexus/vm/objects"
@@ -31,6 +32,9 @@ type Symbol struct {
 	constValue constant.Value
 	// pointer marks a parameter or receiver declared as a pointer (*T).
 	pointer bool
+	// declType is the type of a variable as declared (var x uint8, a parameter)
+	// or inferred at compile time (x := 1.5), nil when unknown.
+	declType ast.Expr
 }
 
 // NewSymbol creates a new Symbol instance with the specified constant index, name, index, and scope.
@@ -63,7 +67,18 @@ func (s *Symbol) Clone() *Symbol {
 		namedType:     s.namedType,
 		constValue:    s.constValue,
 		pointer:       s.pointer,
+		declType:      s.declType,
 	}
+}
+
+// SetDeclType records the type of the variable.
+func (s *Symbol) SetDeclType(t ast.Expr) {
+	s.declType = t
+}
+
+// DeclType returns the type of the variable, nil when unknown.
+func (s *Symbol) DeclType() ast.Expr {
+	return s.declType
 }
 
 // SetPointer marks the symbol as holding a pointer (*T).
