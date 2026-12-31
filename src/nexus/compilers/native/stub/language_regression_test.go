@@ -273,6 +273,180 @@ func main() {
 	}
 }
 `},
+		{"switch, labels, goto, fallthrough", `package main
+
+func main() {
+	x := 5
+	r := ""
+	switch {
+	case x > 3:
+		r = "big"
+	default:
+		r = "small"
+	}
+	if r != "big" {
+		panic("switch without tag")
+	}
+	r = ""
+	switch x {
+	case 1, 2:
+		r += "a"
+	case 5:
+		r += "b"
+		fallthrough
+	case 6:
+		r += "c"
+		fallthrough
+	default:
+		r += "d"
+	case 7:
+		r += "e"
+	}
+	if r != "bcd" {
+		panic("fallthrough: " + r)
+	}
+	switch x {
+	default:
+		r = "default"
+	case 5:
+		r = "five"
+	}
+	if r != "five" {
+		panic("default listed first")
+	}
+	pairs := 0
+outer:
+	for i := 0; i < 3; i++ {
+		for j := 0; j < 3; j++ {
+			if j == 2 {
+				continue outer
+			}
+			if i == 2 {
+				break outer
+			}
+			pairs++
+		}
+	}
+	if pairs != 4 {
+		panic("labeled break/continue")
+	}
+	n := 0
+again:
+	if n < 3 {
+		n++
+		goto again
+	}
+	goto skip
+	n = 100
+skip:
+	if n != 3 {
+		panic("goto")
+	}
+	k := 0
+L:
+	for {
+		switch {
+		case k > 2:
+			break L
+		}
+		k++
+	}
+	if k != 3 {
+		panic("break out of a loop from a switch")
+	}
+	sum := 0
+R:
+	for _, v := range []int{1, 2, 3, 4} {
+		switch v {
+		case 2:
+			continue R
+		case 4:
+			break R
+		}
+		sum += v
+	}
+	if sum != 4 {
+		panic("labeled range")
+	}
+	ch := make(chan int, 1)
+	ch <- 1
+	got := 0
+S:
+	for {
+		select {
+		case v := <-ch:
+			got += v
+		default:
+			break S
+		}
+	}
+	if got != 1 {
+		panic("break out of a loop from a select")
+	}
+}
+`},
+		{"type switch", `package main
+
+type S struct{ n int }
+
+func kind(v interface{}) string {
+	switch x := v.(type) {
+	case int:
+		if x > 10 {
+			return "big int"
+		}
+		return "int"
+	case string:
+		return "string " + x
+	case S:
+		if x.n == 2 {
+			return "S2"
+		}
+		return "S"
+	default:
+		return "other"
+	}
+}
+
+func kind2(v interface{}) string {
+	r := ""
+	switch v.(type) {
+	case int, string:
+		r = "int|string"
+	case nil:
+		r = "nil"
+	default:
+		r = "other"
+	}
+	return r
+}
+
+func main() {
+	if kind(3) != "int" || kind(30) != "big int" || kind("a") != "string a" || kind(S{n: 2}) != "S2" || kind(1.5) != "other" {
+		panic("type switch with binding")
+	}
+	if kind2(1) != "int|string" || kind2("s") != "int|string" || kind2(nil) != "nil" || kind2(2.5) != "other" {
+		panic("type switch without binding")
+	}
+	seen := 0
+	for i := 0; i < 4; i++ {
+		var e interface{} = i
+		switch t := e.(type) {
+		case int:
+			if t == 1 {
+				continue
+			}
+			if t == 3 {
+				break
+			}
+			seen += 10 + t
+		}
+	}
+	if seen != 22 {
+		panic("break/continue inside a type switch")
+	}
+}
+`},
 	}
 	for _, c := range cases {
 		c := c

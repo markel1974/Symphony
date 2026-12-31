@@ -58,14 +58,12 @@ The compiler covers nearly all of Go:
 -   **Generics:** generic functions (explicit, e.g. `Max[int](a, b)`, or inferred, e.g. `Max(a, b)`) and generic types with methods (`Stack[T]`). Generics are type-erased: a generic function is compiled once and its calls compile like any other call.
 -   **Functions:** first-class functions, closures sharing captured variables by reference, method values, multiple return values (also passed on as arguments, `f(g())`), named results (including changes made by deferred calls), and `defer`/`recover`.
 -   **Concurrency:** goroutines (`go`), channels, send/receive, and `select`.
--   **Control flow:** `if`, `for` (all forms, including `range`), `switch`, `break` and `continue`, with Go block scoping (including `if`/`switch` init statements).
+-   **Control flow:** `if`, `for` (all forms, including `range`), `switch` (with or without a tag, `fallthrough`), type switches (several types per case, `case nil`, with or without a binding), `break` and `continue` (also labeled), `goto`, with Go block scoping (including `if`/`switch` init statements).
 
 ### Not yet supported
 
 The compiler rejects these constructs with a compile error:
 
--   Labels: labeled `break`/`continue` and `goto`.
--   `fallthrough`.
 -   Variadic parameters in program-defined functions (`func f(xs ...int)`).
 -   The address of a slice or array element (`&a[i]`).
--   A type switch without a binding (`switch v.(type)`; `switch x := v.(type)` is the supported form).
+-   Conversion to an interface type (`interface{}(x)`); assigning to an interface variable works.

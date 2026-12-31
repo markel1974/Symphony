@@ -33,10 +33,11 @@ func opcodeNames(t *testing.T, l *Launcher, funcName string) []string {
 }
 
 // TestSwitchCodegen verifies the opcode sequence produced for a switch statement with a
-// trailing default clause. This is the direct codegen-level guard against the regression
-// where the default clause was never detected: the last case's OpJumpFalsy must target the
-// default body (not the end of the switch), and the default body must not be guarded by an
-// additional conditional jump.
+// trailing default clause. The switch compiles in two phases: a dispatch (one comparison,
+// OpJumpFalsy and OpJump to the body per case expression, then an OpJump taken when nothing
+// matches) followed by the clause bodies in source order, each but the last ending with an
+// OpJump to the end (bodies are consecutive so that fallthrough runs into the next one).
+// This guards against the regression where the default clause was never reached.
 func TestSwitchCodegen(t *testing.T) {
 	const src = `package codegen
 
@@ -59,7 +60,6 @@ func pick(value int) string {
 
 	t.Run("opcode_sequence_shape", func(t *testing.T) {
 		names := opcodeNames(t, l, "pick")
-		// Count the control-flow opcodes that a 3-case switch with default must emit.
 		var jumpFalsy, jump, logical int
 		for _, n := range names {
 			switch n {
@@ -71,65 +71,63 @@ func pick(value int) string {
 				logical++
 			}
 		}
-		// One comparison (OpLogical Eq) and one OpJumpFalsy per non-default case.
+		// One comparison (OpLogical Eq) and one OpJumpFalsy per case expression.
 		if logical != 3 {
 			t.Errorf("expected 3 OpLogical (case comparisons), got %d", logical)
 		}
 		if jumpFalsy != 3 {
 			t.Errorf("expected 3 OpJumpFalsy (one per case), got %d", jumpFalsy)
 		}
-		// One unconditional OpJump to the end per non-default case; the default body
-		// emits none (it falls through to the return).
-		if jump != 3 {
-			t.Errorf("expected 3 OpJump (one per case body), got %d", jump)
+		// 3 jumps to the case bodies, 1 to default when nothing matches, and 3 jumps to
+		// the end (after every body but the last, default).
+		if jump != 7 {
+			t.Errorf("expected 7 OpJump, got %d", jump)
 		}
 	})
 
-	t.Run("default_clause_is_target_of_last_case_jump", func(t *testing.T) {
+	t.Run("default_clause_is_target_of_no_match_jump", func(t *testing.T) {
 		instrs, err := l.Disassembler().FuncInstructions("pick")
 		if err != nil {
 			t.Fatalf("disassemble pick: %v", err)
 		}
-		// Collect all JumpFalsy targets in order.
-		var targets []int
-		for _, in := range instrs {
-			if in.Name() == "OpJumpFalsy" {
-				if len(in.Operands()) != 1 {
-					t.Fatalf("OpJumpFalsy has %d operands, want 1", len(in.Operands()))
-				}
-				targets = append(targets, in.Operands()[0])
+		at := map[int]int{} // instruction start -> index
+		for i, in := range instrs {
+			at[in.Start()] = i
+		}
+		// Each OpJumpFalsy skips the following jump to its case body.
+		var bodies []int
+		lastFalsy := -1
+		for i, in := range instrs {
+			if in.Name() != "OpJumpFalsy" {
+				continue
+			}
+			if i+1 >= len(instrs) || instrs[i+1].Name() != "OpJump" {
+				t.Fatalf("OpJumpFalsy at %d not followed by the jump to its body", in.Start())
+			}
+			bodies = append(bodies, instrs[i+1].Operands()[0])
+			lastFalsy = i
+		}
+		if len(bodies) != 3 {
+			t.Fatalf("expected 3 case bodies, got %d", len(bodies))
+		}
+		for i := 1; i < len(bodies); i++ {
+			if bodies[i] <= bodies[i-1] {
+				t.Errorf("case bodies not laid out in source order: %v", bodies)
 			}
 		}
-		if len(targets) != 3 {
-			t.Fatalf("expected 3 OpJumpFalsy targets, got %d", len(targets))
+		// The last case's OpJumpFalsy lands on the no-match jump, which must lead to the
+		// default body: after the other bodies, not the end of the switch.
+		idx, ok := at[instrs[lastFalsy].Operands()[0]]
+		if !ok || instrs[idx].Name() != "OpJump" {
+			t.Fatal("last case's OpJumpFalsy does not land on the no-match jump")
 		}
-		// Targets must be strictly increasing (cases are laid out in source order).
-		for i := 1; i < len(targets); i++ {
-			if targets[i] <= targets[i-1] {
-				t.Errorf("case jump targets not increasing: %v", targets)
-				break
-			}
+		defaultBody := instrs[idx].Operands()[0]
+		if defaultBody <= bodies[len(bodies)-1] {
+			t.Errorf("default body %d should follow the last case body %d", defaultBody, bodies[len(bodies)-1])
 		}
-		// The default body follows the last case. The last case's OpJumpFalsy must point
-		// to the default body, which starts strictly after the third case body and before
-		// the final unconditional jump target (end of switch).
-		lastCaseTarget := targets[len(targets)-1]
-		// Find the end-of-switch target: every OpJump should share the same target.
-		var endTarget int
-		foundEnd := false
-		for _, in := range instrs {
-			if in.Name() == "OpJump" {
-				endTarget = in.Operands()[0]
-				foundEnd = true
-				break
-			}
-		}
-		if !foundEnd {
-			t.Fatal("no OpJump (end-of-switch) found")
-		}
-		if !(lastCaseTarget < endTarget) {
-			t.Errorf("last case's OpJumpFalsy target %d should be before end-of-switch %d "+
-				"(default body must be reachable, not skipped)", lastCaseTarget, endTarget)
+		endJump := at[defaultBody] - 1 // the end jump of the body before default
+		if instrs[endJump].Name() != "OpJump" || instrs[endJump].Operands()[0] <= defaultBody {
+			t.Errorf("the body before default must jump past it to the end of the switch")
 		}
 	})
 }

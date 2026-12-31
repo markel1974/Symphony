@@ -81,14 +81,11 @@ func (f *Fmt) println(gk objects.IGateKeeper, _ int, args ...objects.IObject) (u
 
 // Sprint formats and concatenates the provided arguments into a single string and returns it as a new AsString object.
 func (f *Fmt) sprint(gk objects.IGateKeeper, frame int, args ...objects.IObject) (uint, objects.IObject, error) {
-	if len(args) == 0 {
-		return 0, nil, objects.ErrInvalidArgumentsNumber
-	}
 	var ar []interface{}
 	for _, v := range args {
 		ar = append(ar, v.AsInterface())
 	}
-	return 1, gk.NewString(frame, fmt.Sprint(ar)), nil
+	return 1, gk.NewString(frame, fmt.Sprint(ar...)), nil
 }
 
 // Sprintf formats a string using a format specifier and optional arguments, returning it as a new string object.

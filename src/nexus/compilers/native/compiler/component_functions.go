@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"sort"
 
 	"github.com/markel1974/symphony/src/nexus/compilers/native/tables"
 	"github.com/markel1974/symphony/src/nexus/vm/objects"
@@ -189,6 +190,9 @@ func (c *Functions) funcBodyCompile(fd *tables.FunctionDescription) error {
 	scope, err := c.scopes.Current()
 	if err != nil {
 		return err
+	}
+	if err = checkGotos(scope); err != nil {
+		return tables.NewCompilerError(c.fileSet, node, err.Error())
 	}
 	if scope.LastInstruction() == nil || scope.LastInstruction().Opcode() != native.OpReturnId {
 		if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpReturnId, 0); err != nil {
@@ -555,6 +559,15 @@ func (c *Functions) callOnComputedReceiver(node *ast.CallExpr, fun *ast.Selector
 	return false, nil
 }
 
+// checkGotos reports a goto whose label the function never defines.
+func checkGotos(scope *tables.CompilationScope) error {
+	if missing := scope.UnresolvedGotos(); len(missing) > 0 {
+		sort.Strings(missing)
+		return fmt.Errorf("label %s not defined", missing[0])
+	}
+	return nil
+}
+
 // multiValueExtra returns how many values beyond one the arguments of a call
 // supply: f(g()) with g declared with n > 1 results passes all n of them, as in Go.
 func (c *Functions) multiValueExtra(node *ast.CallExpr) int {
@@ -813,6 +826,9 @@ func (c *Functions) handleClosure(node *ast.FuncLit) (int, error) {
 	scope, err := c.scopes.Current()
 	if err != nil {
 		return -1, err
+	}
+	if err = checkGotos(scope); err != nil {
+		return -1, tables.NewCompilerError(c.fileSet, node, err.Error())
 	}
 	if scope.LastInstruction() == nil || scope.LastInstruction().Opcode() != native.OpReturnId {
 		if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpReturnId, 0); err != nil {

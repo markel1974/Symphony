@@ -29,6 +29,23 @@ type CompilationScope struct {
 	loopScopes          []*LoopScope
 	switchScopes        []*SwitchScope
 	source              map[int]int
+	// breakTargets holds the enclosing loops, switches and selects, innermost
+	// last: the targets of break and continue, plain or labeled.
+	breakTargets []*breakTarget
+	// pendingLabel is the label of the statement being compiled (L: for ...),
+	// taken by the loop/switch/select it labels.
+	pendingLabel string
+	// labels maps every label defined so far to its instruction position, and
+	// gotos the forward gotos waiting for their label (see AddGoto).
+	labels map[string]int
+	gotos  map[string][]int
+}
+
+// breakTarget is a statement break can leave: a loop (continue too) or a switch/select.
+type breakTarget struct {
+	label string
+	loop  *LoopScope
+	sw    *SwitchScope
 }
 
 // NewCompilationScope initializes and returns a new instance of CompilationScope with default values.
@@ -116,14 +133,112 @@ func (c *CompilationScope) InstructionsReplace(opPos int, newInstruction []byte)
 
 // EnterLoop appends a new loop context onto the stack, initializing break positions for the loop.
 func (c *CompilationScope) EnterLoop() {
-	// Aggiunge un nuovo contesto di ciclo allo stack.
-	c.loopScopes = append(c.loopScopes, &LoopScope{BreakPositions: []int{}})
+	loop := &LoopScope{BreakPositions: []int{}}
+	c.loopScopes = append(c.loopScopes, loop)
+	c.breakTargets = append(c.breakTargets, &breakTarget{label: c.takeLabel(), loop: loop})
 }
 
 // LeaveLoop removes the innermost loop context from the stack of loop scopes.
 func (c *CompilationScope) LeaveLoop() {
-	// Rimuove il contesto del ciclo più interno dallo stack.
 	c.loopScopes = c.loopScopes[:len(c.loopScopes)-1]
+	c.breakTargets = c.breakTargets[:len(c.breakTargets)-1]
+}
+
+// SetPendingLabel records the label of the statement about to be compiled.
+func (c *CompilationScope) SetPendingLabel(label string) {
+	c.pendingLabel = label
+}
+
+// takeLabel returns and clears the pending label.
+func (c *CompilationScope) takeLabel() string {
+	l := c.pendingLabel
+	c.pendingLabel = ""
+	return l
+}
+
+// findTarget returns the target of break/continue: the innermost one
+// (the innermost loop when loopOnly) or the one with the given label.
+func (c *CompilationScope) findTarget(label string, loopOnly bool) *breakTarget {
+	for i := len(c.breakTargets) - 1; i >= 0; i-- {
+		t := c.breakTargets[i]
+		if label != "" {
+			if t.label == label {
+				return t
+			}
+			continue
+		}
+		if !loopOnly || t.loop != nil {
+			return t
+		}
+	}
+	return nil
+}
+
+// AddBreakTo records a break (labeled if label != "") jumping out of its target.
+func (c *CompilationScope) AddBreakTo(label string, pos int) error {
+	t := c.findTarget(label, false)
+	if t == nil {
+		if label != "" {
+			return fmt.Errorf("invalid break label %s", label)
+		}
+		return fmt.Errorf("break statement not within a loop, switch or select")
+	}
+	if t.loop != nil {
+		t.loop.BreakPositions = append(t.loop.BreakPositions, pos)
+	} else {
+		t.sw.EndJumps = append(t.sw.EndJumps, pos)
+	}
+	return nil
+}
+
+// AddContinueTo records a continue (labeled if label != "") of its loop.
+func (c *CompilationScope) AddContinueTo(label string, pos int) error {
+	t := c.findTarget(label, true)
+	if t == nil || t.loop == nil {
+		if label != "" {
+			return fmt.Errorf("invalid continue label %s", label)
+		}
+		return fmt.Errorf("continue statement not within a loop")
+	}
+	t.loop.ContinuePositions = append(t.loop.ContinuePositions, pos)
+	return nil
+}
+
+// DefineLabel records the position of a label, returning the forward gotos
+// waiting for it (to be patched to pos).
+func (c *CompilationScope) DefineLabel(label string, pos int) ([]int, error) {
+	if c.labels == nil {
+		c.labels = map[string]int{}
+	}
+	if _, dup := c.labels[label]; dup {
+		return nil, fmt.Errorf("label %s already defined", label)
+	}
+	c.labels[label] = pos
+	waiting := c.gotos[label]
+	delete(c.gotos, label)
+	return waiting, nil
+}
+
+// AddGoto records a goto emitted at pos: it returns the label position when
+// already defined (backward goto), otherwise keeps it until DefineLabel.
+func (c *CompilationScope) AddGoto(label string, pos int) (int, bool) {
+	if target, ok := c.labels[label]; ok {
+		return target, true
+	}
+	if c.gotos == nil {
+		c.gotos = map[string][]int{}
+	}
+	c.gotos[label] = append(c.gotos[label], pos)
+	return 0, false
+}
+
+// UnresolvedGotos returns the labels used by a goto but never defined.
+func (c *CompilationScope) UnresolvedGotos() []string {
+	var out []string
+	for l := range c.gotos {
+		out = append(out, l)
+	}
+	return out
 }
 
 // CurrentLoop retrieves the most recently entered loop scope or returns nil if no loop scope exists.
@@ -156,12 +271,15 @@ func (c *CompilationScope) AddContinue(pos int) error {
 
 // EnterSwitch adds a new switch context to the stack of switch scopes.
 func (c *CompilationScope) EnterSwitch() {
-	c.switchScopes = append(c.switchScopes, &SwitchScope{EndJumps: []int{}})
+	sw := &SwitchScope{EndJumps: []int{}}
+	c.switchScopes = append(c.switchScopes, sw)
+	c.breakTargets = append(c.breakTargets, &breakTarget{label: c.takeLabel(), sw: sw})
 }
 
 // LeaveSwitch removes the most recent switch scope from the stack of switch scopes.
 func (c *CompilationScope) LeaveSwitch() {
 	c.switchScopes = c.switchScopes[:len(c.switchScopes)-1]
+	c.breakTargets = c.breakTargets[:len(c.breakTargets)-1]
 }
 
 // CurrentSwitch returns the most recently entered SwitchScope, or nil if no switch scopes exist in the CompilationScope.

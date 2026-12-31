@@ -115,43 +115,61 @@ func (c *ControlFlow) BranchStmt(node *ast.BranchStmt) error {
 	if scopeErr != nil {
 		return tables.NewCompilerError(c.fileSet, node, scopeErr.Error())
 	}
-	if node.Tok == token.BREAK {
-		if scope.CurrentSwitch() != nil {
-			breakJumpPos, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
-			if err != nil {
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
-			}
-			if err = scope.AddEndJump(breakJumpPos); err != nil {
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
-			}
-		} else if scope.CurrentLoop() != nil { // Otherwise, check if we're in a loop
-			breakJumpPos, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
-			if err != nil {
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
-			}
-			if err = scope.AddBreak(breakJumpPos); err != nil {
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
-			}
-		} else {
-			return tables.NewCompilerError(c.fileSet, node, "break statement not within a loop or switch")
-		}
-		return nil
+	label := ""
+	if node.Label != nil {
+		label = node.Label.Name
 	}
+	switch node.Tok {
+	case token.FALLTHROUGH:
+		// The switch compiles its clause bodies consecutively and omits the jump to
+		// the end after a clause ending in fallthrough: nothing to emit here.
+		return nil
+	case token.BREAK, token.CONTINUE, token.GOTO:
+	default:
+		return tables.NewCompilerError(c.fileSet, node, "unsupported branch statement: %s", node.Tok.String())
+	}
+	jumpPos, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
+	if err != nil {
+		return tables.NewCompilerError(c.fileSet, node, err.Error())
+	}
+	switch node.Tok {
+	case token.BREAK:
+		err = scope.AddBreakTo(label, jumpPos)
+	case token.CONTINUE:
+		err = scope.AddContinueTo(label, jumpPos)
+	case token.GOTO:
+		if target, known := scope.AddGoto(label, jumpPos); known {
+			err = c.scopes.InstructionsChangeOperand(node.Pos(), jumpPos, target)
+		}
+	}
+	if err != nil {
+		return tables.NewCompilerError(c.fileSet, node, err.Error())
+	}
+	return nil
+}
 
-	if node.Tok == token.CONTINUE {
-		// SymbolEmit an unconditional jump with a temporary address
-		continueJumpPos, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
-		if err != nil {
+// LabeledStmt compiles L: stmt. The label marks the position goto jumps to and,
+// on a loop, switch or select, names it for break L / continue L.
+func (c *ControlFlow) LabeledStmt(node *ast.LabeledStmt) error {
+	scope, err := c.scopes.Current()
+	if err != nil {
+		return tables.NewCompilerError(c.fileSet, node, err.Error())
+	}
+	pos := scope.InstructionsLen()
+	waiting, err := scope.DefineLabel(node.Label.Name, pos)
+	if err != nil {
+		return tables.NewCompilerError(c.fileSet, node, err.Error())
+	}
+	for _, g := range waiting {
+		if err = c.scopes.InstructionsChangeOperand(node.Pos(), g, pos); err != nil {
 			return tables.NewCompilerError(c.fileSet, node, err.Error())
 		}
-		// add the position of this 'continue' to the loop context
-		if err = scope.AddContinue(continueJumpPos); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-		return nil
 	}
-
-	return tables.NewCompilerError(c.fileSet, node, "unsupported branch statement: %s", node.Tok.String())
+	switch node.Stmt.(type) {
+	case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+		scope.SetPendingLabel(node.Label.Name)
+	}
+	return c.compile(node.Stmt)
 }
 
 // SwitchStmt processes a given *ast.SwitchStmt node, handles scopes, and generates bytecode for a switch statement.
@@ -164,272 +182,336 @@ func (c *ControlFlow) SwitchStmt(node *ast.SwitchStmt) error {
 			return tables.NewCompilerError(c.fileSet, node, err.Error())
 		}
 	}
-	scope, scopeErr := c.scopes.Current()
-	if scopeErr != nil {
-		return tables.NewCompilerError(c.fileSet, node, scopeErr.Error())
+	scope, err := c.scopes.Current()
+	if err != nil {
+		return tables.NewCompilerError(c.fileSet, node, err.Error())
 	}
 	scope.EnterSwitch()
+	defer scope.LeaveSwitch()
+	fail := func(e error) error { return tables.NewCompilerError(c.fileSet, node, e.Error()) }
 
-	// 1. Compile the expression (tag) and store it in a temporary variable to avoid recalculation.
+	// The tag is evaluated once, into a temporary. Without a tag each case
+	// expression is a condition (switch { case x > 0: ... }).
 	var tagSymbol *tables.Symbol
 	if node.Tag != nil {
-		err := c.compile(node.Tag)
-		if err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
+		if err = c.compile(node.Tag); err != nil {
+			return fail(err)
 		}
-		tagSymbol, err = c.scopes.SymbolDefineUnique("__switch_tag_")
-		if err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
+		if tagSymbol, err = c.scopes.SymbolDefineUnique("__switch_tag_"); err != nil {
+			return fail(err)
 		}
 		if err = c.scopes.SymbolEmitDefineAndPop(node.Pos(), tagSymbol); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
+			return fail(err)
 		}
 	}
 
-	var defaultClause *ast.CaseClause
-	var jumpsToNextCase []int
-	// 2. Iterate over all 'case' statements (except 'default', which we handle at the end)
-	for _, clauseStmt := range node.Body.List {
-		clause := clauseStmt.(*ast.CaseClause)
-		// Save the default clause for later. A 'default' clause has no case
-		// expressions (clause.List == nil), so this check must happen *before*
-		// the range loop below, which would otherwise iterate zero times and
-		// never detect the default clause.
+	// Phase 1, dispatch: the case expressions in source order, top to bottom and
+	// left to right; the first match jumps to the body of its clause.
+	clauses := make([]*ast.CaseClause, len(node.Body.List))
+	bodyJumps := make([][]int, len(node.Body.List)) // jumps to patch to each body
+	defaultIdx := -1
+	for i, stmt := range node.Body.List {
+		clause := stmt.(*ast.CaseClause)
+		clauses[i] = clause
 		if clause.List == nil {
-			defaultClause = clause
+			defaultIdx = i
 			continue
 		}
-		for _, clauseEntry := range clause.List {
-			// Back-patch: connect previous case jumps to this one
-			afterPreviousCasePos := scope.InstructionsLen()
-			for _, pos := range jumpsToNextCase {
-				if err := c.scopes.InstructionsChangeOperand(node.Pos(), pos, afterPreviousCasePos); err != nil {
-					return tables.NewCompilerError(c.fileSet, node, err.Error())
-				}
-			}
-			jumpsToNextCase = []int{}
-			// 3. Compile case condition (e.g. tag == val1)
+		for _, expr := range clause.List {
 			if tagSymbol != nil {
-				if err := c.scopes.SymbolEmitGet(node.Pos(), tagSymbol); err != nil {
-					return tables.NewCompilerError(c.fileSet, node, err.Error())
+				if err = c.scopes.SymbolEmitGet(node.Pos(), tagSymbol); err != nil {
+					return fail(err)
 				}
 			}
-			if err := c.compile(clauseEntry); err != nil {
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
+			if err = c.compile(expr); err != nil {
+				return fail(err)
 			}
-			eql, ok := BinaryAdapterFor(token.EQL)
-			if !ok {
-				return tables.NewCompilerError(c.fileSet, node, "unhandled binary op: %s", token.EQL)
-			}
-			if _, err := c.scopes.SymbolEmit(node.Pos(), eql.op, eql.arguments...); err != nil {
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
-			}
-			// 4. Jump to the next-case if the condition is false
-			jumpPos, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpFalsyId, 9999)
-			if err != nil {
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
-			}
-			jumpsToNextCase = append(jumpsToNextCase, jumpPos)
-			// 5. Compile case body
-			c.scopes.BlockEnter() // each clause is a block
-			for _, stmt := range clause.Body {
-				if err = c.compile(stmt); err != nil {
-					c.scopes.BlockLeave()
-					return tables.NewCompilerError(c.fileSet, node, err.Error())
+			if tagSymbol != nil {
+				eql, _ := BinaryAdapterFor(token.EQL)
+				if _, err = c.scopes.SymbolEmit(node.Pos(), eql.op, eql.arguments...); err != nil {
+					return fail(err)
 				}
 			}
-			c.scopes.BlockLeave()
-			// 6. add jump to end of switch (Go has no fall-through)
-			endJumpPos, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
+			// no match: skip the jump to the body
+			nextPos, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpFalsyId, 9999)
 			if err != nil {
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
+				return fail(err)
 			}
-			if err = scope.AddEndJump(endJumpPos); err != nil {
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
+			toBody, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
+			if err != nil {
+				return fail(err)
 			}
-		}
-	}
-	// 7. Compile 'default' if it exists
-	afterLastCasePos := scope.InstructionsLen()
-	for _, pos := range jumpsToNextCase {
-		if err := c.scopes.InstructionsChangeOperand(node.Pos(), pos, afterLastCasePos); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-	}
-	if defaultClause != nil {
-		c.scopes.BlockEnter() // each clause is a block
-		for _, stmt := range defaultClause.Body {
-			if err := c.compile(stmt); err != nil {
-				c.scopes.BlockLeave()
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
+			bodyJumps[i] = append(bodyJumps[i], toBody)
+			if err = c.scopes.InstructionsChangeOperand(node.Pos(), nextPos, scope.InstructionsLen()); err != nil {
+				return fail(err)
 			}
 		}
-		c.scopes.BlockLeave()
 	}
-	// 8. Final back-patch: update all jumps to end
-	afterSwitchPos := scope.InstructionsLen()
-	for _, pos := range scope.CurrentSwitch().EndJumps {
-		if err := c.scopes.InstructionsChangeOperand(node.Pos(), pos, afterSwitchPos); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
+	// nothing matched: default, if any, else the end
+	noMatch, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
+	if err != nil {
+		return fail(err)
 	}
-	scope.LeaveSwitch()
-	return nil
-}
+	if defaultIdx >= 0 {
+		bodyJumps[defaultIdx] = append(bodyJumps[defaultIdx], noMatch)
+	} else if err = scope.AddEndJump(noMatch); err != nil {
+		return fail(err)
+	}
 
-// TypeSwitchStmt processes a type switch statement, handling case clauses, default clause, and generating necessary bytecode.
-func (c *ControlFlow) TypeSwitchStmt(node *ast.TypeSwitchStmt) error {
-	scope, scopeErr := c.scopes.Current()
-	if scopeErr != nil {
-		return tables.NewCompilerError(c.fileSet, node, scopeErr.Error())
-	}
-	scope.EnterSwitch()
-
-	assignStmt, assignStmtOk := node.Assign.(*ast.AssignStmt)
-	if !assignStmtOk {
-		return tables.NewCompilerError(c.fileSet, node, "unexpected assign statement for type switch %v", node.Assign)
-	}
-	if len(assignStmt.Rhs) == 0 {
-		return tables.NewCompilerError(c.fileSet, node, "empty right hand side for type switch")
-	}
-	typeAssertExpr, typeAssertExprOk := assignStmt.Rhs[0].(*ast.TypeAssertExpr)
-	if !typeAssertExprOk {
-		return tables.NewCompilerError(c.fileSet, node, "unexpected assign statement for type switch %v", assignStmt.Rhs[0])
-	}
-	interfaceExpr := typeAssertExpr.X
-
-	var jumpsToEnd []int
-	var jumpToNextCasePos = -1
-
-	// iterate over all 'case' clauses (excluding 'default')
-	for _, clauseStmt := range node.Body.List {
-		clause, ok := clauseStmt.(*ast.CaseClause)
-		if !ok || clause.List == nil {
-			continue
-		}
-
-		if jumpToNextCasePos != -1 {
-			if err := c.scopes.InstructionsChangeOperand(node.Pos(), jumpToNextCasePos, scope.InstructionsLen()); err != nil {
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
+	// Phase 2, bodies: consecutive in source order, so a clause ending in
+	// fallthrough just runs on into the next one (default included).
+	for i, clause := range clauses {
+		bodyPos := scope.InstructionsLen()
+		for _, j := range bodyJumps[i] {
+			if err = c.scopes.InstructionsChangeOperand(node.Pos(), j, bodyPos); err != nil {
+				return fail(err)
 			}
-		}
-
-		if err := c.compile(interfaceExpr); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-		targetTypeName := clause.List[0].(*ast.Ident).Name
-		hasOk := 1 //default emit hasOk
-		constIndex := c.constants.AddOrGet("", c.gk.NewString(objects.FrameStatic, targetTypeName))
-		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpTypeAssertId, hasOk, constIndex); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-		var err error
-		jumpToNextCasePos, err = c.scopes.SymbolEmit(node.Pos(), native.OpJumpFalsyId, 9999)
-		if err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-
-		// success path
-		if err = c.scopes.Enter(tables.LocalScope, ""); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-		variableName := assignStmt.Lhs[0].(*ast.Ident).Name
-		caseVarSymbol, err := c.scopes.SymbolDefine(variableName)
-		if err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-		c.definitionTable.TypeAssign(caseVarSymbol, targetTypeName)
-
-		if err = c.scopes.SymbolEmitSetAndPop(node.Pos(), caseVarSymbol); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
 		}
 		c.scopes.BlockEnter() // each clause is a block
 		for _, stmt := range clause.Body {
 			if err = c.compile(stmt); err != nil {
 				c.scopes.BlockLeave()
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
+				return fail(err)
 			}
 		}
 		c.scopes.BlockLeave()
-		// 1. Before leaving the scope, save the last instruction generated within it.
-		innerScope, err := c.scopes.Current()
-		if err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-		lastInstructionInCase := innerScope.LastInstruction()
-
-		// 2. Now leave the scope and get the generated bytecode.
-		caseBytecode, source, err := c.scopes.Leave()
-		if err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-
-		// 3. add case bytecode to outer scope.
-		if _, err = c.scopes.InstructionsAppend(caseBytecode, source); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-
-		// 4. Now, in the outer scope, check the instruction we saved.
-		// If it's not a 'return', add the jump to end.
-		if lastInstructionInCase == nil || lastInstructionInCase.Opcode() != native.OpReturnId {
-			jumpPos, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
-			if err != nil {
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
+		if endsWithFallthrough(clause.Body) {
+			if i == len(clauses)-1 {
+				return tables.NewCompilerError(c.fileSet, node, "cannot fallthrough final case in switch")
 			}
-			jumpsToEnd = append(jumpsToEnd, jumpPos)
+			continue
+		}
+		if i == len(clauses)-1 {
+			break // the last body already ends where the switch does
+		}
+		endJump, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
+		if err != nil {
+			return fail(err)
+		}
+		if err = scope.AddEndJump(endJump); err != nil {
+			return fail(err)
 		}
 	}
 
-	// Final landing for last failed case
-	if jumpToNextCasePos != -1 {
-		if err := c.scopes.InstructionsChangeOperand(node.Pos(), jumpToNextCasePos, scope.InstructionsLen()); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-	}
-
-	// Clean the stack from last remaining 'result' (undefined)
-	if len(node.Body.List) > 0 {
-		if _, err := c.scopes.SymbolEmit(node.Pos(), native.OpPopId); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-	}
-
-	// Compile 'default' if exists
-	if defaultClause := c.findDefault(node.Body); defaultClause != nil {
-		c.scopes.BlockEnter() // each clause is a block
-		for _, stmt := range defaultClause.Body {
-			if err := c.compile(stmt); err != nil {
-				c.scopes.BlockLeave()
-				return tables.NewCompilerError(c.fileSet, node, err.Error())
-			}
-		}
-		c.scopes.BlockLeave()
-	}
-
-	// Final back-patching of all jumps to end
-	endPos := scope.InstructionsLen()
-	for _, pos := range jumpsToEnd {
-		if err := c.scopes.InstructionsChangeOperand(node.Pos(), pos, endPos); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
-		}
-	}
+	// Back-patch the jumps to the end (clause ends and breaks).
+	afterSwitchPos := scope.InstructionsLen()
 	for _, pos := range scope.CurrentSwitch().EndJumps {
-		if err := c.scopes.InstructionsChangeOperand(node.Pos(), pos, endPos); err != nil {
-			return tables.NewCompilerError(c.fileSet, node, err.Error())
+		if err = c.scopes.InstructionsChangeOperand(node.Pos(), pos, afterSwitchPos); err != nil {
+			return fail(err)
 		}
 	}
-
-	scope.LeaveSwitch()
 	return nil
 }
 
-// findDefault traverses a block statement to find the first default case clause and returns it, or nil if none exists.
-func (c *ControlFlow) findDefault(list *ast.BlockStmt) *ast.CaseClause {
-	for _, clauseStmt := range list.List {
-		if clause, ok := clauseStmt.(*ast.CaseClause); ok {
-			if clause.List == nil {
-				return clause
+// endsWithFallthrough reports whether a clause body ends with a fallthrough statement.
+func endsWithFallthrough(body []ast.Stmt) bool {
+	if len(body) == 0 {
+		return false
+	}
+	b, ok := body[len(body)-1].(*ast.BranchStmt)
+	return ok && b.Tok == token.FALLTHROUGH
+}
+
+// TypeSwitchStmt compiles switch [init;] [v :=] x.(type) { ... }. Like SwitchStmt it
+// dispatches first (x evaluated once, the case types tried in source order, nil
+// included) and then lays out the clause bodies in the function's own code, so
+// break, continue and goto inside them work. In a clause listing a single type v
+// has that type, otherwise (several types, nil, default) it holds x itself.
+func (c *ControlFlow) TypeSwitchStmt(node *ast.TypeSwitchStmt) error {
+	c.scopes.BlockEnter()
+	defer c.scopes.BlockLeave()
+	if node.Init != nil {
+		if err := c.compile(node.Init); err != nil {
+			return tables.NewCompilerError(c.fileSet, node, err.Error())
+		}
+	}
+	scope, err := c.scopes.Current()
+	if err != nil {
+		return tables.NewCompilerError(c.fileSet, node, err.Error())
+	}
+	scope.EnterSwitch()
+	defer scope.LeaveSwitch()
+	fail := func(e error) error { return tables.NewCompilerError(c.fileSet, node, e.Error()) }
+
+	var assertExpr ast.Expr
+	bound := "" // the name of v in v := x.(type)
+	switch a := node.Assign.(type) {
+	case *ast.AssignStmt:
+		if len(a.Lhs) != 1 || len(a.Rhs) != 1 {
+			return tables.NewCompilerError(c.fileSet, node, "invalid type switch guard")
+		}
+		if id, ok := a.Lhs[0].(*ast.Ident); ok {
+			bound = id.Name
+		}
+		assertExpr = a.Rhs[0]
+	case *ast.ExprStmt:
+		assertExpr = a.X
+	default:
+		return tables.NewCompilerError(c.fileSet, node, "invalid type switch guard")
+	}
+	typeAssert, ok := assertExpr.(*ast.TypeAssertExpr)
+	if !ok {
+		return tables.NewCompilerError(c.fileSet, node, "invalid type switch guard")
+	}
+
+	// x is evaluated once, into a temporary
+	if err = c.compile(typeAssert.X); err != nil {
+		return fail(err)
+	}
+	subject, err := c.scopes.SymbolDefineUnique("__typeswitch_")
+	if err != nil {
+		return fail(err)
+	}
+	if err = c.scopes.SymbolEmitDefineAndPop(node.Pos(), subject); err != nil {
+		return fail(err)
+	}
+	subjectIdent := &ast.Ident{NamePos: node.Pos(), Name: subject.Name()}
+	isNil := func(e ast.Expr) bool {
+		id, ok := e.(*ast.Ident)
+		return ok && id.Name == "nil"
+	}
+	// emitAssert pushes x.(T) (and ok when hasOk is 1)
+	emitAssert := func(typeExpr ast.Expr, hasOk int) error {
+		name, err := tables.GetReceiverType(typeExpr, true)
+		if err != nil {
+			return err
+		}
+		if err = c.scopes.SymbolEmitGet(node.Pos(), subject); err != nil {
+			return err
+		}
+		constIndex := c.constants.AddOrGet("", c.gk.NewString(objects.FrameStatic, name))
+		_, err = c.scopes.SymbolEmit(node.Pos(), native.OpTypeAssertId, hasOk, constIndex)
+		return err
+	}
+
+	// Phase 1, dispatch.
+	clauses := make([]*ast.CaseClause, len(node.Body.List))
+	bodyJumps := make([][]int, len(node.Body.List))
+	defaultIdx := -1
+	for i, stmt := range node.Body.List {
+		clause := stmt.(*ast.CaseClause)
+		clauses[i] = clause
+		if clause.List == nil {
+			defaultIdx = i
+			continue
+		}
+		for _, typeExpr := range clause.List {
+			if isNil(typeExpr) {
+				// case nil: x == nil
+				cond := &ast.BinaryExpr{X: subjectIdent, OpPos: node.Pos(), Op: token.EQL, Y: &ast.Ident{NamePos: node.Pos(), Name: "nil"}}
+				if err = c.compile(cond); err != nil {
+					return fail(err)
+				}
+				next, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpFalsyId, 9999)
+				if err != nil {
+					return fail(err)
+				}
+				toBody, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
+				if err != nil {
+					return fail(err)
+				}
+				bodyJumps[i] = append(bodyJumps[i], toBody)
+				if err = c.scopes.InstructionsChangeOperand(node.Pos(), next, scope.InstructionsLen()); err != nil {
+					return fail(err)
+				}
+				continue
 			}
+			// value, ok := x.(T): the value is dropped on both paths
+			if err = emitAssert(typeExpr, 1); err != nil {
+				return fail(err)
+			}
+			next, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpFalsyId, 9999)
+			if err != nil {
+				return fail(err)
+			}
+			if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpPopId); err != nil {
+				return fail(err)
+			}
+			toBody, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
+			if err != nil {
+				return fail(err)
+			}
+			bodyJumps[i] = append(bodyJumps[i], toBody)
+			if err = c.scopes.InstructionsChangeOperand(node.Pos(), next, scope.InstructionsLen()); err != nil {
+				return fail(err)
+			}
+			if _, err = c.scopes.SymbolEmit(node.Pos(), native.OpPopId); err != nil {
+				return fail(err)
+			}
+		}
+	}
+	noMatch, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
+	if err != nil {
+		return fail(err)
+	}
+	if defaultIdx >= 0 {
+		bodyJumps[defaultIdx] = append(bodyJumps[defaultIdx], noMatch)
+	} else if err = scope.AddEndJump(noMatch); err != nil {
+		return fail(err)
+	}
+
+	// Phase 2, bodies (fallthrough is not permitted in a type switch).
+	for i, clause := range clauses {
+		bodyPos := scope.InstructionsLen()
+		for _, j := range bodyJumps[i] {
+			if err = c.scopes.InstructionsChangeOperand(node.Pos(), j, bodyPos); err != nil {
+				return fail(err)
+			}
+		}
+		c.scopes.BlockEnter() // each clause is a block, with its own v
+		if bound != "" && bound != "_" {
+			typed := len(clause.List) == 1 && !isNil(clause.List[0])
+			if typed {
+				err = emitAssert(clause.List[0], 0)
+			} else {
+				err = c.scopes.SymbolEmitGet(node.Pos(), subject)
+			}
+			if err != nil {
+				c.scopes.BlockLeave()
+				return fail(err)
+			}
+			v, err := c.scopes.SymbolDefine(bound)
+			if err != nil {
+				c.scopes.BlockLeave()
+				return fail(err)
+			}
+			if typed {
+				if name, nameErr := tables.GetReceiverType(clause.List[0], true); nameErr == nil {
+					c.definitionTable.TypeAssign(v, name)
+				}
+			}
+			if err = c.scopes.SymbolEmitDefineAndPop(node.Pos(), v); err != nil {
+				c.scopes.BlockLeave()
+				return fail(err)
+			}
+		}
+		for _, stmt := range clause.Body {
+			if b, isBranch := stmt.(*ast.BranchStmt); isBranch && b.Tok == token.FALLTHROUGH {
+				c.scopes.BlockLeave()
+				return tables.NewCompilerError(c.fileSet, stmt, "cannot fallthrough in type switch")
+			}
+			if err = c.compile(stmt); err != nil {
+				c.scopes.BlockLeave()
+				return fail(err)
+			}
+		}
+		c.scopes.BlockLeave()
+		if i == len(clauses)-1 {
+			break // the last body already ends where the switch does
+		}
+		endJump, err := c.scopes.SymbolEmit(node.Pos(), native.OpJumpId, 9999)
+		if err != nil {
+			return fail(err)
+		}
+		if err = scope.AddEndJump(endJump); err != nil {
+			return fail(err)
+		}
+	}
+
+	endPos := scope.InstructionsLen()
+	for _, pos := range scope.CurrentSwitch().EndJumps {
+		if err = c.scopes.InstructionsChangeOperand(node.Pos(), pos, endPos); err != nil {
+			return fail(err)
 		}
 	}
 	return nil
@@ -453,6 +535,8 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 	if err != nil {
 		return tables.NewCompilerError(c.fileSet, node, err.Error())
 	}
+	scope.EnterSwitch() // the target of break (plain or labeled) inside a case
+	defer scope.LeaveSwitch()
 
 	// Parse all cases to determine structure and resolve channel local indices.
 	type selectCase struct {
@@ -702,6 +786,7 @@ func (c *ControlFlow) SelectStmt(node *ast.SelectStmt) error {
 
 	// Back-patch all trailing jumps to point to the instruction after the select.
 	endIp := scope.InstructionsLen()
+	endJumpPositions = append(endJumpPositions, scope.CurrentSwitch().EndJumps...)
 	for _, jumpPos := range endJumpPositions {
 		if err := c.scopes.InstructionsChangeOperand(node.Pos(), jumpPos, endIp); err != nil {
 			return tables.NewCompilerError(c.fileSet, node, err.Error())

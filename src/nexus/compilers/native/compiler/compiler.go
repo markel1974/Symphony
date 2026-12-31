@@ -241,6 +241,8 @@ func (c *Compiler) compile(in ast.Node) error {
 		err = c.controlFlow.IfStmt(node)
 	case *ast.BranchStmt:
 		err = c.controlFlow.BranchStmt(node)
+	case *ast.LabeledStmt:
+		err = c.controlFlow.LabeledStmt(node)
 	case *ast.SwitchStmt:
 		err = c.controlFlow.SwitchStmt(node)
 	case *ast.TypeSwitchStmt:
