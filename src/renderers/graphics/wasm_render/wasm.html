@@ -5,80 +5,132 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Symphony Emulator</title>
     <style>
-        body { margin: 0; display: flex; justify-content: center; align-items: center; height: 100vh; background-color: #333; }
-        canvas { width: 100%; height: 100% }
+        body { margin: 0; overflow: hidden; background-color: #000; }
+        canvas { 
+            display: block; 
+            width: 100vw; 
+            height: 100vh;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
     </style>
-    <script src="wasm_exec.js"></script>
 </head>
 <body>
-<canvas id="canvas" width="640" height="480"></canvas>
+<canvas id="canvas"></canvas>
 
 <script>
+    // ============================================
+    // Web Worker per l'emulazione C64
+    // ============================================
+    const worker = new Worker('emulation_worker.js');
+    
+    let isWorkerReady = false;
     let gl;
     let shaderProgramInfo;
     let buffers;
     let webGLTexture;
     let imageWidth;
     let imageHeight;
-
-
-    //let audioQueue = [];       // Coda per i buffer audio ricevuti da Go
-    //let isPlaying = false;
-
-    let audioCtx; // Il tuo AudioContext, assicurati sia inizializzato e 'running'
-    //const audioQueue = []; // La coda dove Go aggiunge gli AudioBuffer
-    //let nextScheduleTime = 0; // L'AudioContext time in cui il prossimo buffer dovrebbe iniziare
-    //let isSchedulerActive = false; // Flag per sapere se il loop dello scheduler è attivo
-    //let schedulerTimerId = null; // Id del timer per setTimeout
+    
+    let audioCtx;
     let hasUserInteracted = false;
     let audioSampleRate = 0;
     let nextStartTime = 0;
 
-    // --- Parametri configurabili per lo scheduler ---
-    //const SCHEDULE_AHEAD_TIME = 0.1; // Quanto avanti schedulare (es. 100ms)
-    //const SCHEDULER_INTERVAL_MS = 10; // Ogni quanto far girare lo scheduler (es. 25ms)
-    //const MIN_START_OFFSET = 0.020;   // Piccolo offset per il primissimo avvio (20ms)
-    //const SAFETY_OFFSET_ON_LAG = 0.005; // Piccolo offset se siamo in ritardo (5ms)
+    // ============================================
+    // Messaggistica con il Worker
+    // ============================================
+    worker.onmessage = function(e) {
+        const { type, data } = e.data;
+        
+        switch (type) {
+            case 'initComplete':
+                isWorkerReady = true;
+                console.log('Worker pronto:', data);
+                
+                imageWidth = data.width;
+                imageHeight = data.height;
+                
+                setupWebGL();
+                startRendering();
+                break;
+                
+            case 'frame':
+                // Aggiorna la texture e disegna
+                if (isWorkerReady && gl && shaderProgramInfo) {
+                    updateTextureWithData(gl, webGLTexture, data.width, data.height, new Uint8Array(data.surfaceData));
+                    drawWebGLScene(gl, shaderProgramInfo, buffers, webGLTexture);
+                }
+                break;
+                
+            case 'audio':
+                // Buffer audio dal worker
+                if (audioCtx && audioCtx.state === 'running' && data.samples && data.samples.length > 0) {
+                    playAudioSamples(data.samples);
+                }
+                break;
+                
+            case 'error':
+                console.error('Errore dal worker:', data);
+                break;
+        }
+    };
 
-
-    const go = new Go();
-    WebAssembly.instantiateStreaming(fetch("symphony.wasm"), go.importObject).then((result) => {
-        const wasmInstance = result.instance;
-        go.run(wasmInstance);
-
-        setupAudio();
-
+    // ============================================
+    // Setup WebGL
+    // ============================================
+    function setupWebGL() {
         const canvas = document.getElementById("canvas");
-        gl = canvas.getContext("webgl");
-
+        canvas.width = imageWidth;
+        canvas.height = imageHeight;
+        
+        const glAttributes = {
+            alpha: false,
+            depth: false,
+            stencil: false,
+            antialias: false,
+            premultipliedAlpha: true,
+            preserveDrawingBuffer: false,
+            powerPreference: "high-performance",
+            desynchronized: true,
+            failIfMajorPerformanceCaveat: false
+        };
+        
+        gl = canvas.getContext("webgl", glAttributes) || canvas.getContext("experimental-webgl", glAttributes);
+        
         if (!gl) {
-            alert("WebGL not supported or disabled");
+            alert("WebGL non supportato o disabilitato");
             return;
         }
-
-        // --- Inizializzazione WebGL ---
-        // Definisci qui gli shader (o includili da un altro file)
+        
+        gl.viewport(0, 0, imageWidth, imageHeight);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.CULL_FACE);
+        gl.clearColor(0, 0, 0, 1);
+        
+        // Shader program
         const vsSource = `
-      attribute vec4 aVertexPosition;
-      attribute vec2 aTextureCoord;
-      varying highp vec2 vTextureCoord;
-      void main(void) {
-        gl_Position = aVertexPosition; // Il quad coprirà l'intero clip space
-        vTextureCoord = aTextureCoord;
-      }
-    `;
-
+            attribute vec4 aVertexPosition;
+            attribute vec2 aTextureCoord;
+            varying highp vec2 vTextureCoord;
+            void main(void) {
+                gl_Position = aVertexPosition;
+                vTextureCoord = aTextureCoord;
+            }
+        `;
+        
         const fsSource = `
-      varying highp vec2 vTextureCoord;
-      uniform sampler2D uSampler;
-      void main(void) {
-        gl_FragColor = texture2D(uSampler, vTextureCoord);
-      }
-    `;
-
+            varying highp vec2 vTextureCoord;
+            uniform sampler2D uSampler;
+            void main(void) {
+                gl_FragColor = texture2D(uSampler, vTextureCoord);
+            }
+        `;
+        
         const shaderProgram = initShaderProgram(gl, vsSource, fsSource);
         if (!shaderProgram) return;
-
+        
         shaderProgramInfo = {
             program: shaderProgram,
             attribLocations: {
@@ -89,312 +141,206 @@
                 uSampler: gl.getUniformLocation(shaderProgram, 'uSampler'),
             },
         };
-
+        
         buffers = initBuffers(gl);
         webGLTexture = createAndSetupTexture(gl);
-
-        const initialSurfacePtr = getSurfacePointer();
-        const initialSurfaceLen = getSurfaceLen();
-        let surfaceViewFromWasm = new Uint8Array(wasmInstance.exports.mem.buffer, initialSurfacePtr, initialSurfaceLen);
-
-        imageWidth = getDisplayWidth();
-        imageHeight = getDisplayHeight();
-
-        function renderFrame() {
-            emulate();
-            const currentWasmMemoryBuffer = wasmInstance.exports.mem.buffer;
-            if (surfaceViewFromWasm.buffer !== currentWasmMemoryBuffer || surfaceViewFromWasm.byteLength === 0) {
-                surfaceViewFromWasm = new Uint8Array(currentWasmMemoryBuffer, initialSurfacePtr, initialSurfaceLen);
-            }
-            //updateTextureWithData(gl, webGLTexture, imageWidth, imageHeight, surfaceViewFromWasm);
-            //drawWebGLScene(gl, shaderProgramInfo, buffers, webGLTexture);
-            requestAnimationFrame(renderFrame);
-        }
-
-        document.addEventListener("keydown", (event) => {
-            keyPressed(event.key);
-        });
-        document.addEventListener("keyup", (event) => {
-            keyReleased(event.key);
-        });
-
-        renderFrame();
-    });
-
-    function createAndSetupTexture(gl) {
-        const texture = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-
-        gl.bindTexture(gl.TEXTURE_2D, null);
-        return texture;
     }
 
-    function updateTextureWithData(gl, texture, width, height, dataArray) {
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, dataArray);
-    }
-
-    function initBuffers(gl) {
-        const positions = new Float32Array([
-            -1.0, -1.0, 1.0, -1.0, -1.0,  1.0, // Triangle 1
-            -1.0,  1.0, 1.0, -1.0, 1.0,  1.0,  // Triangle 2
-        ]);
-        const positionBuffer = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
-        const textureCoordinates = new Float32Array([
-            0.0,  0.0, // Triangle 1 Basso sx texture
-            1.0,  0.0, // Triangle 1 Basso dx texture
-            0.0,  1.0, // Triangle 1 Alto sx texture
-            0.0,  1.0, // Triangle 2 Alto sx texture
-            1.0,  0.0, // Triangle 2 Basso dx texture
-            1.0,  1.0, // Triangle 2 Alto dx texture
-        ]);
-        const textureCoordBuffer = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, textureCoordBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, textureCoordinates, gl.STATIC_DRAW);
-        return {
-            position: positionBuffer,
-            textureCoord: textureCoordBuffer,
-            vertexCount: 6, // 2 triangles = 6 vertex
-        };
-    }
-
-    function drawWebGLScene(gl, programInfo, buffers, texture) {
-        gl.clearColor(0.0, 0.0, 0.0, 1.0);//black
-        gl.clearDepth(1.0);
-        // gl.enable(gl.DEPTH_TEST); // Probabilmente non necessario per una scena 2D singola
-        // gl.depthFunc(gl.LEQUAL);
-        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-
-        gl.useProgram(programInfo.program);
-
-        // vertex coordinates
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffers.position);
-        gl.vertexAttribPointer(programInfo.attribLocations.vertexPosition, 2, gl.FLOAT, false, 0, 0);
-        gl.enableVertexAttribArray(programInfo.attribLocations.vertexPosition);
-
-        // texture coordinates
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffers.textureCoord);
-        gl.vertexAttribPointer(programInfo.attribLocations.textureCoord, 2, gl.FLOAT, false, 0, 0);
-        gl.enableVertexAttribArray(programInfo.attribLocations.textureCoord);
-
-        // Specifica la texture da usare
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.uniform1i(programInfo.uniformLocations.uSampler, 0);
-
-        gl.drawArrays(gl.TRIANGLES, 0, buffers.vertexCount);
-    }
-
+    // ============================================
+    // WebGL Helper Functions
+    // ============================================
     function initShaderProgram(gl, vsSource, fsSource) {
         const vertexShader = loadShader(gl, gl.VERTEX_SHADER, vsSource);
         const fragmentShader = loadShader(gl, gl.FRAGMENT_SHADER, fsSource);
         if (!vertexShader || !fragmentShader) return null;
-
+        
         const shaderProgram = gl.createProgram();
         gl.attachShader(shaderProgram, vertexShader);
         gl.attachShader(shaderProgram, fragmentShader);
         gl.linkProgram(shaderProgram);
-
+        
         if (!gl.getProgramParameter(shaderProgram, gl.LINK_STATUS)) {
-            console.error('can\'t initialize shader: ' + gl.getProgramInfoLog(shaderProgram));
+            console.error("Errore nel linking dello shader: " + gl.getProgramInfoLog(shaderProgram));
             return null;
         }
         return shaderProgram;
     }
-
+    
     function loadShader(gl, type, source) {
         const shader = gl.createShader(type);
         gl.shaderSource(shader, source);
         gl.compileShader(shader);
-
+        
         if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            console.error('error while compiling shader (' + (type === gl.VERTEX_SHADER ? "Vertex" : "Fragment") + '): ' + gl.getShaderInfoLog(shader));
+            console.error("Errore nella compilazione dello shader: " + gl.getShaderInfoLog(shader));
             gl.deleteShader(shader);
             return null;
         }
         return shader;
     }
+    
+    function createAndSetupTexture(gl) {
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        return texture;
+    }
+    
+    function updateTextureWithData(gl, texture, width, height, dataArray) {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, dataArray);
+    }
+    
+    function initBuffers(gl) {
+        const positions = new Float32Array([
+            -1.0, -1.0, 1.0, -1.0, -1.0,  1.0,
+            -1.0,  1.0, 1.0, -1.0, 1.0,  1.0,
+        ]);
+        const positionBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+        
+        const textureCoordinates = new Float32Array([
+            0.0,  0.0,
+            1.0,  0.0,
+            0.0,  1.0,
+            0.0,  1.0,
+            1.0,  0.0,
+            1.0,  1.0,
+        ]);
+        const textureCoordBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, textureCoordBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, textureCoordinates, gl.STATIC_DRAW);
+        
+        return {
+            position: positionBuffer,
+            textureCoord: textureCoordBuffer,
+            vertexCount: 6,
+        };
+    }
+    
+    function drawWebGLScene(gl, programInfo, buffers, texture) {
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        
+        gl.useProgram(programInfo.program);
+        
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffers.position);
+        gl.vertexAttribPointer(programInfo.attribLocations.vertexPosition, 2, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(programInfo.attribLocations.vertexPosition);
+        
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffers.textureCoord);
+        gl.vertexAttribPointer(programInfo.attribLocations.textureCoord, 2, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(programInfo.attribLocations.textureCoord);
+        
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.uniform1i(programInfo.uniformLocations.uSampler, 0);
+        
+        gl.drawArrays(gl.TRIANGLES, 0, buffers.vertexCount);
+    }
 
+    // ============================================
+    // Rendering Loop (throttled a 30 FPS)
+    // ============================================
+    let lastRenderTime = 0;
+    const targetFPS = 30;
+    const frameInterval = 1000 / targetFPS;
+    
+    function renderLoop(timestamp) {
+        if (timestamp - lastRenderTime < frameInterval) {
+            requestAnimationFrame(renderLoop);
+            return;
+        }
+        lastRenderTime = timestamp;
+        
+        // Il rendering effettivo è gestito dai messaggi 'frame' dal worker
+        requestAnimationFrame(renderLoop);
+    }
+    
+    function startRendering() {
+        lastRenderTime = 0;
+        requestAnimationFrame(renderLoop);
+    }
+
+    // ============================================
+    // Input Handling
+    // ============================================
+    document.addEventListener("keydown", (event) => {
+        worker.postMessage({ type: 'keyPressed', data: event.key });
+    });
+    
+    document.addEventListener("keyup", (event) => {
+        worker.postMessage({ type: 'keyReleased', data: event.key });
+    });
+
+    // ============================================
+    // Audio (nel main thread)
+    // ============================================
     function setupAudio() {
         try {
-            audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 })
-            //audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
             audioSampleRate = audioCtx.sampleRate;
-            wasmAudioInit(audioCtx, audioSampleRate, samplesReadyCallback);
-
+            
             document.body.addEventListener('click', async () => {
                 if (!hasUserInteracted && audioCtx && audioCtx.state === 'suspended') {
                     try {
                         await audioCtx.resume();
-                        console.log("JS: AudioContext resumed by user gesture. State:", audioCtx.state);
-                        wasmAudioFlush();
                         hasUserInteracted = true;
-                        //const resumedTime = audioCtx.currentTime;
-                        nextStartTime = 0 //resumedTime + 0.020;
-                    } catch (e) { console.error("JS: Error resuming AudioContext on gesture", e); }
+                        console.log("AudioContext resumed");
+                    } catch (e) { 
+                        console.error("Errore nel resume dell'AudioContext:", e); 
+                    }
                 }
             }, { once: true });
-            //document.body.addEventListener('click', onUserAudioInteraction, { once: true });
         } catch (e) {
-            console.error("Web Audio API is not supported in this browser", e);
-            alert("Web Audio API is not supported in this browser");
+            console.error("Web Audio API non supportata:", e);
         }
     }
-
-    function samplesReadyCallback(jsFloat32Array)  {
-        if (!audioCtx) {
-            console.error("JS samplesReadyCallback: AudioContext non inizializzato.");
-            return;
-        }
-        if (audioCtx.state !== 'running') {
-            console.warn("JS samplesReadyCallback: AudioContext non 'running'. Stato:", audioCtx.state, ". Buffer scartato.");
-            return;
-        }
-        if (!jsFloat32Array || jsFloat32Array.length === 0) {
-            return;
-        }
-        const audioBuffer = audioCtx.createBuffer(1, jsFloat32Array.length, audioSampleRate);
-        audioBuffer.getChannelData(0).set(jsFloat32Array);
+    
+    function playAudioSamples(samples) {
+        if (!audioCtx || audioCtx.state !== 'running') return;
+        
+        const audioBuffer = audioCtx.createBuffer(1, samples.length, audioSampleRate);
+        audioBuffer.getChannelData(0).set(samples);
+        
         const source = audioCtx.createBufferSource();
         source.buffer = audioBuffer;
         source.connect(audioCtx.destination);
-        const currentTime = audioCtx.currentTime;
+        
         let startTime = nextStartTime;
+        const currentTime = audioCtx.currentTime;
+        
         if (startTime === 0) {
-            console.log(`JS: First ever buffer, scheduling at currentTime + 0.010s`);
-            startTime = currentTime + 0.010;
+            startTime = currentTime + 0.01;
         } else if (startTime < currentTime - 0.1) {
-            // Se siamo MOLTO in ritardo (100ms)
-            console.warn(`JS: Major lag detected. Resetting start time. Ideal: ${startTime.toFixed(4)}, Current: ${currentTime.toFixed(4)}. Starting in 10ms.`);
-            startTime = currentTime + 0.010;
-        } else if (startTime < currentTime) {
-            // Lag minore, schedula al tempo ideale passato
-            // const lag = currentTime - startTime;
-            // console.log(`JS: Scheduling with slightly past time. Ideal: ${startTime.toFixed(4)}, Current: ${currentTime.toFixed(4)}, Lag: ${lag.toFixed(4)}s`);
-            // Non c'è bisogno di modificare startTime, Web Audio lo gestirà.
+            // Lag eccessivo, resetta
+            startTime = currentTime + 0.01;
         }
+        
         source.start(startTime);
         nextStartTime = startTime + audioBuffer.duration;
     }
 
-    /*
-function samplesReadyCallback(jsFloat32Array) {
-    if (!audioCtx) {
-        console.error("JS: AudioContext non inizializzato in samplesReadyCallback.");
-        return;
-    }
-    if (audioCtx.state !== 'running') {
-        console.warn("JS: AudioContext non è 'running' in samplesReadyCallback. Stato:", audioCtx.state);
-        return;
-    }
-    // Crea l'AudioBuffer dai dati float32 (la tua logica attuale)
-    // const newAudioBuffer = audioCtx.createBuffer(1, jsFloat32Array.length, audioCtx.sampleRate);
-    // newAudioBuffer.getChannelData(0).set(jsFloat32Array);
-    const newAudioBuffer = createMyAudioBuffer(jsFloat32Array);
-    if (newAudioBuffer) {
-        audioQueue.push(newAudioBuffer);
-        if (!isSchedulerActive) {
-            startAudioScheduler();
+    // ============================================
+    // Inizializzazione
+    // ============================================
+    setupAudio();
+    
+    // Invia messaggio al worker per iniziare
+    worker.postMessage({
+        type: 'init',
+        data: {
+            wasmExecUrl: 'wasm_exec.js',
+            wasmUrl: 'symphony.wasm'
         }
-    }
-}
-
-function startAudioScheduler() {
-    if (isSchedulerActive) return;
-    if (!audioCtx || audioCtx.state !== 'running') {
-        console.log("JS: Impossibile avviare lo scheduler, AudioContext non pronto.");
-        return;
-    }
-    if (nextScheduleTime < audioCtx.currentTime) {
-        nextScheduleTime = audioCtx.currentTime + MIN_START_OFFSET;
-    }
-    isSchedulerActive = true;
-    schedulerTimerId = setTimeout(schedulerLoop, SCHEDULER_INTERVAL_MS);
-}
-
-function schedulerLoop() {
-    if (!audioCtx || audioCtx.state !== 'running') {
-        console.warn("JS Scheduler: AudioContext non più 'running'. Arresto scheduler.");
-        isSchedulerActive = false;
-        return;
-    }
-
-    // Continua a schedulare buffer finché ce ne sono in coda
-    // il tempo di scheduling previsto è all'interno della nostra finestra di lookahead.
-    while (audioQueue.length > 0 && nextScheduleTime < audioCtx.currentTime + SCHEDULE_AHEAD_TIME) {
-        const bufferToSchedule = audioQueue.shift();
-        const sourceNode = audioCtx.createBufferSource();
-        sourceNode.buffer = bufferToSchedule;
-        sourceNode.connect(audioCtx.destination);
-
-        // Se, nonostante il lookahead, nextScheduleTime è rimasto indietro rispetto a currentTime,
-        // significa che il sistema sta faticando. Schedula il prima possibile.
-        // Questo è il punto dove un "tic" potrebbe ancora verificarsi se il lag è severo,
-        // ma il lookahead dovrebbe rendere questa situazione rara.
-
-
-        //if (nextScheduleTime < audioCtx.currentTime) {
-        //    console.warn("JS WARN (Scheduler): nextScheduleTime era nel passato! Old:", nextScheduleTime.toFixed(4), "CtxTime:", audioCtx.currentTime.toFixed(4), ". Schedulazione ASAP con piccolo offset.");
-        //    nextScheduleTime = audioCtx.currentTime + SAFETY_OFFSET_ON_LAG;
-        //}
-        //sourceNode.start(nextScheduleTime);
-        //nextScheduleTime += bufferToSchedule.duration; // Avanza per il prossimo buffer
-        const currentTime = audioCtx.currentTime; // Prendi il tempo corrente una volta
-
-// --- INIZIO MODIFICA SUGGERITA ---
-        if (nextScheduleTime < currentTime) {
-            const lag = currentTime - nextScheduleTime;
-            console.warn(`JS WARN (Scheduler): Scheduling con tempo nel passato. nextScheduleTime IDEALE: ${nextScheduleTime.toFixed(4)}, currentTime REALE: ${currentTime.toFixed(4)}, Lag effettivo: ${lag.toFixed(4)}s`);
-
-            // NON resettare nextScheduleTime a currentTime + SAFETY_OFFSET_ON_LAG per piccoli lag.
-            // Lasciamo che sourceNode.start() usi il nextScheduleTime originale (anche se è nel passato).
-            // Il browser lo suonerà "appena possibile" (effettivamente a currentTime).
-        }
-
-        sourceNode.start(nextScheduleTime); // Schedula al tempo IDEALE, anche se è leggermente nel passato
-
-        // console.log(`JS LOG (Scheduler): Schedulato buffer. IdealStartTime: ${nextScheduleTime.toFixed(4)}, CtxAttuale: ${currentTime.toFixed(4)}, Dur: ${bufferToSchedule.duration.toFixed(4)}`);
-
-        // Avanza SEMPRE nextScheduleTime (la variabile globale) basandoti
-        // sulla fine di QUESTO buffer rispetto al SUO tempo di inizio IDEALE.
-        nextScheduleTime += bufferToSchedule.duration;
-        // --- FINE MODIFICA SUGGERITA ---
-    }
-
-    if (audioQueue.length > 0 || nextScheduleTime > audioCtx.currentTime) {
-        schedulerTimerId = setTimeout(schedulerLoop, SCHEDULER_INTERVAL_MS);
-    } else {
-        console.log("JS: Scheduler arrestato. Coda vuota e riproduzione terminata/raggiunta.");
-        isSchedulerActive = false;
-    }
-}
-
-function createMyAudioBuffer(jsFloat32Array) {
-    if (!jsFloat32Array || jsFloat32Array.length === 0) return null;
-    if (!audioCtx || audioCtx.state !== 'running') {
-        console.warn("JS createMyAudioBuffer: AudioContext non pronto per creare buffer.");
-        return null; // O gestisci diversamente, es. accodando il Float32Array grezzo
-    }
-    try {
-        const buffer = audioCtx.createBuffer(1, jsFloat32Array.length, audioCtx.sampleRate);
-        buffer.getChannelData(0).set(jsFloat32Array);
-        return buffer;
-    } catch (e) {
-        console.error("JS: Errore durante la creazione di AudioBuffer:", e, "Stato Contesto:", audioCtx.state);
-        return null;
-    }
-}
-*/
-
-
+    });
 </script>
 </body>
 </html>
