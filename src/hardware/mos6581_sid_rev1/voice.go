@@ -6,7 +6,7 @@ import (
 )
 
 // WaveFormType represents the type of waveform used in a synthesizer voice.
-
+//
 // WaveNone represents no waveform.
 // WaveTri represents a triangle waveform.
 // WaveSaw represents a sawtooth waveform.
@@ -36,7 +36,7 @@ const (
 )
 
 // EGState represents the state of an envelope generator in a synthesized voice module.
-
+//
 // EgIdle represents the idle state in the envelope generator.
 // EgAttack represents the attack state in the envelope generator.
 // EgDecay represents the decay state in the envelope generator.
@@ -51,36 +51,32 @@ const (
 // Voice represents a synthesizer voice with properties for waveform, modulation, frequency, and envelope generation.
 type Voice struct {
 	*component.BaseComponent
-	reflect      *VoiceReflect
-	number       uint8  // number represents the numerical identifier of the voice in the synthesizer.
-	wave         int    // Selected waveform
-	egState      int    // Current state of EG
-	modBy        *Voice // Voice that modulates this one
-	modTo        *Voice // Voice that is modulated by this one
-	count        uint32 // Counter for waveform generator, 8.16 fixed
-	add          uint32 // Added to the counter in every frame
-	freq         uint16 // SID frequency value
-	pw           uint16 // SID pulse-width value
-	aAdd         uint32 // EG parameters
-	dSub         uint32 // dSub is the decrement value for the decay phase of the envelope generator.
-	sLevel       uint32 // sLevel represents the sustain level of the envelope generator.
-	rSub         uint32 // rSub is the decrement value for the release phase of the envelope generator.
-	egLevel      uint32 // Current EG level, 8.16 fixed
-	egRem        uint32 // Remainder accumulator for exponential decay/release division
-	gate         uint8  // EG gate bit
-	ring         uint8  // Ring modulation bit
-	test         uint8  // Test bit
-	filter       uint8  // Flag: Voice filtered
-	sync         uint8  // Hard sync bit (CR bit 1): when set on this voice, modBy's overflow resets this voice's counter
-	noiseLFSR    uint32
-	mute         bool
-	waveForm     [16]func() uint16
-	waveFormTest [16]func() uint16
-	eg           [16]func()
+	reflect   *VoiceReflect
+	number    uint8  // number represents the numerical identifier of the voice in the synthesizer.
+	wave      int    // Selected waveform
+	egState   int    // Current state of EG
+	modBy     *Voice // Voice that modulates this one
+	modTo     *Voice // Voice that is modulated by this one
+	count     uint32 // Counter for waveform generator, 8.16 fixed
+	add       uint32 // Added to the counter in every frame
+	freq      uint16 // SID frequency value
+	pw        uint16 // SID pulse-width value
+	aAdd      uint32 // EG parameters
+	dSub      uint32 // dSub is the decrement value for the decay phase of the envelope generator.
+	sLevel    uint32 // sLevel represents the sustain level of the envelope generator.
+	rSub      uint32 // rSub is the decrement value for the release phase of the envelope generator.
+	egLevel   uint32 // Current EG level, 8.16 fixed
+	egRem     uint32 // Remainder accumulator for exponential decay/release division
+	gate      uint8  // EG gate bit
+	ring      uint8  // Ring modulation bit
+	test      uint8  // Test bit
+	filter    uint8  // Flag: Voice filtered
+	sync      uint8  // Hard sync bit (CR bit 1): when set on this voice, modBy's overflow resets this voice's counter
+	noiseLFSR uint32
+	mute      bool
 }
 
 // NewVoice creates and initializes a new Voice instance with the specified number and default parameters.
-// It sets up envelope generation, waveform generation, and test waveforms for the voice.
 func NewVoice(parent references.IComponent, factory references.IComponentFactory, label string, instance int) *Voice {
 	v := &Voice{
 		BaseComponent: component.NewBaseComponent(),
@@ -108,9 +104,6 @@ func NewVoice(parent references.IComponent, factory references.IComponentFactory
 	}
 	v.BaseComponent.Register(factory, parent, "voice", instance, v, references.IdInternalComponent(label, instance, "Voice"))
 	v.reflect = NewVoiceReflect(v)
-	v.eg = v.buildEnvelopeGenerator()
-	v.waveForm = v.buildWaveForm()
-	v.waveFormTest = v.buildWaveFormTest()
 	return v
 }
 
@@ -269,6 +262,8 @@ func (v *Voice) WriteSustainLevel(data uint8) {
 }
 
 // stepNoiseLFSR clocks the 23-bit SID noise LFSR once using feedback taps at bits 22 and 17.
+//
+//go:nosplit
 func (v *Voice) stepNoiseLFSR() {
 	var feedback uint32
 	if v.test != 0 {
@@ -283,6 +278,8 @@ func (v *Voice) stepNoiseLFSR() {
 
 // advancePhase advances the 24-bit phase accumulator and clocks the noise LFSR on every
 // 0 -> 1 transition of accumulator bit 19 (0x080000). It reports whether the 24-bit accumulator overflowed.
+//
+//go:nosplit
 func (v *Voice) advancePhase() bool {
 	if v.test == 0 {
 		prev := v.count
@@ -300,6 +297,8 @@ func (v *Voice) advancePhase() bool {
 }
 
 // applySync resets the modulated target voice's phase accumulator if that target voice has SYNC enabled.
+//
+//go:nosplit
 func (v *Voice) applySync() {
 	if v.modTo != nil && v.modTo.sync != 0 {
 		v.modTo.count = 0
@@ -307,11 +306,15 @@ func (v *Voice) applySync() {
 }
 
 // isSilentWave reports whether the selected waveform index produces no AC audio output.
+//
+//go:nosplit
 func (v *Voice) isSilentWave() bool {
 	return v.wave == WaveNone || v.wave > WaveNoise
 }
 
 // ComputeCount updates the count value for a Voice instance based on test, noise bit-19 edges, and hard sync.
+//
+//go:nosplit
 func (v *Voice) ComputeCount() {
 	if v.advancePhase() {
 		v.applySync()
@@ -320,35 +323,18 @@ func (v *Voice) ComputeCount() {
 
 // ComputeEnvelopeGenerators evaluates and progresses the envelope generators based on the current state.
 // On real MOS 6581 hardware, the TEST bit only controls the oscillator/LFSR and never freezes the ADSR envelope.
+//
+//go:nosplit
 func (v *Voice) ComputeEnvelopeGenerators() {
-	v.eg[v.egState&0xf]()
-}
-
-// ComputeWaveForm generates and returns a waveform value based on the current wave index and test mode of the voice.
-func (v *Voice) ComputeWaveForm() uint16 {
-	idx := v.wave & 0xf
-	if v.test != 0 {
-		return v.waveFormTest[idx]()
-	}
-	return v.waveForm[idx]()
-}
-
-// buildEnvelopeGenerator constructs the envelope generator functions and initializes them for attack, decay, release, and idle states.
-func (v *Voice) buildEnvelopeGenerator() [16]func() {
-	var eg [16]func()
-	defaultFn := func() {}
-	for x := range eg {
-		eg[x] = defaultFn
-	}
-	eg[EgAttack] = func() {
+	switch v.egState {
+	case EgAttack:
 		v.egLevel += v.aAdd
 		if v.egLevel > Max24BitValue {
 			v.egLevel = Max24BitValue
 			v.egRem = 0
 			v.egState = EgDecay
 		}
-	}
-	eg[EgDecay] = func() {
+	case EgDecay:
 		if v.egLevel <= v.sLevel {
 			// Hold current level if already at or below sustain (never jump upward when SR is raised).
 			return
@@ -363,8 +349,7 @@ func (v *Voice) buildEnvelopeGenerator() [16]func() {
 		} else {
 			v.egLevel -= step
 		}
-	}
-	eg[EgRelease] = func() {
+	case EgRelease:
 		div := uint32(eGDRDivLut(v.egLevel))
 		num := v.rSub + v.egRem
 		step := num / div
@@ -376,57 +361,63 @@ func (v *Voice) buildEnvelopeGenerator() [16]func() {
 		} else {
 			v.egLevel -= step
 		}
-	}
-	eg[EgIdle] = func() {
+	default: // EgIdle
 		v.egLevel = 0
 		v.egRem = 0
 	}
-	return eg
 }
 
-// buildWaveFormTest initializes and returns an array of functions used to generate different waveform test patterns for a voice.
-func (v *Voice) buildWaveFormTest() [16]func() uint16 {
-	var waveFormTest [16]func() uint16
-	zeroFn := func() uint16 {
+// ComputeWaveForm generates and returns a waveform value based on the current wave index and test mode of the voice.
+//
+//go:nosplit
+func (v *Voice) ComputeWaveForm() uint16 {
+	if v.test != 0 {
+		switch v.wave {
+		case WaveTri:
+			return v.waveTri()
+		case WaveSaw:
+			return v.waveSaw()
+		case WaveRect:
+			return 0xffff
+		case WaveTriSaw:
+			return NmosBusPull(v.waveTri() & v.waveSaw())
+		case WaveTriRect:
+			return NmosBusPull(v.waveTri())
+		case WaveSawRect:
+			return NmosBusPull(v.waveSaw())
+		case WaveTriSawRect:
+			return NmosBusPull(v.waveTri() & v.waveSaw())
+		case WaveNoise:
+			return v.waveNoise()
+		default:
+			return 0x0000
+		}
+	}
+	switch v.wave {
+	case WaveTri:
+		return v.waveTri()
+	case WaveSaw:
+		return v.waveSaw()
+	case WaveRect:
+		return v.waveRect()
+	case WaveTriSaw:
+		return NmosBusPull(v.waveTri() & v.waveSaw())
+	case WaveTriRect:
+		return NmosBusPull(v.waveTri() & v.waveRect())
+	case WaveSawRect:
+		return NmosBusPull(v.waveSaw() & v.waveRect())
+	case WaveTriSawRect:
+		return NmosBusPull(v.waveTri() & v.waveSaw() & v.waveRect())
+	case WaveNoise:
+		return v.waveNoise()
+	default:
 		return 0x0000
 	}
-	for x := range waveFormTest {
-		waveFormTest[x] = zeroFn
-	}
-	waveFormTest[WaveTri] = v.waveTriTest
-	waveFormTest[WaveSaw] = v.waveSawTest
-	waveFormTest[WaveRect] = v.waveRectTest
-	waveFormTest[WaveTriSaw] = func() uint16 { return nmosBusPull(v.waveTriTest() & v.waveSawTest()) }
-	waveFormTest[WaveTriRect] = func() uint16 { return nmosBusPull(v.waveTriTest() & v.waveRectTest()) }
-	waveFormTest[WaveSawRect] = func() uint16 { return nmosBusPull(v.waveSawTest() & v.waveRectTest()) }
-	waveFormTest[WaveTriSawRect] = func() uint16 {
-		return nmosBusPull(v.waveTriTest() & v.waveSawTest() & v.waveRectTest())
-	}
-	waveFormTest[WaveNoise] = v.waveNoiseTest
-	return waveFormTest
-}
-
-// buildWaveForm initializes and returns an array of waveform generator functions for different wave types.
-func (v *Voice) buildWaveForm() [16]func() uint16 {
-	var waveForm [16]func() uint16
-	defaultFn := func() uint16 {
-		return 0x0000
-	}
-	for x := range waveForm {
-		waveForm[x] = defaultFn
-	}
-	waveForm[WaveTri] = v.waveTri
-	waveForm[WaveSaw] = v.waveSaw
-	waveForm[WaveRect] = v.waveRect
-	waveForm[WaveTriSaw] = v.waveTriSaw
-	waveForm[WaveTriRect] = v.waveTriRect
-	waveForm[WaveSawRect] = v.waveSawRect
-	waveForm[WaveTriSawRect] = v.waveTriSawRect
-	waveForm[WaveNoise] = v.waveNoise
-	return waveForm
 }
 
 // waveTri generates a triangular waveform based on the current count and modulation ring settings.
+//
+//go:nosplit
 func (v *Voice) waveTri() uint16 {
 	if v.ring != 0 && v.modBy != nil {
 		count := v.count ^ (v.modBy.count & 0x800000)
@@ -436,11 +427,15 @@ func (v *Voice) waveTri() uint16 {
 }
 
 // waveSaw generates a sawtooth waveform based on the current count value and returns its corresponding uint16 value.
+//
+//go:nosplit
 func (v *Voice) waveSaw() uint16 {
 	return sawLut(v.count)
 }
 
 // waveRect generates a rectangular waveform by comparing the upper 12 bits of the 24-bit counter with the 12-bit pulse width threshold.
+//
+//go:nosplit
 func (v *Voice) waveRect() uint16 {
 	if (v.count >> 12) >= uint32(v.pw) {
 		return 0xffff
@@ -448,35 +443,10 @@ func (v *Voice) waveRect() uint16 {
 	return 0x0000
 }
 
-// nmosBusPull applies the precomputed 12-bit MOS 6581 resistive NMOS oscillator bus pull-down
-// to a raw combined waveform word. On real 6581 silicon, this pull-down occurs on the shared
-// 12-bit oscillator bus prior to both the waveform DAC and the $D41B (OSC3) read buffer.
-func nmosBusPull(word uint16) uint16 {
-	return _nmosBus12LUT[(word>>4)&0x0fff]
-}
-
-// waveTriSaw generates a combination waveform by bitwise ANDing triangle and sawtooth waveforms.
-func (v *Voice) waveTriSaw() uint16 {
-	return nmosBusPull(v.waveTri() & v.waveSaw())
-}
-
-// waveTriRect combines the outputs of waveTri and waveRect methods using a bitwise AND operation and returns the result.
-func (v *Voice) waveTriRect() uint16 {
-	return nmosBusPull(v.waveTri() & v.waveRect())
-}
-
-// waveSawRect combines waveSaw and waveRect result with a bitwise AND operation and return the resulting value.
-func (v *Voice) waveSawRect() uint16 {
-	return nmosBusPull(v.waveSaw() & v.waveRect())
-}
-
-// waveTriSawRect generates a combined wave by applying a bitwise AND operation on tri, saw, and rect waveforms.
-func (v *Voice) waveTriSawRect() uint16 {
-	return nmosBusPull(v.waveTri() & v.waveSaw() & v.waveRect())
-}
-
 // waveNoise extracts the 8 hardware output tap bits (20, 18, 14, 11, 9, 5, 2, 0) from the 23-bit noise LFSR
 // without mutating LFSR state (LFSR stepping is driven by accumulator bit 19 in advancePhase).
+//
+//go:nosplit
 func (v *Voice) waveNoise() uint16 {
 	lfsr := v.noiseLFSR
 	out8 := (((lfsr >> 20) & 1) << 7) |
@@ -490,30 +460,12 @@ func (v *Voice) waveNoise() uint16 {
 	return scale12To16(uint16(out8) << 4)
 }
 
-// waveTriTest evaluates the triangle waveform while TEST holds the voice accumulator at 0 (still allowing ring modulation).
-func (v *Voice) waveTriTest() uint16 {
-	return v.waveTri()
-}
-
-// waveSawTest evaluates the sawtooth waveform while TEST holds the voice accumulator at 0.
-func (v *Voice) waveSawTest() uint16 {
-	return v.waveSaw()
-}
-
-// waveRectTest returns 0xFFFF: on real MOS 6581 hardware, TEST=1 forces the pulse waveform output latch high.
-func (v *Voice) waveRectTest() uint16 {
-	return 0xffff
-}
-
-// waveNoiseTest returns the current noise DAC output from the LFSR state when TEST=1.
-func (v *Voice) waveNoiseTest() uint16 {
-	return v.waveNoise()
-}
-
 // sawPulseCorrection returns the PolyBLEP anti-aliasing correction for the audio path
 // of waveforms with hard step discontinuities (Sawtooth, Pulse, and Saw+Pulse), expressed
 // in signed 16-bit DAC units. It is applied only during audio mixing so digital reads from
 // $D41B (OSC3) continue to observe the exact unsmoothed digital oscillator bits.
+//
+//go:nosplit
 func (v *Voice) sawPulseCorrection() float64 {
 	if v.test != 0 || v.add == 0 {
 		return 0
@@ -523,13 +475,11 @@ func (v *Voice) sawPulseCorrection() float64 {
 		return 0
 	}
 	phase := float64(v.count) / 16777216.0
-
 	var c float64
 	switch v.wave {
 	case WaveSaw:
 		// Sawtooth has a single falling discontinuity (+1 -> -1) at phase wrap (0.0).
-		c = polyBlep(phase, dt)
-
+		c = PolyBlep(phase, dt)
 	case WaveRect:
 		// When PW == 0, (count >> 12) >= 0 is always true (constant +1 DC, no edges).
 		if v.pw == 0 {
@@ -541,50 +491,21 @@ func (v *Voice) sawPulseCorrection() float64 {
 		if relPhase < 0.0 {
 			relPhase += 1.0
 		}
-		c = polyBlep(phase, dt) - polyBlep(relPhase, dt)
-
+		c = PolyBlep(phase, dt) - PolyBlep(relPhase, dt)
 	case WaveSawRect:
 		// Falling edge (+1 -> -1) at phase = 0.0.
-		c = polyBlep(phase, dt)
+		c = PolyBlep(phase, dt)
 		if v.pw > 0 {
-			// Rising edge at pwPhase jumps from -1 up to ~2*pwPhase - 1 (step height 2*pwPhase).
+			// Rising edge at pwPhase jumps from -1 up to ~2pwPhase - 1 (step height 2pwPhase).
 			pwPhase := float64(v.pw) / 4096.0
 			relPhase := phase - pwPhase
 			if relPhase < 0.0 {
 				relPhase += 1.0
 			}
-			c -= pwPhase * polyBlep(relPhase, dt)
+			c -= pwPhase * PolyBlep(relPhase, dt)
 		}
-
 	default:
 		return 0
 	}
 	return c * 32768.0
-}
-
-// polyBlep returns the polyBLEP correction pulse for a waveform discontinuity.
-//
-// The naive sawtooth (2*phase - 1) jumps down by 2 when the phase wraps from
-// 1 back to 0. A band-limited version replaces that jump with a smooth
-// quadratic transition spanning one sample on each side of the wrap, passing
-// through zero at the discontinuity. The correction c added to the naive wave
-// is:
-//
-//	phase in [0, dt):    c = (1 - phase/dt)^2       (+1 at the edge, decaying to 0)
-//	phase in (1-dt, 1]:  c = -((phase - (1-dt))/dt)^2  (0 growing to -1)
-//
-// so that band = naive + c is continuous: band(0) = band(1) = 0. The polynomial
-// has zero derivative at the outer boundary of each half, giving the classic
-// polyBLEP shape. dt is the phase width of one sample (frequency / sample rate).
-func polyBlep(phase, dt float64) float64 {
-	if phase < dt {
-		x := phase / dt
-		y := 1.0 - x
-		return y * y
-	}
-	if phase > 1.0-dt {
-		x := (phase - 1.0 + dt) / dt
-		return -x * x
-	}
-	return 0.0
 }

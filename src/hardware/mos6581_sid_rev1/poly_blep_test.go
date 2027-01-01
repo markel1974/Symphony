@@ -22,7 +22,7 @@ func TestPolyBlep(t *testing.T) {
 			var maxAbs float64
 			for i := 0; i < n; i++ {
 				phase := float64(i) / n
-				v := 2*phase - 1 + polyBlep(phase, tc.dt)
+				v := 2*phase - 1 + PolyBlep(phase, tc.dt)
 				if v < -1.0001 || v > 1.0001 {
 					t.Fatalf("phase %v: value %v outside [-1,1]", phase, v)
 				}
@@ -41,15 +41,15 @@ func TestPolyBlep(t *testing.T) {
 // and Pulse falling (0.0) + rising (pwPhase) discontinuities.
 func TestPolyBlepEndpoints(t *testing.T) {
 	for _, dt := range []float64{0.001, 0.05, 0.2} {
-		end := 2*1.0 - 1 + polyBlep(1.0, dt)
-		start := 2*0.0 - 1 + polyBlep(0.0, dt)
+		end := 2*1.0 - 1 + PolyBlep(1.0, dt)
+		start := 2*0.0 - 1 + PolyBlep(0.0, dt)
 		if math.Abs(end-start) > 1e-9 {
 			t.Fatalf("dt %v: band-limited saw not continuous at wrap: %v -> %v", dt, end, start)
 		}
 
 		// Pulse wave rising edge (-1 -> +1) continuity right across relative phase 1.0 -> 0.0.
-		justBefore := -1.0 - polyBlep(1.0, dt)
-		justAfter := +1.0 - polyBlep(0.0, dt)
+		justBefore := -1.0 - PolyBlep(1.0, dt)
+		justAfter := +1.0 - PolyBlep(0.0, dt)
 		if math.Abs(justBefore-justAfter) > 1e-9 {
 			t.Fatalf("dt %v: band-limited pulse not continuous at rising edge: %v -> %v", dt, justBefore, justAfter)
 		}

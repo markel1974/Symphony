@@ -69,10 +69,10 @@ func TestNMOSBusPull(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := nmosBusPull(scale12To16(tc.in12))
+			got := NmosBusPull(scale12To16(tc.in12))
 			want := scale12To16(tc.want12)
 			if got != want {
-				t.Fatalf("nmosBusPull(12-bit %#03x) = %#04x (12-bit %#03x), want %#04x (12-bit %#03x)",
+				t.Fatalf("NmosBusPull(12-bit %#03x) = %#04x (12-bit %#03x), want %#04x (12-bit %#03x)",
 					tc.in12, got, got>>4, want, tc.want12)
 			}
 		})

@@ -170,3 +170,28 @@ func init() {
 		_nmosBus12LUT[idx] = computeNMOSBus12(uint16(idx))
 	}
 }
+
+// NmosBusPull applies the precomputed 12-bit MOS 6581 resistive NMOS oscillator bus pull-down
+// to a raw combined waveform word. On real 6581 silicon, this pull-down occurs on the shared
+// 12-bit oscillator bus prior to both the waveform DAC and the $D41B (OSC3) read buffer.
+//
+//go:nosplit
+func NmosBusPull(word uint16) uint16 {
+	return _nmosBus12LUT[(word>>4)&0x0fff]
+}
+
+// PolyBlep returns the polyBLEP correction pulse for a waveform discontinuity.
+//
+//go:nosplit
+func PolyBlep(phase, dt float64) float64 {
+	if phase < dt {
+		x := phase / dt
+		y := 1.0 - x
+		return y * y
+	}
+	if phase > 1.0-dt {
+		x := (phase - 1.0 + dt) / dt
+		return -x * x
+	}
+	return 0.0
+}
