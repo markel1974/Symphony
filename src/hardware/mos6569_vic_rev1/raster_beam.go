@@ -46,17 +46,17 @@ const (
 // colorRegisters: number of color sources resolved by the beam (srcXXX).
 //const colorRegisters = srcEC + 1
 
-// sourced returns the color value of register src holding color data.
+// Sourced returns the color value of register src holding color data.
 //
 //go:nosplit
-func sourced(src uint8, data uint8) uint8 {
+func Sourced(src uint8, data uint8) uint8 {
 	return data&colorMax | src<<4
 }
 
-// Selezione branchless a 4 vie per uint8 (idx in 0..3)
+// Select4 Selezione branchless a 4 vie per uint8 (idx in 0..3)
 //
 //go:nosplit
-func select4(a, b, c, d, idx uint8) uint8 {
+func Select4(a, b, c, d, idx uint8) uint8 {
 	low := a ^ ((a ^ b) & -(idx & 1))
 	high := c ^ ((c ^ d) & -(idx & 1))
 	return low ^ ((low ^ high) & -(idx >> 1))
@@ -364,10 +364,10 @@ func (s *RasterBeam) DrawStandard(offset int, a uint8, b uint8, data uint8) {
 //
 //go:nosplit
 func (s *RasterBeam) DrawMultiColor(offset int, a uint8, b uint8, c uint8, d uint8, data uint8) {
-	c0 := select4(a, b, c, d, (data>>6)&3)
-	c1 := select4(a, b, c, d, (data>>4)&3)
-	c2 := select4(a, b, c, d, (data>>2)&3)
-	c3 := select4(a, b, c, d, data&3)
+	c0 := Select4(a, b, c, d, (data>>6)&3)
+	c1 := Select4(a, b, c, d, (data>>4)&3)
+	c2 := Select4(a, b, c, d, (data>>2)&3)
+	c3 := Select4(a, b, c, d, data&3)
 	if offset&7 == 0 && uint(offset) <= uint(s.lineWidth-8) && offset >= s.resolved {
 		off := uint(offset) & pixelsMask
 		s.pixels64[off>>3] = uint64(uint16(c0)*0x0101) | uint64(uint16(c1)*0x0101)<<16 | uint64(uint16(c2)*0x0101)<<32 | uint64(uint16(c3)*0x0101)<<48

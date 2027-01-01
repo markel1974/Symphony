@@ -215,7 +215,7 @@ func (b *BordersUnit) draw4(p0 int) {
 		return
 	}
 	base := b.column * borderWidth
-	c := sourced(srcEC, b.ec)
+	c := Sourced(srcEC, b.ec)
 	if mask == 0xf {
 		// FAST: bordo completamente chiuso (tutti e 4 i pixel)
 		b.beam.Draw4(base+p0, c, c, c, c)
@@ -256,7 +256,7 @@ func (b *BordersUnit) DrawColumn() {
 	if ff == 0 {
 		return
 	}
-	c := sourced(srcEC, b.ec)
+	c := Sourced(srcEC, b.ec)
 	b.beam.Draw4(b.column*borderWidth, c, c, c, c)
 }
 
@@ -281,7 +281,7 @@ func (b *BordersUnit) Phase2() {
 	}
 
 	base := b.column*borderWidth + phase2Pixel
-	c := sourced(srcEC, b.ec)
+	c := Sourced(srcEC, b.ec)
 	// FAST: tutti e 4 i pixel (4..7) chiusi -> singolo Draw4 a 32 bit
 	if (ff456 & ff7) != 0 {
 		b.beam.Draw4(base, c, c, c, c)

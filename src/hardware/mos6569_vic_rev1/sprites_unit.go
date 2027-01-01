@@ -157,8 +157,8 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 		me:                 0,
 		mye:                0,
 		mdp:                0,
-		mm0:                sourced(srcMM0, 0),
-		mm1:                sourced(srcMM1, 0),
+		mm0:                Sourced(srcMM0, 0),
+		mm1:                Sourced(srcMM1, 0),
 		active:             nil,
 		textBuffer:         textBuffer,
 		phi2:               NewSpritePhi2Access(),
@@ -167,7 +167,7 @@ func NewSprites(parent references.IComponent, factory references.IComponentFacto
 	s.BaseComponent.Register(factory, parent, "spritesUnit", instance, s, references.IdInternalComponent(label, instance, "SpritesUnit"))
 	s.reflect = NewSpritesUnitReflect(s)
 	for i := range s.mXc {
-		s.mXc[i] = sourced(srcSprite0+uint8(i), 0)
+		s.mXc[i] = Sourced(srcSprite0+uint8(i), 0)
 	}
 	for x := uint8(0); x < spritesNumber; x++ {
 		sprite := NewSprite(s, factory, "Sprite", int(x), surface, collisions, x, int(spritesNumber))
@@ -408,13 +408,13 @@ func (sp *SpritesUnit) ReadMX8() uint8 {
 
 // WriteMM0 assigns the provided 8-bit unsigned integer value to the mm0 field of the SpritesUnit instance.
 func (sp *SpritesUnit) WriteMM0(data uint8) {
-	sp.mm0 = sourced(srcMM0, data)
+	sp.mm0 = Sourced(srcMM0, data)
 	sp.beam.SetColorRegister(srcMM0, sp.mm0)
 }
 
 // WriteMM1 sets the value of the mm1 property in the SpritesUnit instance using the provided 8-bit unsigned integer.
 func (sp *SpritesUnit) WriteMM1(data uint8) {
-	sp.mm1 = sourced(srcMM1, data)
+	sp.mm1 = Sourced(srcMM1, data)
 	sp.beam.SetColorRegister(srcMM1, sp.mm1)
 }
 
@@ -539,49 +539,49 @@ func (sp *SpritesUnit) WriteMX8(data uint8) { //MSBs of X coordinates
 
 // WriteMXc0 assigns the provided uint8 data value to the first element of the mXc array in the SpritesUnit.
 func (sp *SpritesUnit) WriteMXc0(data uint8) {
-	sp.mXc[0] = sourced(srcSprite0+0, data)
+	sp.mXc[0] = Sourced(srcSprite0+0, data)
 	sp.beam.SetColorRegister(srcSprite0+0, sp.mXc[0])
 }
 
 // WriteMXc1 sets the second element of the mXc slice to the provided data value.
 func (sp *SpritesUnit) WriteMXc1(data uint8) {
-	sp.mXc[1] = sourced(srcSprite0+1, data)
+	sp.mXc[1] = Sourced(srcSprite0+1, data)
 	sp.beam.SetColorRegister(srcSprite0+1, sp.mXc[1])
 }
 
 // WriteMXc2 sets the third element (index 2) of the mXc array in the SpritesUnit to the specified data value.
 func (sp *SpritesUnit) WriteMXc2(data uint8) {
-	sp.mXc[2] = sourced(srcSprite0+2, data)
+	sp.mXc[2] = Sourced(srcSprite0+2, data)
 	sp.beam.SetColorRegister(srcSprite0+2, sp.mXc[2])
 }
 
 // WriteMXc3 assigns the given data to the fourth index of the mXc array in the SpritesUnit.
 func (sp *SpritesUnit) WriteMXc3(data uint8) {
-	sp.mXc[3] = sourced(srcSprite0+3, data)
+	sp.mXc[3] = Sourced(srcSprite0+3, data)
 	sp.beam.SetColorRegister(srcSprite0+3, sp.mXc[3])
 }
 
 // WriteMXc4 writes a uint8 value to the fifth element of the mXc array within the SpritesUnit struct.
 func (sp *SpritesUnit) WriteMXc4(data uint8) {
-	sp.mXc[4] = sourced(srcSprite0+4, data)
+	sp.mXc[4] = Sourced(srcSprite0+4, data)
 	sp.beam.SetColorRegister(srcSprite0+4, sp.mXc[4])
 }
 
 // WriteMXc5 updates the fifth element of the mXc slice with the provided 8-bit unsigned integer data.
 func (sp *SpritesUnit) WriteMXc5(data uint8) {
-	sp.mXc[5] = sourced(srcSprite0+5, data)
+	sp.mXc[5] = Sourced(srcSprite0+5, data)
 	sp.beam.SetColorRegister(srcSprite0+5, sp.mXc[5])
 }
 
 // WriteMXc6 writes the provided data to the 6th index of the mXc slice in the SpritesUnit.
 func (sp *SpritesUnit) WriteMXc6(data uint8) {
-	sp.mXc[6] = sourced(srcSprite0+6, data)
+	sp.mXc[6] = Sourced(srcSprite0+6, data)
 	sp.beam.SetColorRegister(srcSprite0+6, sp.mXc[6])
 }
 
 // WriteMXc7 sets the 7th index of the mXc array to the provided uint8 data value.
 func (sp *SpritesUnit) WriteMXc7(data uint8) {
-	sp.mXc[7] = sourced(srcSprite0+7, data)
+	sp.mXc[7] = Sourced(srcSprite0+7, data)
 	sp.beam.SetColorRegister(srcSprite0+7, sp.mXc[7])
 }
 
@@ -891,10 +891,10 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xMatch, dmaPtr, dmaData
 		return
 	}
 
-	colors := [4]uint8{0, sp.mm0, 0, sp.mm1}
 	clx := sp.collisions
 	beam := sp.beam
 	xPos := &sp.column.xPos
+	mm0, mm1 := sp.mm0, sp.mm1
 	drawn := false
 
 	for m := set; m != 0; m &= m - 1 {
@@ -927,8 +927,7 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xMatch, dmaPtr, dmaData
 				if sr.data == 0 && sr.pixel == 0 {
 					sprite.active = false
 				} else if px := sr.pixel; px != 0 {
-					colors[2] = spriteColor
-					c := colors[px&3]
+					c := Select4(0, mm0, spriteColor, mm1, px)
 					for x := startX; x < x1; x++ {
 						if clx.arbitrateSprite(x, mask, behind) {
 							beam.Draw(x, c)
@@ -945,19 +944,20 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xMatch, dmaPtr, dmaData
 						sprite.active = false
 						break
 					}
-					px = uint8(data>>31) << 1
-					data <<= 1
-					if px != 0 {
+					if int32(data) < 0 {
+						px = 2
 						if clx.arbitrateSprite(x, mask, behind) {
 							beam.Draw(x, spriteColor)
 							drawn = true
 						}
+					} else {
+						px = 0
 					}
+					data <<= 1
 				}
 				sr.data = data
 				sr.pixel = px
 			} else {
-				colors[2] = spriteColor
 				for x := startX; x < x1; x++ {
 					if sr.data == 0 && sr.pixel == 0 {
 						sprite.active = false
@@ -965,7 +965,7 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xMatch, dmaPtr, dmaData
 					}
 					if px := sr.Step(multiColor, expandH); px != 0 {
 						if clx.arbitrateSprite(x, mask, behind) {
-							beam.Draw(x, colors[px&3])
+							beam.Draw(x, Select4(0, mm0, spriteColor, mm1, px))
 							drawn = true
 						}
 					}
@@ -981,7 +981,6 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xMatch, dmaPtr, dmaData
 		}
 
 		// SLOW PATH: DMA active on [x0, x1)
-		colors[2] = spriteColor
 		spritePending := (pendingMatch & mask) != 0
 		posX := xPos[sNum&spritesMask]
 		for x := x0; x < x1; x++ {
@@ -1020,7 +1019,7 @@ func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xMatch, dmaPtr, dmaData
 			}
 			if pixel != 0 {
 				if clx.arbitrateSprite(x, mask, behind) {
-					beam.Draw(x, colors[pixel&3])
+					beam.Draw(x, Select4(0, mm0, spriteColor, mm1, pixel))
 					drawn = true
 				}
 			}

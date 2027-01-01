@@ -116,10 +116,10 @@ func NewGraphics(parent references.IComponent, factory references.IComponentFact
 		xScroll:               0,
 		yScroll:               0,
 		displayMode:           0,
-		b0c:                   sourced(srcB0C, 0),
-		b1c:                   sourced(srcB1C, 0),
-		b2c:                   sourced(srcB2C, 0),
-		b3c:                   sourced(srcB3C, 0),
+		b0c:                   Sourced(srcB0C, 0),
+		b1c:                   Sourced(srcB1C, 0),
+		b2c:                   Sourced(srcB2C, 0),
+		b3c:                   Sourced(srcB3C, 0),
 		videoMatrix:           [lineIndexSize]uint8{},
 		colorLine:             [lineIndexSize]uint8{},
 		rowCounter:            rowsMax,
@@ -226,7 +226,7 @@ func (gr *GraphicsUnit) ReadB3c() uint8 {
 
 // WriteB0c sets the value of the b0c field in the GraphicsUnit instance to the specified data value.
 func (gr *GraphicsUnit) WriteB0c(data uint8) {
-	gr.b0c = sourced(srcB0C, data)
+	gr.b0c = Sourced(srcB0C, data)
 	gr.colorLUT[gColB0C] = gr.b0c
 	if gr.gsr.VBuf()>>6 == 0b00 {
 		gr.colorLUT[gColECM] = gr.b0c
@@ -236,7 +236,7 @@ func (gr *GraphicsUnit) WriteB0c(data uint8) {
 
 // WriteB1c sets the value of the b1c field in the GraphicsUnit struct to the provided uint8 data.
 func (gr *GraphicsUnit) WriteB1c(data uint8) {
-	gr.b1c = sourced(srcB1C, data)
+	gr.b1c = Sourced(srcB1C, data)
 	gr.colorLUT[gColB1C] = gr.b1c
 	if gr.gsr.VBuf()>>6 == 0b01 {
 		gr.colorLUT[gColECM] = gr.b1c
@@ -246,7 +246,7 @@ func (gr *GraphicsUnit) WriteB1c(data uint8) {
 
 // WriteB2c sets the value of the b2c field with the provided data parameter.
 func (gr *GraphicsUnit) WriteB2c(data uint8) {
-	gr.b2c = sourced(srcB2C, data)
+	gr.b2c = Sourced(srcB2C, data)
 	gr.colorLUT[gColB2C] = gr.b2c
 	if gr.gsr.VBuf()>>6 == 0b10 {
 		gr.colorLUT[gColECM] = gr.b2c
@@ -256,7 +256,7 @@ func (gr *GraphicsUnit) WriteB2c(data uint8) {
 
 // WriteB3c sets the b3c property of the GraphicsUnit object to the given data value.
 func (gr *GraphicsUnit) WriteB3c(data uint8) {
-	gr.b3c = sourced(srcB3C, data)
+	gr.b3c = Sourced(srcB3C, data)
 	gr.colorLUT[gColB3C] = gr.b3c
 	if gr.gsr.VBuf()>>6 == 0b11 {
 		gr.colorLUT[gColECM] = gr.b3c
@@ -680,15 +680,16 @@ func (gr *GraphicsUnit) Phase2() {
 			}
 		} else {
 			ml.Pixel4(mode)
-			gr.draw1WithLoad(x0)
+			c0 := gr.stepPixelWithLoad(x0)
 			ml.Pixel5(mode)
-			gr.draw1WithLoad(x0 + 1)
+			c1 := gr.stepPixelWithLoad(x0 + 1)
 			ml.Pixel6(mode)
-			gr.draw1WithLoad(x0 + 2)
+			c2 := gr.stepPixelWithLoad(x0 + 2)
 			if ml.Pixel7() {
 				gr.gsr.ClearMultiColorFlipFlop()
 			}
-			gr.draw1WithLoad(x0 + 3)
+			c3 := gr.stepPixelWithLoad(x0 + 3)
+			gr.beam.Draw4(x0, c0, c1, c2, c3)
 		}
 	}
 	// φ2: commit the pending fake-color transition only when one is pending.
@@ -707,30 +708,25 @@ func (gr *GraphicsUnit) draw4NoLoad(x0 int, fgShift uint) {
 	pal := &_graphicsColors[gr.modeLatch.ColorMode()&displayModeMask]
 	multiColor, hiresVal := gr.modeLatch.MCMHighRes(gsr.cBuf)
 	gBuf := gsr.gBuf
-
 	// Blank / drained half-byte fast path (~75% of standard screen blocks and XSCROLL=0 drain):
 	// 4 toggles of mcFlop leave mcFlop unchanged, pixel becomes 0, zero foreground collisions.
 	if gBuf == 0 && (!multiColor || gsr.mcFlop || gsr.pixel == 0) {
 		gsr.pixel = 0
 		c0 := gr.colorLUT[pal[0]]
 		gr.beam.Draw4(x0, c0, c0, c0, c0)
-		//if !gr.beam.put4Fast(x0, [4]uint8{c0, c0, c0, c0}) {
-		//	gr.beam.draw4Cold(x0, c0, c0, c0, c0)
-		//}
 		return
 	}
-
 	if !multiColor {
 		// Hires half-column: hiresVal is 2 or 3 (bit 1 is always set), so foreground mask is directly gBuf's top nibble.
 		gr.collisions.foreground |= (gBuf & 0xf0) >> fgShift
 		c0 := gr.colorLUT[pal[0]]
 		c1 := gr.colorLUT[pal[hiresVal&pixelValueMask]]
-		cb := [2]uint8{c0, c1}
-		p0, p1, p2, p3 := cb[(gBuf>>7)&1], cb[(gBuf>>6)&1], cb[(gBuf>>5)&1], cb[(gBuf>>4)&1]
+		diff := c0 ^ c1
+		p0 := c0 ^ (diff & -((gBuf >> 7) & 1))
+		p1 := c0 ^ (diff & -((gBuf >> 6) & 1))
+		p2 := c0 ^ (diff & -((gBuf >> 5) & 1))
+		p3 := c0 ^ (diff & -((gBuf >> 4) & 1))
 		gr.beam.Draw4(x0, p0, p1, p2, p3)
-		//if !gr.beam.put4Fast(x0, [4]uint8{p0, p1, p2, p3}) {
-		//	gr.beam.draw4Cold(x0, p0, p1, p2, p3)
-		//}
 		if (gBuf & 0x10) != 0 {
 			gsr.pixel = hiresVal
 		} else {
@@ -739,30 +735,24 @@ func (gr *GraphicsUnit) draw4NoLoad(x0 int, fgShift uint) {
 		gsr.gBuf = gBuf << 4
 		return
 	}
-
 	// Multicolor half-column.
-	c := [4]uint8{
-		gr.colorLUT[pal[0]],
-		gr.colorLUT[pal[1]],
-		gr.colorLUT[pal[2]],
-		gr.colorLUT[pal[3]],
-	}
+	cA := gr.colorLUT[pal[0]]
+	cB := gr.colorLUT[pal[1]]
+	cC := gr.colorLUT[pal[2]]
+	cD := gr.colorLUT[pal[3]]
 	if gsr.mcFlop {
 		// Even XSCROLL alignment: two 2-pixel bit-pairs (bits 7..6 and bits 5..4).
 		p0 := gBuf >> 6
 		p1 := (gBuf >> 4) & 3
 		m := gBuf & 0xa0
 		gr.collisions.foreground |= (m | (m >> 1)) >> fgShift
-		c0, c1 := c[p0], c[p1]
+		c0 := Select4(cA, cB, cC, cD, p0)
+		c1 := Select4(cA, cB, cC, cD, p1)
 		gr.beam.Draw4(x0, c0, c0, c1, c1)
-		//if !gr.beam.put4Fast(x0, [4]uint8{c0, c0, c1, c1}) {
-		//	gr.beam.draw4Cold(x0, c0, c0, c1, c1)
-		//}
 		gsr.pixel = p1
 		gsr.gBuf = gBuf << 4
 		return
 	}
-
 	// Odd XSCROLL alignment (mcFlop == false): pixel 0 holds previous pair, pixels 1..2 take bits 6..5, pixel 3 starts bits 4..3.
 	p0 := gsr.pixel & 3
 	p1 := (gBuf >> 5) & 3
@@ -778,16 +768,15 @@ func (gr *GraphicsUnit) draw4NoLoad(x0 int, fgShift uint) {
 		fg |= 0x10
 	}
 	gr.collisions.foreground |= fg >> fgShift
-	c0, c1, c3 := c[p0], c[p1], c[p3]
+	c0 := Select4(cA, cB, cC, cD, p0)
+	c1 := Select4(cA, cB, cC, cD, p1)
+	c3 := Select4(cA, cB, cC, cD, p3)
 	gr.beam.Draw4(x0, c0, c1, c1, c3)
-	//if !gr.beam.put4Fast(x0, [4]uint8{c0, c1, c1, c3}) {
-	//	gr.beam.draw4Cold(x0, c0, c1, c1, c3)
-	//}
 	gsr.pixel = p3
 	gsr.gBuf = gBuf << 4
 }
 
-// draw4WithLoadAt renders 4 pixels [x0..x0+3] with stable modeLatch where a GSR load occurs at loadX in (x0..x0+3].
+// draw4WithLoad renders 4 pixels [x0..x0+3] with stable modeLatch where a GSR load occurs at loadX in (x0..x0+3].
 //
 //go:nosplit
 func (gr *GraphicsUnit) draw4WithLoad(x0, loadX int) {
@@ -795,33 +784,64 @@ func (gr *GraphicsUnit) draw4WithLoad(x0, loadX int) {
 	ml := gr.modeLatch
 	pal := &_graphicsColors[ml.ColorMode()&displayModeMask]
 	multiColor, hiresVal := ml.MCMHighRes(gsr.cBuf)
-	var p [4]uint8
 	var fg uint8
 	fgBit := uint8(0x80) >> uint(x0&7)
-	for i := 0; i < 4; i++ {
-		if x0+i == loadX {
-			gsr.Load(gr.column.gBuf, gr.column.vBuf, gr.column.cBuf)
-			gr.reloadGsrColorLUT()
-			gr.column.load = false
-			multiColor, hiresVal = ml.MCMHighRes(gsr.cBuf)
-		}
-		px := gsr.StepPixel(multiColor, hiresVal)
-		if (px & 2) != 0 {
-			fg |= fgBit
-		}
-		fgBit >>= 1
-		p[i] = gr.colorLUT[pal[px&pixelValueMask]]
+	// Pixel 0 (x0)
+	if x0 == loadX {
+		gsr.Load(gr.column.gBuf, gr.column.vBuf, gr.column.cBuf)
+		gr.reloadGsrColorLUT()
+		gr.column.load = false
+		multiColor, hiresVal = ml.MCMHighRes(gsr.cBuf)
 	}
+	px0 := gsr.StepPixel(multiColor, hiresVal)
+	if (px0 & 2) != 0 {
+		fg |= fgBit
+	}
+	c0 := gr.colorLUT[pal[px0&pixelValueMask]]
+	// Pixel 1 (x0+1)
+	if x0+1 == loadX {
+		gsr.Load(gr.column.gBuf, gr.column.vBuf, gr.column.cBuf)
+		gr.reloadGsrColorLUT()
+		gr.column.load = false
+		multiColor, hiresVal = ml.MCMHighRes(gsr.cBuf)
+	}
+	px1 := gsr.StepPixel(multiColor, hiresVal)
+	if (px1 & 2) != 0 {
+		fg |= fgBit >> 1
+	}
+	c1 := gr.colorLUT[pal[px1&pixelValueMask]]
+	// Pixel 2 (x0+2)
+	if x0+2 == loadX {
+		gsr.Load(gr.column.gBuf, gr.column.vBuf, gr.column.cBuf)
+		gr.reloadGsrColorLUT()
+		gr.column.load = false
+		multiColor, hiresVal = ml.MCMHighRes(gsr.cBuf)
+	}
+	px2 := gsr.StepPixel(multiColor, hiresVal)
+	if (px2 & 2) != 0 {
+		fg |= fgBit >> 2
+	}
+	c2 := gr.colorLUT[pal[px2&pixelValueMask]]
+	// Pixel 3 (x0+3)
+	if x0+3 == loadX {
+		gsr.Load(gr.column.gBuf, gr.column.vBuf, gr.column.cBuf)
+		gr.reloadGsrColorLUT()
+		gr.column.load = false
+		multiColor, hiresVal = ml.MCMHighRes(gsr.cBuf)
+	}
+	px3 := gsr.StepPixel(multiColor, hiresVal)
+	if (px3 & 2) != 0 {
+		fg |= fgBit >> 3
+	}
+	c3 := gr.colorLUT[pal[px3&pixelValueMask]]
 	if fg != 0 {
 		gr.collisions.foreground |= fg
 	}
-	gr.beam.Draw4(x0, p[0], p[1], p[2], p[3])
-	//if !gr.beam.put4Fast(x0, p) {
-	//	gr.beam.draw4Cold(x0, p[0], p[1], p[2], p[3])
-	//}
+	gr.beam.Draw4(x0, c0, c1, c2, c3)
 }
 
-func (gr *GraphicsUnit) draw1WithLoad(x int) {
+//go:nosplit
+func (gr *GraphicsUnit) stepPixelWithLoad(x int) uint8 {
 	if gr.column.load && x == gr.column.loadX {
 		gr.gsr.Load(gr.column.gBuf, gr.column.vBuf, gr.column.cBuf)
 		gr.reloadGsrColorLUT()
@@ -832,10 +852,10 @@ func (gr *GraphicsUnit) draw1WithLoad(x int) {
 	if (px & 2) != 0 {
 		gr.collisions.SetForegroundAt(x) // foreground pixel: sprite-background collisions and priority
 	}
-	pc := gr.colorLUT[_graphicsColors[gr.modeLatch.ColorMode()&displayModeMask][px&pixelValueMask]]
-	gr.beam.Draw(x, pc)
+	return gr.colorLUT[_graphicsColors[gr.modeLatch.ColorMode()&displayModeMask][px&pixelValueMask]]
 }
 
+//go:nosplit
 func (gr *GraphicsUnit) reloadColorLUT() {
 	gr.colorLUT[gColB0C] = gr.b0c
 	gr.colorLUT[gColB1C] = gr.b1c
@@ -844,6 +864,7 @@ func (gr *GraphicsUnit) reloadColorLUT() {
 	gr.reloadGsrColorLUT()
 }
 
+//go:nosplit
 func (gr *GraphicsUnit) reloadGsrColorLUT() {
 	cBuf, vBuf := gr.gsr.CBuf(), gr.gsr.VBuf()
 	gr.colorLUT[gColCBuf] = cBuf & colorMax
