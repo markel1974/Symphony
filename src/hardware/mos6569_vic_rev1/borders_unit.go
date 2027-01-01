@@ -103,6 +103,8 @@ func (b *BordersUnit) NewCycle() {
 // SetColumnSel sets the column selection mode to the specified state, enabling or disabling related behaviors.
 // When called during Phi2 of cycle 17 (X=$01F, beam x=39) or cycle 55 (X=$14F, beam x=343),
 // pixel 7 of that cycle has not been reached yet and is re-evaluated with the new CSEL state.
+//
+//go:nosplit
 func (b *BordersUnit) SetColumnSel(columnSel bool) {
 	b.columnSel = columnSel
 	switch b.cycleStage {
@@ -131,6 +133,8 @@ func (b *BordersUnit) SetDYBottom(bottom uint16) {
 
 // Column38Update updates the sequencer state for column 38 based on the horizontal and vertical flip-flop states.
 // Note: on the MOS 6569, the 38-column left comparison (X=$01F, beam x=39) already occurred on pixel 7 of cycle 17.
+//
+//go:nosplit
 func (b *BordersUnit) Column38Update(rasterY uint16) {
 	b.UpdateVerticalFlipFlop(rasterY)
 }
@@ -138,6 +142,8 @@ func (b *BordersUnit) Column38Update(rasterY uint16) {
 // Column40Update evaluates the left horizontal border comparators in cycle 17 (beam x=32..39):
 //   - CSEL=1 (40 columns): X=$018 -> beam x=32 (pixel 0 of cycle 17)
 //   - CSEL=0 (38 columns): X=$01F -> beam x=39 (pixel 7 of cycle 17)
+//
+//go:nosplit
 func (b *BordersUnit) Column40Update(rasterY uint16) {
 	b.UpdateVerticalFlipFlop(rasterY)
 	if b.columnSel && b.verticalFlipFlop == 0 {
@@ -167,6 +173,8 @@ func (b *BordersUnit) Column38Apply() {
 }
 
 // Column40Apply evaluates the 40-column right border comparator in cycle 57 (X=$158 -> beam x=352, pixel 0 of cycle 57).
+//
+//go:nosplit
 func (b *BordersUnit) Column40Apply() {
 	if b.columnSel {
 		b.horizontalFlipFlop = 1
@@ -183,8 +191,9 @@ func (b *BordersUnit) GetDen() bool {
 	return b.den
 }
 
-// BeginColumn records the border column of this cycle (column idx of the
-// line, beam x = idx * 8).
+// BeginColumn records the border column of this cycle (column idx of the line, beam x = idx * 8).
+//
+//go:nosplit
 func (b *BordersUnit) BeginColumn(idx uint8) {
 	b.column = int(idx)
 }
@@ -210,14 +219,12 @@ func (b *BordersUnit) draw4(p0 int) {
 		return
 	}
 	mask := b.flipFlopAt(p0) | (b.flipFlopAt(p0+1) << 1) | (b.flipFlopAt(p0+2) << 2) | (b.flipFlopAt(p0+3) << 3)
-	if mask == 0 {
-		// FAST: bordo completamente aperto
+	if mask == 0 { // FAST: bordo completamente aperto
 		return
 	}
 	base := b.column * borderWidth
 	c := Sourced(srcEC, b.ec)
-	if mask == 0xf {
-		// FAST: bordo completamente chiuso (tutti e 4 i pixel)
+	if mask == 0xf { // FAST: bordo completamente chiuso
 		b.beam.Draw4(base+p0, c, c, c, c)
 		return
 	}
@@ -239,25 +246,9 @@ func (b *BordersUnit) draw4(p0 int) {
 // DrawColumn outputs the φ1 half (pixels 0-3) of the border column of this
 // cycle, over the graphics and the sprites of the same pixels.
 //
-// DrawColumn outputs the φ1 half (pixels 0-3) of the border column of this
-// cycle, over the graphics and the sprites of the same pixels.
-//
-//go:nosplit
 //go:nosplit
 func (b *BordersUnit) DrawColumn() {
-	if b.column < 0 {
-		return
-	}
-	// Nei pixel 0..3 il flip-flop è sempre costante (uguale a flipFlopAt(0))
-	ff := b.horizontalFlipFlop
-	if b.cycleStage != borderStageNone {
-		ff = b.ffBeforePx7
-	}
-	if ff == 0 {
-		return
-	}
-	c := Sourced(srcEC, b.ec)
-	b.beam.Draw4(b.column*borderWidth, c, c, c, c)
+	b.draw4(0)
 }
 
 // Phase2 outputs the φ2 half (pixels 4-7) of the border column of the cycle,
@@ -267,37 +258,12 @@ func (b *BordersUnit) DrawColumn() {
 //
 //go:nosplit
 func (b *BordersUnit) Phase2() {
-	if b.column < 0 {
-		return
-	}
-	ff7 := b.horizontalFlipFlop
-	ff456 := ff7
-	if b.cycleStage != borderStageNone {
-		ff456 = b.ffBeforePx7
-	}
-	// FAST: tutti e 4 i pixel (4..7) aperti
-	if (ff456 | ff7) == 0 {
-		return
-	}
-
-	base := b.column*borderWidth + phase2Pixel
-	c := Sourced(srcEC, b.ec)
-	// FAST: tutti e 4 i pixel (4..7) chiusi -> singolo Draw4 a 32 bit
-	if (ff456 & ff7) != 0 {
-		b.beam.Draw4(base, c, c, c, c)
-		return
-	}
-	// SLOW: transizione esattamente al pixel 7 (succede solo nei cicli 17/55 con CSEL=0)
-	if ff456 != 0 {
-		b.beam.Draw(base+0, c)
-		b.beam.Draw(base+1, c)
-		b.beam.Draw(base+2, c)
-	} else {
-		b.beam.Draw(base+3, c)
-	}
+	b.draw4(phase2Pixel)
 }
 
 // UpdateVerticalFlipFlop updates the vertical border flip-flop state based on the current raster Y coordinate and control flags.
+//
+//go:nosplit
 func (b *BordersUnit) UpdateVerticalFlipFlop(rasterY uint16) {
 	// 3.9. The border unit: vertical border comparators are active every cycle.
 	if b.dyBottom == rasterY {
