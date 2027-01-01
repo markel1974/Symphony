@@ -17,18 +17,11 @@ const (
 )
 
 const (
-	colorMax            = 0xf
-	paletteSize         = 1 << 8
-	standardIndexSize   = 1 << 8
-	multicolorIndexSize = 1 << 8
-	pixelsCount         = 1 << 10         //
-	pixelsMask          = pixelsCount - 1 // 1023: scanline pixels for PAL/NTSC
-	scanlineCount       = pixelsCount * RGBABytesPerPixel
-	scanlineMask        = scanlineCount - 1
-	// colorRegSize/colorRegMask: capacity of cregs (color sources), power of
-	// two so the register index can be masked and the bounds check elided.
-	colorRegSize = 1 << 5
-	colorRegMask = colorRegSize - 1
+	colorMax      = 0xf
+	paletteSize   = 1 << 8
+	pixelsCount   = 1 << 10         //
+	pixelsMask    = pixelsCount - 1 // 1023: scanline pixels for PAL/NTSC
+	scanlineCount = pixelsCount * RGBABytesPerPixel
 )
 
 type Palette [RGBABytesPerPixel][16]uint8
@@ -51,13 +44,22 @@ const (
 )
 
 // colorRegisters: number of color sources resolved by the beam (srcXXX).
-const colorRegisters = srcEC + 1
+//const colorRegisters = srcEC + 1
 
 // sourced returns the color value of register src holding color data.
 //
 //go:nosplit
 func sourced(src uint8, data uint8) uint8 {
 	return data&colorMax | src<<4
+}
+
+// Selezione branchless a 4 vie per uint8 (idx in 0..3)
+//
+//go:nosplit
+func select4(a, b, c, d, idx uint8) uint8 {
+	low := a ^ ((a ^ b) & -(idx & 1))
+	high := c ^ ((c ^ d) & -(idx & 1))
+	return low ^ ((low ^ high) & -(idx >> 1))
 }
 
 var PaletteBright = Palette{
@@ -90,19 +92,16 @@ type RasterBeam struct {
 	// and the pixels already resolved into scanline ([0, resolved)).
 	// pixels is a fixed-size array on heap so the compiler can elide bounds
 	// checks when indexed with pixelsMask.
-	pixels             *[pixelsCount]uint8
-	pixels32           *[pixelsCount / 4]uint32
-	pixels64           *[pixelsCount / 8]uint64
-	cRegs              [colorRegSize]uint8
-	resolved           int
-	drawnEnd           int // end of the pixels generated so far on the line
-	columnStart        int // first pixel of the column drawn in the current cycle (-1: none)
-	colorsRGBA         [paletteSize][RGBABytesPerPixel]uint8
-	colorsRGBA32       [paletteSize]uint32
-	standardColorIndex [standardIndexSize][8]uint8
-	//standardColorMask  [standardIndexSize]uint64
-	multiColorIndex [multicolorIndexSize][8]uint8
-	//multiColorMask     [multicolorIndexSize][4]uint64
+	pixels           *[pixelsCount]uint8
+	pixels32         *[pixelsCount / 4]uint32
+	pixels64         *[pixelsCount / 8]uint64
+	resolved         int
+	drawnEnd         int // end of the pixels generated so far on the line
+	columnStart      int // first pixel of the column drawn in the current cycle (-1: none)
+	colorsRGBA       [paletteSize][RGBABytesPerPixel]uint8
+	colorsRGBA32     [paletteSize]uint32
+	resolvedColors32 *[paletteSize]uint32
+	resolvedColors64 *[paletteSize / 2]uint64
 }
 
 // NewBeam creates and initializes a new RasterBeam instance using the provided display buffer for rendering operations.
@@ -116,6 +115,7 @@ func NewBeam(parent references.IComponent, factory references.IComponentFactory,
 	lineWidthRGBA := width * RGBABytesPerPixel
 	scanline := new([scanlineCount]uint8)
 	pixels := new([pixelsCount]uint8)
+	resolvedColors32 := new([paletteSize]uint32)
 	s := &RasterBeam{
 		BaseComponent:      component.NewBaseComponent(),
 		lineWidth:          width,
@@ -127,6 +127,8 @@ func NewBeam(parent references.IComponent, factory references.IComponentFactory,
 		pixels:             pixels,
 		pixels32:           (*[pixelsCount / 4]uint32)(unsafe.Pointer(&pixels[0])),
 		pixels64:           (*[pixelsCount / 8]uint64)(unsafe.Pointer(&pixels[0])),
+		resolvedColors32:   resolvedColors32,
+		resolvedColors64:   (*[paletteSize / 2]uint64)(unsafe.Pointer(&resolvedColors32[0])),
 		columnStart:        -1,
 	}
 
@@ -141,58 +143,15 @@ func NewBeam(parent references.IComponent, factory references.IComponentFactory,
 			s.colorsRGBA32[idx] = s.colorsRGBA32[idx&colorMax]
 		}
 	}
-	for i := range s.multiColorIndex {
-		data := i
-		idx := uint8(data & 3)
-		s.multiColorIndex[i][7] = idx
-		s.multiColorIndex[i][6] = idx
-		data >>= 2
-		idx = uint8(data & 3)
-		s.multiColorIndex[i][5] = idx
-		s.multiColorIndex[i][4] = idx
-		data >>= 2
-		idx = uint8(data & 3)
-		s.multiColorIndex[i][3] = idx
-		s.multiColorIndex[i][2] = idx
-		data >>= 2
-		idx = uint8(data)
-		s.multiColorIndex[i][1] = idx
-		s.multiColorIndex[i][0] = idx
-	}
-	for i := range s.standardColorIndex {
-		data := uint8(i)
-		s.standardColorIndex[i][7] = data & 1
-		data >>= 1
-		s.standardColorIndex[i][6] = data & 1
-		data >>= 1
-		s.standardColorIndex[i][5] = data & 1
-		data >>= 1
-		s.standardColorIndex[i][4] = data & 1
-		data >>= 1
-		s.standardColorIndex[i][3] = data & 1
-		data >>= 1
-		s.standardColorIndex[i][2] = data & 1
-		data >>= 1
-		s.standardColorIndex[i][1] = data & 1
-		data >>= 1
-		s.standardColorIndex[i][0] = data & 1
-	}
 
-	//for data := range s.standardColorIndex {
-	//	var mask uint64
-	//	for i := 0; i < 8; i++ {
-	//		if s.standardColorIndex[data][i] != 0 {
-	//			mask |= uint64(0xff) << (i * 8)
-	//		}
-	//	}
-	//	s.standardColorMask[data] = mask
-	//}
-	//for data := range s.multiColorIndex {
-	//	for i := 0; i < 8; i++ {
-	//		index := s.multiColorIndex[data][i] & 3
-	//		s.multiColorMask[data][index] |= uint64(0xff) << (i * 8)
-	//	}
-	//}
+	// Inizializza la tabella piatta (all'avvio cRegs sono a 0 -> colorsRGBA32[0])
+	for i := range s.resolvedColors32 {
+		if src := uint8(i) >> 4; src == srcLiteral {
+			s.resolvedColors32[i] = s.colorsRGBA32[i&colorMax]
+		} else {
+			s.resolvedColors32[i] = s.colorsRGBA32[0]
+		}
+	}
 
 	s.BaseComponent.Register(factory, parent, "rasterBeam", instance, s, references.IdInternalComponent(label, instance, "RasterBeam"))
 	s.reflect = NewRasterBeamReflect(s)
@@ -290,7 +249,21 @@ func (s *RasterBeam) SetColorRegister(src uint8, data uint8) {
 		end = s.columnStart + 1
 	}
 	s.resolveTo(end)
-	s.cRegs[src&colorRegMask] = data & colorMax
+	reg := src & 0xf
+	if reg != srcLiteral {
+		rgba := s.colorsRGBA32[data&colorMax]
+		pair := uint64(rgba) | uint64(rgba)<<32
+		base := int(reg) << 3
+		dst := s.resolvedColors64[base : base+8]
+		dst[0] = pair
+		dst[1] = pair
+		dst[2] = pair
+		dst[3] = pair
+		dst[4] = pair
+		dst[5] = pair
+		dst[6] = pair
+		dst[7] = pair
+	}
 }
 
 // Draw sets the pixel at GetOffset to color (source in the high nibble).
@@ -300,10 +273,7 @@ func (s *RasterBeam) Draw(offset int, color uint8) {
 	if uint(offset) >= uint(s.lineWidth) {
 		return
 	}
-	s.put(offset, color)
-	if offset >= s.drawnEnd {
-		s.drawnEnd = offset + 1
-	}
+	s.putSlow(offset, color)
 }
 
 // Draw4 sets 4 4-byte-aligned pixels starting at offset.
@@ -311,112 +281,123 @@ func (s *RasterBeam) Draw(offset int, color uint8) {
 //go:nosplit
 func (s *RasterBeam) Draw4(startOffset int, c0, c1, c2, c3 uint8) {
 	const dist = 4
-	endOffset := startOffset + dist
-	if (startOffset&3) != 0 || uint(startOffset) > uint(s.lineWidth-dist) || startOffset < s.resolved {
-		// SLOW PATH
-		p := [dist]uint8{c0, c1, c2, c3}
-		for x := range dist {
-			offset := startOffset + x
-			if uint(offset) >= uint(s.lineWidth) {
-				if offset > s.drawnEnd {
-					s.drawnEnd = offset
-				}
-				return
-			}
-			s.put(offset, p[x])
+	if (startOffset&3) == 0 && uint(startOffset) <= uint(s.lineWidth-dist) && startOffset >= s.resolved {
+		off := uint(startOffset) & pixelsMask
+		s.pixels32[off>>2] = uint32(c0) | uint32(c1)<<8 | uint32(c2)<<16 | uint32(c3)<<24
+		if endOffset := startOffset + dist; endOffset > s.drawnEnd {
+			s.drawnEnd = endOffset
 		}
-	} else {
-		//const distMask = pixelsMask &^ 3
-		// FAST PATH
-		//s.pixelsRGBA[uint(startOffset)&distMask] = uint32(c0) | uint32(c1)<<8 | uint32(c2)<<16 | uint32(c3)<<24
-		//*(*[dist]uint8)(s.pixels[uint(startOffset)&distMask:]) = [dist]uint8{c0, c1, c2, c3}
-		//s.pixels32[startOffset>>2] = uint32(c0) | uint32(c1)<<8 | uint32(c2)<<16 | uint32(c3)<<24
-		s.pixels32[uint8(startOffset/4)] = uint32(c0) | uint32(c1)<<8 | uint32(c2)<<16 | uint32(c3)<<24
-		//s.pixels[idx] = c0
-		//s.pixels[idx+1] = c1
-		//s.pixels[idx+2] = c2
-		//s.pixels[idx+3] = c3
+		return
 	}
-	if endOffset > s.drawnEnd {
-		s.drawnEnd = endOffset
+	if uint(startOffset) >= uint(s.lineWidth) {
+		return
 	}
+	s.putSlow(startOffset, c0)
+	if uint(startOffset+1) >= uint(s.lineWidth) {
+		return
+	}
+	s.putSlow(startOffset+1, c1)
+	if uint(startOffset+2) >= uint(s.lineWidth) {
+		return
+	}
+	s.putSlow(startOffset+2, c2)
+	if uint(startOffset+3) >= uint(s.lineWidth) {
+		return
+	}
+	s.putSlow(startOffset+3, c3)
 }
 
 // Draw8 sets 8 pixels starting at GetOffset to color.
 //
 //go:nosplit
 func (s *RasterBeam) Draw8(offset int, color uint8) {
-	for i := 0; i < 8; i++ {
-		s.put(offset+i, color)
+	if offset&7 == 0 && uint(offset) <= uint(s.lineWidth-8) && offset >= s.resolved {
+		off := uint(offset) & pixelsMask
+		s.pixels64[off>>3] = uint64(color) * 0x0101010101010101
+		if offset+8 > s.drawnEnd {
+			s.drawnEnd = offset + 8
+		}
+		return
 	}
-	if offset+8 > s.drawnEnd {
-		s.drawnEnd = offset + 8
-	}
+	s.putSlow(offset+0, color)
+	s.putSlow(offset+1, color)
+	s.putSlow(offset+2, color)
+	s.putSlow(offset+3, color)
+	s.putSlow(offset+4, color)
+	s.putSlow(offset+5, color)
+	s.putSlow(offset+6, color)
+	s.putSlow(offset+7, color)
 }
 
 // DrawStandard draws 8 pixels from data, MSB first: color a for 0 bits, b for 1 bits.
 //
 //go:nosplit
 func (s *RasterBeam) DrawStandard(offset int, a uint8, b uint8, data uint8) {
-	cb := [2]uint8{a, b}
-	si := s.standardColorIndex[data]
-	for i := 0; i < 8; i++ {
-		// si[i] is already 0/1; the mask lets the compiler elide the bounds check.
-		s.put(offset+i, cb[si[i]&1])
+	diff := a ^ b
+	c0 := a ^ (diff & -((data >> 7) & 1))
+	c1 := a ^ (diff & -((data >> 6) & 1))
+	c2 := a ^ (diff & -((data >> 5) & 1))
+	c3 := a ^ (diff & -((data >> 4) & 1))
+	c4 := a ^ (diff & -((data >> 3) & 1))
+	c5 := a ^ (diff & -((data >> 2) & 1))
+	c6 := a ^ (diff & -((data >> 1) & 1))
+	c7 := a ^ (diff & -(data & 1))
+	if offset&7 == 0 && uint(offset) <= uint(s.lineWidth-8) && offset >= s.resolved {
+		off := uint(offset) & pixelsMask
+		s.pixels64[off>>3] = uint64(c0) | uint64(c1)<<8 | uint64(c2)<<16 | uint64(c3)<<24 | uint64(c4)<<32 | uint64(c5)<<40 | uint64(c6)<<48 | uint64(c7)<<56
+		if offset+8 > s.drawnEnd {
+			s.drawnEnd = offset + 8
+		}
+		return
 	}
-	if offset+8 > s.drawnEnd {
-		s.drawnEnd = offset + 8
-	}
+	s.putSlow(offset+0, c0)
+	s.putSlow(offset+1, c1)
+	s.putSlow(offset+2, c2)
+	s.putSlow(offset+3, c3)
+	s.putSlow(offset+4, c4)
+	s.putSlow(offset+5, c5)
+	s.putSlow(offset+6, c6)
+	s.putSlow(offset+7, c7)
 }
 
 // DrawMultiColor draws 8 pixels from data, one bit pair every 2 pixels: colors a, b, c, d.
 //
 //go:nosplit
 func (s *RasterBeam) DrawMultiColor(offset int, a uint8, b uint8, c uint8, d uint8, data uint8) {
-	cb := [4]uint8{a, b, c, d}
-	mi := s.multiColorIndex[data]
-	for i := 0; i < 8; i++ {
-		// mi[i] is already 0..3; the mask lets the compiler elide the bounds check.
-		s.put(offset+i, cb[mi[i]&3])
+	c0 := select4(a, b, c, d, (data>>6)&3)
+	c1 := select4(a, b, c, d, (data>>4)&3)
+	c2 := select4(a, b, c, d, (data>>2)&3)
+	c3 := select4(a, b, c, d, data&3)
+	if offset&7 == 0 && uint(offset) <= uint(s.lineWidth-8) && offset >= s.resolved {
+		off := uint(offset) & pixelsMask
+		s.pixels64[off>>3] = uint64(uint16(c0)*0x0101) | uint64(uint16(c1)*0x0101)<<16 | uint64(uint16(c2)*0x0101)<<32 | uint64(uint16(c3)*0x0101)<<48
+		if offset+8 > s.drawnEnd {
+			s.drawnEnd = offset + 8
+		}
+		return
 	}
-	if offset+8 > s.drawnEnd {
-		s.drawnEnd = offset + 8
-	}
+	s.putSlow(offset+0, c0)
+	s.putSlow(offset+1, c0)
+	s.putSlow(offset+2, c1)
+	s.putSlow(offset+3, c1)
+	s.putSlow(offset+4, c2)
+	s.putSlow(offset+5, c2)
+	s.putSlow(offset+6, c3)
+	s.putSlow(offset+7, c3)
 }
 
 // put stores the pixel at GetOffset (color source in the high nibble). A pixel
 // generated where the stage has already resolved is resolved at once.
 //
 //go:nosplit
-func (s *RasterBeam) put(offset int, color uint8) {
+func (s *RasterBeam) putSlow(offset int, color uint8) {
 	off := uint(offset) & pixelsMask
 	s.pixels[off] = color
-	if offset < s.resolved {
-		if src := color >> 4; src != srcLiteral {
-			cReg := s.cRegs[src&colorRegMask]
-			s.scanlineRGBA[off] = s.colorsRGBA32[cReg]
-			//*(*[RGBABytesPerPixel]uint8)(s.scanline[off*RGBABytesPerPixel:]) = s.colorsRGBA[cReg]
-		} else {
-			s.scanlineRGBA[off] = s.colorsRGBA32[color&colorMax]
-			//*(*[RGBABytesPerPixel]uint8)(s.scanline[off*RGBABytesPerPixel:]) = s.colorsRGBA[color&colorMax]
-		}
+	if t := offset + 1; t > s.drawnEnd {
+		s.drawnEnd = t
 	}
-}
-
-// resolve outputs the pixel at GetOffset: a color register is replaced by the
-// value the stage holds now.
-//
-//go:nosplit
-func (s *RasterBeam) resolve(off uint) {
-	idx := off & pixelsMask
-	color := s.pixels[idx]
-	if src := color >> 4; src != srcLiteral {
-		cReg := s.cRegs[src&colorRegMask]
-		s.scanlineRGBA[off] = s.colorsRGBA32[cReg]
-		//*(*[RGBABytesPerPixel]uint8)(s.scanline[idx*RGBABytesPerPixel:]) = s.colorsRGBA[cReg]
-	} else {
-		s.scanlineRGBA[off] = s.colorsRGBA32[color&colorMax]
-		//*(*[RGBABytesPerPixel]uint8)(s.scanline[idx*RGBABytesPerPixel:]) = s.colorsRGBA[color&colorMax]
+	if offset < s.resolved {
+		s.scanlineRGBA[off] = s.resolvedColors32[color]
 	}
 }
 
@@ -427,10 +408,29 @@ func (s *RasterBeam) resolveTo(end int) {
 	if end > s.lineWidth {
 		end = s.lineWidth
 	}
-	for x := s.resolved; x < end; x++ {
-		s.resolve(uint(x) & pixelsMask)
+	x := s.resolved
+	if x >= end {
+		return
 	}
-	if end > s.resolved {
-		s.resolved = end
+	px := s.pixels
+	out := s.scanlineRGBA
+	lut := s.resolvedColors32
+	// Srotolamento a 4 pixel: zero if, zero shift, zero bounds check
+	limit := end - 3
+	for ; x < limit; x += 4 {
+		i0 := uint(x) & pixelsMask
+		i1 := uint(x+1) & pixelsMask
+		i2 := uint(x+2) & pixelsMask
+		i3 := uint(x+3) & pixelsMask
+		out[i0] = lut[px[i0]]
+		out[i1] = lut[px[i1]]
+		out[i2] = lut[px[i2]]
+		out[i3] = lut[px[i3]]
 	}
+	// Pixel residui (0..3)
+	for ; x < end; x++ {
+		i := uint(x) & pixelsMask
+		out[i] = lut[px[i]]
+	}
+	s.resolved = end
 }
