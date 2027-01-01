@@ -209,22 +209,55 @@ func (b *BordersUnit) draw4(p0 int) {
 	if b.column < 0 {
 		return
 	}
-	p1 := p0 + 4
+	mask := b.flipFlopAt(p0) | (b.flipFlopAt(p0+1) << 1) | (b.flipFlopAt(p0+2) << 2) | (b.flipFlopAt(p0+3) << 3)
+	if mask == 0 {
+		// FAST: bordo completamente aperto
+		return
+	}
 	base := b.column * borderWidth
 	c := sourced(srcEC, b.ec)
-	for p := p0; p < p1; p++ {
-		if b.flipFlopAt(p) != 0 {
-			b.beam.Draw(base+p, c)
-		}
+	if mask == 0xf {
+		// FAST: bordo completamente chiuso (tutti e 4 i pixel)
+		b.beam.Draw4(base+p0, c, c, c, c)
+		return
+	}
+	// SLOW: transizione di bordo (solo 1..3 pixel attivi)
+	if mask&1 != 0 {
+		b.beam.Draw(base+p0, c)
+	}
+	if mask&2 != 0 {
+		b.beam.Draw(base+p0+1, c)
+	}
+	if mask&4 != 0 {
+		b.beam.Draw(base+p0+2, c)
+	}
+	if mask&8 != 0 {
+		b.beam.Draw(base+p0+3, c)
 	}
 }
 
 // DrawColumn outputs the φ1 half (pixels 0-3) of the border column of this
 // cycle, over the graphics and the sprites of the same pixels.
 //
+// DrawColumn outputs the φ1 half (pixels 0-3) of the border column of this
+// cycle, over the graphics and the sprites of the same pixels.
+//
+//go:nosplit
 //go:nosplit
 func (b *BordersUnit) DrawColumn() {
-	b.draw4(0)
+	if b.column < 0 {
+		return
+	}
+	// Nei pixel 0..3 il flip-flop è sempre costante (uguale a flipFlopAt(0))
+	ff := b.horizontalFlipFlop
+	if b.cycleStage != borderStageNone {
+		ff = b.ffBeforePx7
+	}
+	if ff == 0 {
+		return
+	}
+	c := sourced(srcEC, b.ec)
+	b.beam.Draw4(b.column*borderWidth, c, c, c, c)
 }
 
 // Phase2 outputs the φ2 half (pixels 4-7) of the border column of the cycle,
@@ -234,7 +267,34 @@ func (b *BordersUnit) DrawColumn() {
 //
 //go:nosplit
 func (b *BordersUnit) Phase2() {
-	b.draw4(phase2Pixel)
+	if b.column < 0 {
+		return
+	}
+	ff7 := b.horizontalFlipFlop
+	ff456 := ff7
+	if b.cycleStage != borderStageNone {
+		ff456 = b.ffBeforePx7
+	}
+	// FAST: tutti e 4 i pixel (4..7) aperti
+	if (ff456 | ff7) == 0 {
+		return
+	}
+
+	base := b.column*borderWidth + phase2Pixel
+	c := sourced(srcEC, b.ec)
+	// FAST: tutti e 4 i pixel (4..7) chiusi -> singolo Draw4 a 32 bit
+	if (ff456 & ff7) != 0 {
+		b.beam.Draw4(base, c, c, c, c)
+		return
+	}
+	// SLOW: transizione esattamente al pixel 7 (succede solo nei cicli 17/55 con CSEL=0)
+	if ff456 != 0 {
+		b.beam.Draw(base+0, c)
+		b.beam.Draw(base+1, c)
+		b.beam.Draw(base+2, c)
+	} else {
+		b.beam.Draw(base+3, c)
+	}
 }
 
 // UpdateVerticalFlipFlop updates the vertical border flip-flop state based on the current raster Y coordinate and control flags.
