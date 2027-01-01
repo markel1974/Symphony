@@ -58,6 +58,8 @@ type IVIA2SocketConnections interface {
 	IRQClearTrigger(uint32)
 
 	IRQTrigger(uint32)
+
+	SOEChanged()
 }
 
 // VIA2Socket represents a data and signal interface between a VIA chip and a socket, utilizing a mechanic component for operations.
@@ -70,7 +72,8 @@ type VIA2Socket struct {
 	density     IDensityInput
 	read        IReadElectronics
 	connections IVIA2SocketConnections
-	paLatch     uint8 // Port A input latch (ACR latching on CA1 = !BYTE SYNC)
+	paLatch     uint8 // Port A input latch updated on every !BYTE SYNC falling edge
+	soe         bool  // CA2 output/pull-up level (SOE -> UF3C, idle high)
 	writing     bool  // CB2 low: head in write mode (UC3 disabled)
 	intrId      uint32
 	prbPrev     uint8
@@ -87,6 +90,8 @@ func NewVIA2Socket(parent references.IComponent, label string, connections IVIA2
 		density:     density,
 		read:        read,
 		connections: connections,
+		paLatch:     0,
+		soe:         true,
 		intrId:      intrIrqVIA2Bit,
 		prbPrev:     0,
 	}
@@ -111,10 +116,11 @@ func (v *VIA2Socket) Wire() error {
 	return nil
 }
 
-// Reset reinitializes the VIA2Socket's internal state by setting prbPrev to 0 and invoking the Reset method of IMos6522.
+// Reset reinitializes the VIA2Socket's internal state and invokes the Reset method of IMos6522.
 func (v *VIA2Socket) Reset() {
 	v.prbPrev = 0
 	v.paLatch = 0
+	v.soe = true
 	v.writing = false
 	v.IMos6522.Reset()
 }
@@ -134,18 +140,23 @@ func (v *VIA2Socket) IRQTrigger() {
 	v.connections.IRQTrigger(v.intrId)
 }
 
-// ReadPortA returns the Port A input latch.
-//
-// HARDWARE BEHAVIOR:
-// UD2 reaches Port A through UC3 (74LS245); the ROM enables Port A latching
-// (ACR = $41) with CA1 driven by !BYTE SYNC, so the CPU reads the byte latched
-// at the last BYTE READY. Reading does not clear it.
+// ReadPortA returns the byte seen on VIA2 PA0-PA7:
+//   - In write mode (CB2 low), UC3 (74LS245) is disabled and floating pins pull high ($FF).
+//   - When ACR bit 0 = 1 (latched mode, used by CBM DOS, JiffyDOS, and alignment tools),
+//     returns paLatch captured on the latest !BYTE SYNC falling edge.
+//   - When ACR bit 0 = 0 (transparent mode, used by cycle-counted fastloaders with SOE disabled),
+//     returns the live UD2 shift-register outputs directly.
 func (v *VIA2Socket) ReadPortA() uint8 {
-	return v.paLatch
+	if v.writing {
+		return 0xff
+	}
+	if (v.ReadACR() & 0x01) != 0 {
+		return v.paLatch
+	}
+	return v.read.ReadByte()
 }
 
-// LatchPortA latches UD2 into the Port A input latch: called on the falling edge
-// of !BYTE SYNC (CA1). In write mode UC3 is disabled and the latch keeps its value.
+// LatchPortA captures UD2 into paLatch on every falling edge of !BYTE SYNC.
 func (v *VIA2Socket) LatchPortA() {
 	if v.writing {
 		return
@@ -153,43 +164,52 @@ func (v *VIA2Socket) LatchPortA() {
 	v.paLatch = v.read.ReadByte()
 }
 
-// ReadPortB reads the current state of Port B, applying control masks and the photocell state, and returns the result.
+// ReadPortB reads the current state of Port B, applying the UC1F (74LS14) write-protect
+// photocell inverter on PB4 (1 = writable, 0 = write-protected) and UC2 !BLOCK SYNC on PB7.
 func (v *VIA2Socket) ReadPortB() uint8 {
 	prb := v.ReadPRB()
 	p := prb & noPhotocellControl
-	photocellState := v.mec.WriteProtectionState()
+	photocellState := (v.mec.WriteProtectionState() ^ photocellControl) & photocellControl
 	if v.read.BlockSync() { // UC2 !BLOCK SYNC -> PB7 (active low)
 		return (p & syncArrivedControl) | photocellState
 	}
 	return (p | dataArrivedControl) | photocellState
 }
 
-// ReadCA1 returns the state of the CA1 control line as a boolean value.
+// ReadCA1 returns false so VIA2's internal IFR[CA1] latch freeze does not lock Port A across skipped bytes.
 func (v *VIA2Socket) ReadCA1() bool {
 	return false
 }
 
-// ReadCA2 returns the state of the CA2 control line when configured as an input.
+// ReadCA2 returns the pulled-up state of CA2 when configured as an input (SOE floats high into UF3C 74LS10).
 func (v *VIA2Socket) ReadCA2() bool {
-	return false
+	return true
 }
 
 // ReadCB1 returns the current state of the CB1 control line as a boolean value.
 func (v *VIA2Socket) ReadCB1() bool {
-	return false
+	return true
 }
 
-// WriteCA2 receives the CA2 output line (SOE — Set Overflow Enable on C1541 VIA2).
-func (v *VIA2Socket) WriteCA2(_ bool) {
+// WriteCA2 receives the CA2 line (SOE — Set Overflow Enable on C1541 VIA2).
+// Both manual-high (PCR[3:1]=111, $EE) and input/pulled-high modes (PCR[3]=0, e.g. $E0) hold CA2 high.
+func (v *VIA2Socket) WriteCA2(level bool) {
+	if v.soe == level {
+		return
+	}
+	v.soe = level
+	if v.connections != nil {
+		v.connections.SOEChanged()
+	}
 }
 
 // WriteCB1 receives the CB1 serial clock output line (unused on C1541 VIA2).
 func (v *VIA2Socket) WriteCB1(_ bool) {
 }
 
-// ReadCB2 checks and returns the state of the Control Register B2 signal line as a boolean value.
+// ReadCB2 returns the pulled-up state of CB2 when configured as an input (R/W̅ floats high = read mode).
 func (v *VIA2Socket) ReadCB2() bool {
-	return false
+	return true
 }
 
 // ReadPB6 reads the state of the PB6 pin from the VIA2Socket and returns a boolean value indicating its state.
@@ -274,34 +294,22 @@ func (v *VIA2Socket) SignalDDRB(_ uint8) {
 
 }
 
-// SignalPCR updates the Peripheral Control Register (PCR) with the specified value using the mechanic's SetWrite method.
-func (v *VIA2Socket) SignalPCR(pcr uint8) {
-	//Bits #1-#3: %111 = Attach Byte Ready line to overflow processor flag.
-	//Whenever a data byte has been successfully read from or written to disk, V flag is set to 1.
-	//Bits #5-#7: Head control; %111 = Operand (0xE0); %110 = Write (0xC0).
-	hc := pcr & 0xE0
-	v.writing = hc == 0xC0
-	v.mec.SetWrite(v.writing)
-	v.read.SetReadWrite(v.writing) // R/W̅ -> UC2
-
-	//NOT CONNECTED
-	//if (pcr & 0x0E) == 0x0C {
-	//	v.WriteCB2(false)
-	//} else if (v.pcr & 0x0E) == 0x0E {
-	//	v.WriteCB2(true)
-	//}
+// SignalPCR receives PCR updates; actual CA2 (SOE) and CB2 (R/W̅) pin states are driven via WriteCA2 and WriteCB2.
+func (v *VIA2Socket) SignalPCR(_ uint8) {
 }
 
-// WriteCB2 updates or signals the CB2 control line with the provided boolean value for the VIA2Socket.
-func (v *VIA2Socket) WriteCB2(_ bool) {
+// WriteCB2 receives the CB2 line (R/W̅ head mode: high = read, low = write).
+func (v *VIA2Socket) WriteCB2(level bool) {
+	writing := !level
+	if v.writing == writing {
+		return
+	}
+	v.writing = writing
+	v.mec.SetWrite(writing)
+	v.read.SetReadWrite(writing) // R/W̅ -> UC2
 }
 
-// SOEnabled reports whether VIA2 enables the BYTE READY -> CPU SO connection.
-//
-// HARDWARE BEHAVIOR:
-// CA2 of VIA2 is the SOE (Set Overflow Enable) line. PCR bits 1-3 = %111 drive
-// CA2 high, which lets the BYTE READY pulse reach the 6502 SO pin.
+// SOEnabled reports whether VIA2 enables the BYTE READY -> CPU SO / VIA2 CA1 gate (UF3C).
 func (v *VIA2Socket) SOEnabled() bool {
-	pcr := v.IMos6522.ReadByte(0xc)
-	return (pcr & 0x0e) == 0x0e
+	return v.soe
 }

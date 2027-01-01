@@ -36,24 +36,29 @@ const (
 	cyclesPerByteZone2 = rotationTimeCycles / realTrackSizeBytesZone2
 	cyclesPerByteZone1 = rotationTimeCycles / realTrackSizeBytesZone1
 	cyclesPerByteZone0 = rotationTimeCycles / realTrackSizeBytesZone0
+
+	standardMaxTrack = 35
+	physicalMaxTrack = 42
 )
 
 // _tracks stores a list of TrackData pointers representing track metadata, including sectors, speed zones, and offsets.
 var _tracks []*TrackData
 
-// _totalSectors holds the total count of sectors across all tracks, computed during the initialization process.
+// _totalSectors holds the sector count of a standard 35-track .d64 image (683 sectors = 174,848 bytes).
 var _totalSectors uint
 
-// init initializes the track data and updates track properties based on predefined ranges and configurations.
+// init initializes the track data across all 42 physical tracks reachable by the 1541 stepper mechanism.
 func init() {
 	_totalSectors = 0
 	currentOffset := uint16(0)
-	for trackIdx := uint8(0); trackIdx <= 35; trackIdx++ {
+	for trackIdx := uint8(0); trackIdx <= physicalMaxTrack; trackIdx++ {
 		sectors, cyclesPerByte, _ := getTrackInfo(trackIdx)
 		track := NewTrackData(trackIdx, currentOffset, sectors, cyclesPerByte)
 		currentOffset += uint16(track.sectors)
 		_tracks = append(_tracks, track)
-		_totalSectors += uint(track.sectors)
+		if trackIdx <= standardMaxTrack {
+			_totalSectors += uint(track.sectors)
+		}
 	}
 }
 
@@ -67,7 +72,7 @@ func getTrackInfo(trackIdx uint8) (sectors uint8, cyclesPerByte int, size int) {
 	} else if trackIdx >= 25 && trackIdx <= 30 {
 		cpb := cyclesPerByteZone1
 		return zone1Sectors, int(cpb), realTrackSizeBytesZone1
-	} else if trackIdx >= 31 && trackIdx <= 35 {
+	} else if trackIdx >= 31 && trackIdx <= physicalMaxTrack {
 		cpb := cyclesPerByteZone0
 		return zone0Sectors, int(cpb), realTrackSizeBytesZone0
 	}

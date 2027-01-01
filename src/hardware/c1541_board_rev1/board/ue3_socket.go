@@ -144,6 +144,14 @@ func (s *UE3Socket) SetBlockSync(sync bool) {
 	s.evaluate()
 }
 
+// UpdateSOE re-evaluates the combinational UF3C gate when the SOE line (VIA2 CA2) changes.
+func (s *UE3Socket) UpdateSOE() {
+	if s.chip == nil {
+		return
+	}
+	s.evaluate()
+}
+
 // SignalQ receives the counter outputs Q0-Q3.
 func (s *UE3Socket) SignalQ(q uint8) {
 	s.q = q

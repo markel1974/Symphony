@@ -268,4 +268,130 @@ func TestAsyncEmulate(t *testing.T) {
 	// Motor on but spinning up
 	a.SetMotor(true)
 	a.Emulate() // should not panic, motor still spinning up
+
+	// Motor at speed: Emulate performs head move (seek) and vibration decay
+	a.motor.active = true
+	a.motor.spinUp = false
+	a.head.vibrationFactor = 2.0
+	a.head.currentPos = headMinHalfStep
+	a.headPosRequired = headMinHalfStep + 1
+	a.Emulate()
+	if a.head.currentPos != headMinHalfStep+1 {
+		t.Errorf("after Emulate with motor at speed: head.currentPos = %d, want %d", a.head.currentPos, headMinHalfStep+1)
+	}
+	if a.head.vibrationFactor >= 2.0 {
+		t.Errorf("vibrationFactor = %f after Emulate, want < 2.0 (decay)", a.head.vibrationFactor)
+	}
+}
+
+func TestAsyncBitCellClock(t *testing.T) {
+	a := NewAsync(nil, nil, "TEST", 0)
+	d := newStubDisk()
+	d.data = []byte{0x11, 0x22, 0x33, 0x44}
+	d.usable = true
+	a.InsertDisk(d)
+
+	// Motor off: no rotation
+	a.SetMotor(false)
+	a.bitCells = 0
+	for i := 0; i < bitCellsPerByte; i++ {
+		a.BitCellClock()
+	}
+	if d.rotateCalls != 0 {
+		t.Errorf("rotateCalls = %d with motor off, want 0", d.rotateCalls)
+	}
+
+	// Motor spinning up: no rotation
+	a.SetMotor(true)
+	a.motor.spinUp = true
+	for i := 0; i < bitCellsPerByte; i++ {
+		a.BitCellClock()
+	}
+	if d.rotateCalls != 0 {
+		t.Errorf("rotateCalls = %d while spinning up, want 0", d.rotateCalls)
+	}
+
+	// Motor at speed: one byte per bitCellsPerByte cells
+	a.motor.spinUp = false
+	a.bitCells = 0
+	for i := 0; i < bitCellsPerByte; i++ {
+		a.BitCellClock()
+	}
+	if d.rotateCalls != 1 {
+		t.Errorf("rotateCalls = %d after %d bit cells, want 1", d.rotateCalls, bitCellsPerByte)
+	}
+	if d.nextCalls != 1 {
+		t.Errorf("nextCalls = %d after one byte, want 1 (head.ByteTime reads via Next())", d.nextCalls)
+	}
+	if a.bitCells != 0 {
+		t.Errorf("bitCells = %d after a full byte, want 0", a.bitCells)
+	}
+
+	// Another full byte
+	for i := 0; i < bitCellsPerByte; i++ {
+		a.BitCellClock()
+	}
+	if d.rotateCalls != 2 {
+		t.Errorf("rotateCalls = %d after two bytes, want 2", d.rotateCalls)
+	}
+
+	// Partial byte: fewer than bitCellsPerByte cells, no rotation
+	a.bitCells = 0
+	for i := 0; i < bitCellsPerByte-1; i++ {
+		a.BitCellClock()
+	}
+	if d.rotateCalls != 2 {
+		t.Errorf("rotateCalls = %d after partial byte, want 2", d.rotateCalls)
+	}
+	if a.bitCells != bitCellsPerByte-1 {
+		t.Errorf("bitCells = %d, want %d", a.bitCells, bitCellsPerByte-1)
+	}
+}
+
+func TestAsyncDataBit(t *testing.T) {
+	a := NewAsync(nil, nil, "TEST", 0)
+	d := newStubDisk()
+	d.data = []byte{0x80} // MSB first: first cell = 1
+	a.InsertDisk(d)
+
+	// Motor off: no data
+	a.SetMotor(false)
+	if a.DataBit() {
+		t.Error("DataBit() = true with motor off, want false")
+	}
+
+	// Motor spinning up: no data
+	a.SetMotor(true)
+	a.motor.spinUp = true
+	if a.DataBit() {
+		t.Error("DataBit() = true while spinning up, want false")
+	}
+
+	// Motor at speed: reads bit of the byte under the head
+	a.motor.spinUp = false
+	a.bitCells = 0
+	if !a.DataBit() {
+		t.Error("DataBit() = false for 0x80 at bit cell 0, want true")
+	}
+}
+
+func TestAsyncWriteProtected(t *testing.T) {
+	a := NewAsync(nil, nil, "TEST", 0)
+	d := newStubDisk()
+	d.data = make([]byte, 10)
+	d.wp = true
+	a.InsertDisk(d)
+	a.SetWrite(true)
+
+	// Write-protected disk: writes must not reach the disk
+	a.WriteByte(0x55)
+	if d.writeCalls != 0 {
+		t.Errorf("disk.Write() calls = %d on write-protected disk, want 0", d.writeCalls)
+	}
+
+	d.wp = false
+	a.WriteByte(0x55)
+	if d.writeCalls != 1 {
+		t.Errorf("disk.Write() calls = %d on writable disk, want 1", d.writeCalls)
+	}
 }

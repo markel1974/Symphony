@@ -217,18 +217,12 @@ func (m *Board) GetDeviceNumber() uint8 {
 	return m.deviceNumber
 }
 
-// AtnStateChanged handles changes in the ATN signal on the IEC bus and updates internal state accordingly.
-// It triggers the PRB signal on VIA1 and writes to the bank memory if the ATN signal is active.
-// Parameters:
-// - newAtn: Indicates whether the ATN signal is active.
-func (m *Board) AtnStateChanged(newAtn bool) {
+// AtnStateChanged handles changes in the ATN signal on the IEC bus:
+// immediately re-evaluates the hardware ATNA XOR gate on VIA1 Port B; the ATN
+// interrupt itself is generated on VIA1 CA1 (see VIA1Socket.ReadCA1) without
+// touching zero-page RAM directly.
+func (m *Board) AtnStateChanged(_ bool) {
 	m.via1Socket.EmitPRB()
-	if !newAtn {
-		//Interrupt by negative edge of ATN on IEC bus
-		//https://sta.c64.org/cbm1541mem.html
-		m.plaSocket.Write(0x7c, 1)
-		//fmt.Println("ATN", "RECEIVED - WAKE UP")
-	}
 }
 
 func (m *Board) LedActivity(led bool) {
@@ -324,16 +318,19 @@ func (m *Board) rebuildEmulation() ([]func(), error) {
 // SetByteSync receives the !BYTE SYNC line (UF3C output, active low): BYTE READY.
 //
 // HARDWARE BEHAVIOR:
-// The falling edge sets the 6502 overflow flag through the SO pin (the ROM
-// waits with BVC * and clears it with CLV) and, through VIA2 CA1 with Port A
-// latching enabled (ACR = $41), latches the read shift register UD2 (via UC3) into Port A.
-// SOE gating is part of UF3C (see UE3Socket).
+// The falling edge latches UD2 (via UC3) for Port A latched reads and sets the
+// 6502 overflow flag through the SO pin (the ROM waits with BVC * and clears it with CLV).
 func (m *Board) SetByteSync(level bool) {
 	if level {
 		return
 	}
 	m.via2Socket.LatchPortA()
 	m.cpuSocket.SetOverflow()
+}
+
+// SOEChanged re-evaluates the combinational UF3C gate whenever VIA2 CA2 (SOE) changes level.
+func (m *Board) SOEChanged() {
+	m.ue3Socket.UpdateSOE()
 }
 
 // SOEnabled reads the SOE line (VIA2 CA2) for the UF3C gate.

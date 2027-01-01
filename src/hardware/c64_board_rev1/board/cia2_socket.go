@@ -94,10 +94,12 @@ func (w *CIA2Socket) ReadPortB( /* prA */ _ uint8, prB uint8 /* ddrA */, _ uint8
 }
 
 // SignalPRA writes the state of Port A using the given peripheral and direction register values.
+// Pins configured as inputs (DDRA bit = 0) float high into the 7406 open-collector bus drivers,
+// pulling the corresponding IEC lines low on real C64 hardware (relied upon by DDRA-modulated fastloaders such as Spindle).
 func (w *CIA2Socket) SignalPRA(prA uint8) {
 	ddrA := w.selfReadDDRA()
 	w.updateVA(prA, ddrA)
-	w.iecCpuWrite(prA)
+	w.iecCpuWrite(prA | (^ddrA))
 }
 
 // SignalPRB updates the state of port B using the provided peripheral and direction registers.
@@ -108,6 +110,7 @@ func (w *CIA2Socket) SignalPRB(_ uint8) {
 func (w *CIA2Socket) SignalDDRA(ddrA uint8) {
 	prA := w.selfReadPRA()
 	w.updateVA(prA, ddrA)
+	w.iecCpuWrite(prA | (^ddrA))
 }
 
 // SignalDDRB updates the data direction register for port B with the provided parameters.

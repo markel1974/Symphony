@@ -27,6 +27,11 @@ const (
 // BusNum defines the maximum number of peripherals or devices that can be supported by the dispatcher bus system.
 const (
 	BusNum = 32
+
+	// Clock-domain ratio between the PAL C64 host bus (985,248 Hz) and 1 MHz IEC drives (C1541: 16 MHz / 16 = 1,000,000 Hz).
+	palC64ClockHz    = 985_248
+	iecDeviceClockHz = 1_000_000
+	iecExtraClockHz  = iecDeviceClockHz - palC64ClockHz
 )
 
 // Dispatcher represents a hardware communication interface for managing CPU and peripheral interactions.
@@ -37,10 +42,13 @@ type Dispatcher struct {
 	atn             bool
 	cpuPort         uint8
 	cpuBus          uint8
+	peripheralBus   uint8
+	peripheralPrev  uint8
 	peripheralsPort uint8
 	peripheralsData []uint16
 	virtualDrives   []references.IIecDevice
 	emulation       []func()
+	clockAcc        uint32
 }
 
 // NewDispatcher initializes a new Dispatcher instance with the given parent component, factory, and instance number.
@@ -50,6 +58,8 @@ func NewDispatcher(parent references.IComponent, factory references.IComponentFa
 		BaseComponent:   component.NewBaseComponent(),
 		peripheralsData: make([]uint16, BusNum),
 		virtualDrives:   nil,
+		peripheralBus:   0xff,
+		peripheralPrev:  0xff,
 	}
 	c.BaseComponent.Register(factory, parent, Identifier(), instance, c, references.IdIIec(c, label, instance))
 	return c
@@ -83,18 +93,37 @@ func (c *Dispatcher) Internal() bool {
 	return false
 }
 
-// Emulate processes the emulation logic for all virtual drives managed by the Dispatcher, calling each drive's Emulate method.
+// Emulate advances all active 1 MHz IEC peripherals relative to the PAL C64 Phi2 clock (1,000,000 : 985,248)
+// using an exact integer Bresenham accumulator with zero cumulative drift.
+// Peripheral bus writes committed during cycle k become visible to the C64 CPU on cycle k+1,
+// matching the 1-cycle Phi2 + 7406 open-collector propagation symmetry of C64 -> 1541 writes.
 func (c *Dispatcher) Emulate() {
+	c.peripheralPrev = c.peripheralBus
 	l := len(c.emulation)
 	if l == 0 {
 		return
 	}
+	extra := false
+	c.clockAcc += iecExtraClockHz
+	if c.clockAcc >= palC64ClockHz {
+		c.clockAcc -= palC64ClockHz
+		extra = true
+	}
 	if l == 1 {
-		c.emulation[0]()
+		fn := c.emulation[0]
+		fn()
+		if extra {
+			fn()
+		}
 		return
 	}
 	for _, vd := range c.emulation {
 		vd()
+	}
+	if extra {
+		for _, vd := range c.emulation {
+			vd()
+		}
 	}
 }
 
@@ -104,11 +133,15 @@ func (c *Dispatcher) EmulationRequired() bool {
 
 // Reset iterates through all virtual drives and resets those that are in a ready state.
 func (c *Dispatcher) Reset() {
+	c.clockAcc = 0
+	c.peripheralBus = 0xff
+	c.peripheralPrev = 0xff
 	for _, vd := range c.virtualDrives {
 		if vd.Ready() {
 			vd.Reset()
 		}
 	}
+	c.peripheralPrev = c.peripheralBus
 }
 
 // AddPeripheral adds a new peripheral to the dispatcher with the given kind, options, and device Id.
@@ -172,9 +205,9 @@ func (c *Dispatcher) CpuWrite(data uint8) {
 	c.notifyCpuWrite()
 }
 
-// CpuRead returns the current value of the CPU port.
+// CpuRead returns the current value of the CPU port (combining C64's live outputs with the Phi2-registered peripheral bus).
 func (c *Dispatcher) CpuRead() uint8 {
-	return c.cpuPort
+	return c.cpuBus & c.peripheralPrev
 }
 
 // PeripheralRead returns the current value from the peripherals port as a uint8.
@@ -226,13 +259,15 @@ func (c *Dispatcher) buildPeripheralBus(cpuBus uint8, d uint16) uint8 {
 
 // updatePorts updates the state of the CPU and peripherals ports based on the current bus and peripheral data values.
 func (c *Dispatcher) updatePorts() {
-	c.cpuPort = c.cpuBus
+	pCombined := uint8(0xff)
 	for _, vd := range c.virtualDrives {
 		unit := vd.GetDeviceNumber()
 		pData := c.peripheralsData[unit]
 		pBus := c.buildPeripheralBus(c.cpuBus, pData)
-		c.cpuPort &= pBus
+		pCombined &= pBus
 	}
+	c.peripheralBus = pCombined
+	c.cpuPort = c.cpuBus & pCombined
 	bp7 := (c.cpuPort >> 4) & 0x04
 	bp8 := c.cpuPort >> 7
 	bb5 := (c.cpuBus << 3) & cpuClkIn

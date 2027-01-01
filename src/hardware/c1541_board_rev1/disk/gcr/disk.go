@@ -101,7 +101,15 @@ func (g *Disk) Load(image []byte) error {
 		if !track.Valid() {
 			continue
 		}
-		if err := track.Load(image, hLen, id1, id2, getTrackOffset(track.Index())); err != nil {
+		trIdx := track.Index()
+		trOffset := getTrackOffset(trIdx)
+		trEndBytes := (int(trOffset)+int(getTrackSectors(trIdx)))*blockBytesLen + int(hLen)
+		if trIdx > standardMaxTrack && trEndBytes > len(image) {
+			// Standard 35-track image: physical tracks 36-42 exist as unformatted blank media ($00 = no flux).
+			track.allocate()
+			continue
+		}
+		if err := track.Load(image, hLen, id1, id2, trOffset); err != nil {
 			return err
 		}
 	}

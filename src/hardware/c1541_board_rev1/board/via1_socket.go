@@ -86,15 +86,15 @@ func (v *VIA1Socket) ReadPortA() uint8 {
 	return 0xff
 }
 
-// ReadPortB computes the value to return based on the current PRB state, dip switch configuration, and PRB filter rules.
+// ReadPortB computes the external pin levels on VIA1 Port B:
+//   - Bits 0 (DATA IN), 2 (CLK IN), 7 (ATN IN): inverted through UA1 (74LS14), so active-low bus -> 1
+//   - Bits 5-6: device-number DIP jumpers (0 = grounded, 1 = pulled high)
+//   - Bits 1, 3, 4: pulled high when configured as inputs (MOS 6522 uses ORB directly for DDRB=1 output bits)
 func (v *VIA1Socket) ReadPortB() uint8 {
-	prb := v.ReadPRB()
-	//bit 0 - 2 - 7 = 0x85
-	const bits = uint8((1 << 0) | (1 << 2) | (1 << 7))
-	data := v.iec.PeripheralRead()
-	p := (prb | v.dipSwitch) & v.prbFilter
-	ret := (p | data) ^ bits //0x85
-	return ret
+	const iecInMask = uint8((1 << 0) | (1 << 2) | (1 << 7)) // 0x85
+	const pullUpOutPins = uint8((1 << 1) | (1 << 3) | (1 << 4))
+	iecIn := (v.iec.PeripheralRead() ^ iecInMask) & iecInMask
+	return iecIn | v.dipSwitch | pullUpOutPins
 }
 
 // SignalPRA writes data to Peripheral Register A (PRA), performing any necessary updates or signaling based on input values.
@@ -134,9 +134,10 @@ func (v *VIA1Socket) WriteCB2(bool) {
 
 }
 
-// ReadCA1 checks and returns the current state of the CA1 input signal for the VIA1 socket as a boolean value.
+// ReadCA1 returns the inverted IEC ATN IN signal (UA1 74LS14 -> VIA1 CA1):
+// HIGH (true) when the host asserts ATN low on the IEC bus, LOW (false) when ATN is released.
 func (v *VIA1Socket) ReadCA1() bool {
-	return false
+	return (v.iec.PeripheralRead() & 0x80) == 0
 }
 
 // ReadCA2 checks and returns the current state of the CA2 input signal for the VIA1 socket as a boolean value.

@@ -37,9 +37,11 @@ const (
 	// Track 0 is not used on the 1541, so the head starts at half-track 2 (track 1).
 	headMinHalfStep = 2
 
-	// headMaxHalfStep represents the maximum half-track position (track 35, half-track 1).
-	// The 1541 supports 35 tracks (0-35), with half-track positions up to 71.
-	headMaxHalfStep = 71
+	// headMaxHalfStep represents the physical inner mechanical stop at Track 42.0 (even half-track 84).
+	// Diagnostic speed tests (e.g. 1541 Diagnostic Cartridge), 40-track disks, and copy protections
+	// step past Track 35 onto Tracks 36-42 so test/extra writes land on an even physical track
+	// instead of destroying user tracks 1-35 or stopping on odd half-track 71 (35.5).
+	headMaxHalfStep = 84
 
 	// Head movement timing parameters (in microseconds) for accurate seek simulation.
 	// These values model the physical behavior of the stepper motor mechanism.
