@@ -5,21 +5,26 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
+const (
+	busModeNormal uint8 = iota
+	busModeRDYLow
+	busModeAECLow
+)
+
 // Bus connects the CPU to the memory banks and models the RDY and AEC inputs by
-// switching Read/Write: normal, RDY low (a read halts the CPU, writes go through) and
+// switching modes: normal, RDY low (a read halts the CPU, writes go through) and
 // AEC low (bus disconnected). Read returns ok=false when the access did not happen.
 type Bus struct {
 	*component.BaseComponent
 	reflect     *BusReflect
 	status      uint8
+	mode        uint8
 	lastAddr    uint16
 	lastData    uint8
 	haltedRead  bool
 	realRead    func(uint16) uint8
 	realWrite   func(uint16, uint8)
 	setModeHalt func()
-	Read        func(uint16) (uint8, bool) // Read is a function that reads a byte from a specified 16-bit memory address in the CPU's memory bank.
-	Write       func(uint16, uint8)        // Write is a function that writes a byte to a specified 16-bit memory address in the CPU's memory bank.
 }
 
 // NewBus creates the bus and registers its reflection.
@@ -80,44 +85,55 @@ func (i *Bus) ReadDirect(addr uint16) uint8 {
 }
 
 // SetAECLowMode disconnects the bus (AEC low): reads fail, writes are dropped.
+//
+//go:nosplit
 func (i *Bus) SetAECLowMode() {
-	// disconnecting the bus...
-	i.Read = i.readAECLow
-	i.Write = i.writeAECLow
+	i.mode = busModeAECLow
 }
 
 // SetRDYLowMode models RDY low: a read halts the CPU, writes go through.
+//
+//go:nosplit
 func (i *Bus) SetRDYLowMode() {
-	i.Read = i.readBALow
-	i.Write = i.writeNormal
+	i.mode = busModeRDYLow
 }
 
 // SetNormalMode connects reads and writes directly to the banks.
+//
+//go:nosplit
 func (i *Bus) SetNormalMode() {
-	//normal mode
-	i.Read = i.readNormal
-	i.Write = i.writeNormal
+	i.mode = busModeNormal
 }
 
-// readNormal reads the banks.
+// Read accesses the memory banks according to the current RDY/AEC bus mode.
 //
 //go:nosplit
-func (i *Bus) readNormal(addr uint16) (uint8, bool) {
-	data := i.realRead(addr)
-	i.lastAddr = addr
-	i.lastData = data
-	i.haltedRead = false
-	return data, true
+func (i *Bus) Read(addr uint16) (uint8, bool) {
+	if i.mode == busModeNormal {
+		data := i.realRead(addr)
+		i.lastAddr = addr
+		i.lastData = data
+		i.haltedRead = false
+		return data, true
+	}
+	if i.mode == busModeRDYLow {
+		i.lastAddr = addr
+		i.haltedRead = true
+		i.setModeHalt()
+	}
+	return 0, false
 }
 
-// writeNormal writes to the banks and records the Phi2 data bus value.
+// Write writes to the memory banks when AEC is high (both normal and RDY-low modes).
 //
 //go:nosplit
-func (i *Bus) writeNormal(addr uint16, data uint8) {
-	i.lastAddr = addr
-	i.lastData = data
-	i.haltedRead = false
-	i.realWrite(addr, data)
+func (i *Bus) Write(addr uint16, data uint8) {
+	if i.mode != busModeAECLow {
+		i.lastAddr = addr
+		i.lastData = data
+		i.haltedRead = false
+		i.realWrite(addr, data)
+	}
 }
 
 // HaltRead records the address driven by a CPU halted on RDY low and switches to OpHalt.
@@ -127,28 +143,4 @@ func (i *Bus) HaltRead(addr uint16) {
 	i.lastAddr = addr
 	i.haltedRead = true
 	i.setModeHalt()
-}
-
-// readBALow is the read with RDY low (BA low from the VIC-II on the C64): no access,
-// the CPU halts while driving addr on the address bus.
-//
-//go:nosplit
-func (i *Bus) readBALow(addr uint16) (uint8, bool) {
-	i.lastAddr = addr
-	i.haltedRead = true
-	i.setModeHalt()
-	return 0, false
-}
-
-// readAECLow is the read with the bus disconnected: no access (unlike RDY, AEC low does not enter OpHalt).
-//
-//go:nosplit
-func (i *Bus) readAECLow(_ uint16) (uint8, bool) {
-	return 0, false
-}
-
-// writeAECLow is the write with the bus disconnected: dropped.
-//
-//go:nosplit
-func (i *Bus) writeAECLow(_ uint16, _ uint8) {
 }

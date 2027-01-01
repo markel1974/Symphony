@@ -7,6 +7,7 @@ import (
 	"github.com/markel1974/symphony/src/references"
 )
 
+/*
 // IControlUnit is the catalog of micro-ops used by the CPU, pluggable (e.g. a tracing
 // control unit). CreateModeTable/CreateOpTable return the 256-entry tables indexed by
 // opcode: addressing-mode micro-ops (entered after the opcode fetch) and operation
@@ -42,6 +43,8 @@ type IControlUnit interface {
 
 	GetOpBRAnp() func(cpu *CPU)
 }
+
+*/
 
 //https://web.archive.org/web/20221112220344if_/http://archive.6502.org/datasheets/synertek_programming_manual.pdf
 //https://dustlayer.com/c64-architecture
@@ -82,7 +85,7 @@ type CPU struct {
 	opTable    [256]func(*CPU)
 	interrupts *Interrupts
 	bus        *Bus
-	control    IControlUnit
+	control    *ControlUnit
 	label      string
 
 	instOpINI   func(cpu *CPU)

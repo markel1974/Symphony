@@ -295,15 +295,15 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 		0x29, 0x03, // $0439: AND #$03
 		0x09, 0x0c, // $043B: ORA #$0C
 		0x8d, 0x00, 0x1c, // $043D: STA $1C00
-		// Wait ~350ms for spin-up
+		// Wait ~350ms for spin-up (3-level nested loop: Y=7, X=200, inner=50)
 		0xa0, 0x07, // $0440: LDY #$07
 		0xa2, 0xc8, // $0442: LDX #$C8
-		0xa9, 0x32, // $0444: LDA #$32
+		0xa9, 0x32, // $0444: LDA #$32 (inner counter = 50)
 		0x38,       // $0446: SEC
 		0xe9, 0x01, // $0447: SBC #$01
-		0xd0, 0xfb, // $0449: BNE $0446
+		0xd0, 0xfb, // $0449: BNE $0446 (FIX: now jumps back correctly)
 		0xca,       // $044B: DEX
-		0xd0, 0xf5, // $044C: BNE $0444
+		0xd0, 0xf6, // $044C: BNE $0444
 		0x88,       // $044E: DEY
 		0xd0, 0xf0, // $044F: BNE $0442
 		// Step head inward 46 half-steps (from Track 18 -> Track 41, half-track 82 > old limit 71!)
