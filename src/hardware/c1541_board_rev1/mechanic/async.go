@@ -73,9 +73,12 @@ func (j *Async) Setup() error {
 
 // InsertDisk inserts a new disk into the Mechanic, resets its state, and marks the disk as changed. Returns an error if any occurs.
 func (j *Async) InsertDisk(d disk.IDisk) error {
-	j.diskChanged = true
-	j.Reset()
+	if d == nil {
+		d = j.empty
+	}
 	j.disk = d
+	j.Reset()
+	j.diskChanged = true
 	return nil
 }
 
@@ -166,43 +169,26 @@ func (j *Async) HasDisk() bool {
 	return j.disk.Usable()
 }
 
-// WriteProtectionState returns the write protection status as seen on VIA2 Port B bit 4.
+// WriteProtectionState returns the write protection state of the inserted disk as a byte value.
+//
+// It returns 0x10 (bit 4 set) if the currently inserted disk is write-protected, or 0x00 if it is
+// not. If no disk is inserted, it reports the state of the "empty" placeholder disk, which by
+// convention is not write-protected (returns 0x00).
 //
 // HARDWARE BEHAVIOR:
 // The 1541 uses a photocell sensor to detect the write-protect tab on the disk.
 // - Tab covered (write-protected): photocell blocked, signal is LOW (0)
 // - Tab uncovered (not protected): photocell exposed, signal is HIGH (1)
 //
-// However, the VIA2 Port B bit 4 is read through an inverting buffer in the
-// real hardware, so the signal seen by the CPU is INVERTED:
+// The VIA2 Port B bit 4 is read through an inverting buffer in the real hardware, so the signal
+// seen by the CPU is INVERTED with respect to the photocell:
 // - Write-protected: bit 4 = 1 (0x10)
 // - Not protected: bit 4 = 0
 //
-// IMPLEMENTATION NOTE:
-// This implementation has a dual behavior that appears inconsistent:
-// - First call after disk change: returns wp if write-protected (correct)
-// - Subsequent calls: returns wp if NOT write-protected (inverted)
-//
-// This may be intentional to handle some hardware timing or state machine
-// requirement, but it looks like a bug. The behavior should be consistent.
-//
-// Returns:
-//   - 0x10 if the disk is write-protected (on first call after change)
-//   - 0x00 if the disk is not write-protected (on first call after change)
-//   - INVERTED on subsequent calls until disk changes again
+// This method reports the CPU-visible state, and the value is stable across calls.
 func (j *Async) WriteProtectionState() uint8 {
-	const wp = 0x10
-	if !j.diskChanged {
-		// BUG?: This path returns INVERTED logic
-		if !j.disk.WriteProtected() {
-			return wp
-		}
-		return 0
-	}
-	// First call after disk change: correct logic
-	j.diskChanged = false
 	if j.disk.WriteProtected() {
-		return wp
+		return 0x10
 	}
 	return 0
 }

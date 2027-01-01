@@ -156,17 +156,24 @@ func TestSyncWriteProtectionState(t *testing.T) {
 	d.wp = true
 	s.InsertDisk(d)
 
-	// First call after disk change: correct logic (wp -> 0x10)
-	// InsertDisk calls Reset() which clears diskChanged, so set it manually
-	s.diskChanged = true
+	// Write-protected disk: bit 4 set, stable across calls.
 	state := s.WriteProtectionState()
 	if state != 0x10 {
-		t.Errorf("WriteProtectionState() = 0x%02X, want 0x10 (first call)", state)
+		t.Errorf("WriteProtectionState() = 0x%02X, want 0x10 (protected)", state)
+	}
+	state = s.WriteProtectionState()
+	if state != 0x10 {
+		t.Errorf("second WriteProtectionState() = 0x%02X, want 0x10 (protected)", state)
 	}
 
-	// Second call: inverted logic (BUG?)
+	// Not protected: 0, stable across calls.
+	d.wp = false
 	state = s.WriteProtectionState()
 	if state != 0 {
-		t.Errorf("WriteProtectionState() = 0x%02X, want 0x00 (inverted on second call)", state)
+		t.Errorf("WriteProtectionState() = 0x%02X, want 0x00 (not protected)", state)
+	}
+	state = s.WriteProtectionState()
+	if state != 0 {
+		t.Errorf("second WriteProtectionState() = 0x%02X, want 0x00 (not protected)", state)
 	}
 }

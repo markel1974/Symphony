@@ -64,10 +64,11 @@ func TestAsyncInsertRemoveDisk(t *testing.T) {
 	if a.disk != d {
 		t.Error("disk not set correctly after InsertDisk")
 	}
-	// Note: InsertDisk sets diskChanged=true, then Reset() clears it.
-	// diskChanged is only true between InsertDisk and the first WriteProtectionState call.
-	if a.diskChanged {
-		t.Error("diskChanged = true after InsertDisk, want false (Reset clears it)")
+	// InsertDisk sets diskChanged=true AFTER Reset() so that consumers
+	// (e.g. the VIA2 socket) see a disk-change event even though Reset()
+	// itself clears the flag.
+	if !a.diskChanged {
+		t.Error("diskChanged = false after InsertDisk, want true (set after Reset)")
 	}
 
 	err = a.RemoveDisk()
@@ -154,21 +155,27 @@ func TestAsyncWriteProtectionState(t *testing.T) {
 	a := NewAsync(nil, nil, "TEST", 0)
 	d := newStubDisk()
 	d.wp = true
-
-	// InsertDisk calls Reset() which clears diskChanged, so the first call
-	// after InsertDisk is actually the "subsequent calls" path (inverted).
-	// To test the "first call after disk change" path, set diskChanged manually.
 	a.InsertDisk(d)
-	a.diskChanged = true
+
+	// Write-protected disk: bit 4 set, stable across calls.
 	state := a.WriteProtectionState()
 	if state != 0x10 {
-		t.Errorf("WriteProtectionState() = 0x%02X, want 0x10 (write protected, first call)", state)
+		t.Errorf("WriteProtectionState() = 0x%02X, want 0x10 (protected)", state)
+	}
+	state = a.WriteProtectionState()
+	if state != 0x10 {
+		t.Errorf("second WriteProtectionState() = 0x%02X, want 0x10 (protected)", state)
 	}
 
-	// Second call: inverted logic (BUG?)
+	// Not protected: 0, stable across calls.
+	d.wp = false
 	state = a.WriteProtectionState()
 	if state != 0 {
-		t.Errorf("WriteProtectionState() = 0x%02X, want 0x00 (inverted on second call)", state)
+		t.Errorf("WriteProtectionState() = 0x%02X, want 0x00 (not protected)", state)
+	}
+	state = a.WriteProtectionState()
+	if state != 0 {
+		t.Errorf("second WriteProtectionState() = 0x%02X, want 0x00 (not protected)", state)
 	}
 }
 

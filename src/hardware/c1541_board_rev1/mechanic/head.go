@@ -216,7 +216,7 @@ func (h *Head) LoadWriteRegister() {
 //     board (UD2/UC2, UE3, UF3C).
 func (h *Head) ByteTime(disk disk.IDisk) {
 	if h.writing {
-		h.dumpWrite(h.ud3)
+		//h.dumpWrite(h.ud3)
 		disk.Write(h.ud3)
 	}
 	h.readLoaded = false
