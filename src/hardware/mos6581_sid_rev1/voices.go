@@ -82,14 +82,18 @@ func (v *Voices) Compute() (int32, int32) {
 	sumOutputNonFiltered := int32(0)
 	sumOutputFiltered := int32(0)
 
-	var overflows [voiceNumber]bool
-	for idx, voice := range v.voices {
-		overflows[idx] = voice.advancePhase()
+	v0, v1, v2 := v.voices[0], v.voices[1], v.voices[2]
+	ov0 := v0.advancePhase()
+	ov1 := v1.advancePhase()
+	ov2 := v2.advancePhase()
+	if ov0 {
+		v0.applySync()
 	}
-	for idx, voice := range v.voices {
-		if overflows[idx] {
-			voice.applySync()
-		}
+	if ov1 {
+		v1.applySync()
+	}
+	if ov2 {
+		v2.applySync()
 	}
 
 	for idx, voice := range v.voices {

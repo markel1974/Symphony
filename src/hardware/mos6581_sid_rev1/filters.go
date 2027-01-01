@@ -15,7 +15,8 @@ const (
 
 	// ResonanceSize is the 11-bit cutoff table resolution (FC = 0..2047).
 	ResonanceSize        = 1 << 11
-	svfSampleFreq        = float64(SampleFreq)
+	svfOversample        = 2
+	svfSampleFreq        = float64(SampleFreq * svfOversample)
 	filterCalculatorMask = 0x7
 
 	// Measured MOS 6581 (R3/R4AR) S-curve cutoff frequency bounds and Boltzmann parameters.
@@ -70,6 +71,8 @@ func init() {
 }
 
 // padeTanh computes a fast, smooth C^2 rational Padé approximant of tanh(u), clamped cleanly at |u| >= 3.
+//
+//go:nosplit
 func padeTanh(u float64) float64 {
 	if u >= 3.0 {
 		return 1.0
@@ -83,6 +86,8 @@ func padeTanh(u float64) float64 {
 
 // saturate6581 applies strictly passive (|sat(x)| <= |x|) asymmetric NMOS soft saturation
 // to the resonator state, preserving small-signal linearity and unconditional Lyapunov stability.
+//
+//go:nosplit
 func saturate6581(x float64) float64 {
 	if x >= 0 {
 		return svfPosRail * padeTanh(x/svfPosRail)
@@ -90,8 +95,8 @@ func saturate6581(x float64) float64 {
 	return svfNegRail * padeTanh(x/svfNegRail)
 }
 
-// Filters implements a pre-warped Zero-Delay Feedback (trapezoidal TPT) two-integrator-loop
-// State-Variable Filter modeling the analog MOS 6581 multi-mode resonant filter.
+// Filters implements a 2x oversampled pre-warped Zero-Delay Feedback (trapezoidal TPT)
+// two-integrator-loop State-Variable Filter modeling the analog MOS 6581 multi-mode resonant filter.
 type Filters struct {
 	filterType     FilterType
 	filterFreqHigh uint8 // Upper 8 bits of 11-bit FC ($D416)
@@ -103,9 +108,10 @@ type Filters struct {
 	a1, a2, a3 float64
 	c0, c1, c2 float64
 
-	// Analog integrator states.
-	ic1eq float64
-	ic2eq float64
+	// Analog integrator states and previous normalized input for 2x linear interpolation.
+	ic1eq  float64
+	ic2eq  float64
+	prevIn float64
 }
 
 // NewFilters creates and initializes a new MOS 6581 State-Variable Filter instance.
@@ -123,6 +129,7 @@ func (f *Filters) Reset() {
 	f.filterRes = 0
 	f.ic1eq = 0.0
 	f.ic2eq = 0.0
+	f.prevIn = 0.0
 	f.compute()
 }
 
@@ -132,6 +139,8 @@ func (f *Filters) CutoffHz() float64 {
 }
 
 // stepSVF advances the trapezoidal two-integrator loop by one oversampled sub-step and returns the mixed tap output.
+//
+//go:nosplit
 func (f *Filters) stepSVF(v0 float64) float64 {
 	v3 := v0 - f.ic2eq
 	v1 := f.a1*f.ic1eq + f.a2*v3
@@ -141,20 +150,26 @@ func (f *Filters) stepSVF(v0 float64) float64 {
 	return f.c0*v0 + f.c1*v1 + f.c2*v2
 }
 
-// Compute runs the analog-modeled State-Variable Filter continuously on the filtered voice sum
-// and returns the summed output of the currently enabled $D418 filter taps (LP, BP, HP).
+// Compute runs the 2x oversampled analog-modeled State-Variable Filter continuously on the filtered
+// voice sum and returns the decimated output of the currently enabled $D418 filter taps (LP, BP, HP).
+//
+//go:nosplit
 func (f *Filters) Compute(outputFilter int32) float64 {
-	if outputFilter == 0 && math.Abs(f.ic1eq) < 1e-15 && math.Abs(f.ic2eq) < 1e-15 {
+	if outputFilter == 0 && f.prevIn == 0 && math.Abs(f.ic1eq) < 1e-15 && math.Abs(f.ic2eq) < 1e-15 {
 		f.ic1eq = 0
 		f.ic2eq = 0
 		return 0
 	}
 	currIn := float64(outputFilter) * svfInvSignalNorm
-	y := f.stepSVF(currIn)
+	midIn := 0.5 * (f.prevIn + currIn)
+	f.prevIn = currIn
+
+	y0 := f.stepSVF(midIn)
+	y1 := f.stepSVF(currIn)
 	if f.filterType == FilterNone {
 		return 0
 	}
-	return y * svfSignalNorm
+	return 0.5 * (y0 + y1) * svfSignalNorm
 }
 
 // UpdateFreqLow updates the low 3 bits (FC2..FC0) of the 11-bit filter cutoff ($D415).
