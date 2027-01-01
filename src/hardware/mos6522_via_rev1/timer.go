@@ -70,12 +70,16 @@ func (t *Timer) Reset() {
 }
 
 // Load schedules a full 16-bit counter load from the latch on the next Phi2 cycle (inhibiting decrement on that cycle).
+//
+//go:nosplit
 func (t *Timer) Load() {
 	t.loadSignal = true
 	t.loadLowSignal = false
 }
 
 // LoadLow schedules an 8-bit low-byte counter reload from the low latch on the next Phi2 cycle (used by T2 in SR modes 1, 4, 5).
+//
+//go:nosplit
 func (t *Timer) LoadLow() {
 	if !t.loadSignal {
 		t.loadLowSignal = true
@@ -88,11 +92,15 @@ func (t *Timer) Arm() {
 }
 
 // SetArmed sets the one-shot arming latch explicitly.
+//
+//go:nosplit
 func (t *Timer) SetArmed(armed bool) {
 	t.armed = armed
 }
 
 // Armed reports whether the timer's interrupt latch is armed.
+//
+//go:nosplit
 func (t *Timer) Armed() bool {
 	return t.armed
 }
@@ -118,6 +126,8 @@ func (t *Timer) LatchHigh() uint8 {
 }
 
 // SetClockPulse updates the clock pulse input for the current Phi2 cycle.
+//
+//go:nosplit
 func (t *Timer) SetClockPulse(clockPulse bool) {
 	t.clockPulse = clockPulse
 }
@@ -136,6 +146,8 @@ func (t *Timer) SetLatchLow(data uint8) {
 // Emulate executes one Phi2 cycle of the timer.
 // A synchronous load cycle transfers the latch into the counter and inhibits decrement for that Phi2 cycle,
 // producing an exact N+2 Phi2 cycle period (and N+1 negative PB6 pulses in T2 pulse-counting mode).
+//
+//go:nosplit
 func (t *Timer) Emulate() {
 	t.underflow = false
 	t.lowUnderflow = false
@@ -164,11 +176,15 @@ func (t *Timer) Emulate() {
 }
 
 // Underflow returns true if the 16-bit counter wrapped from 0x0000 to 0xffff on the current cycle.
+//
+//go:nosplit
 func (t *Timer) Underflow() bool {
 	return t.underflow
 }
 
 // LowUnderflow returns true if the low 8-bit counter wrapped from 0x00 to 0xff on the current cycle.
+//
+//go:nosplit
 func (t *Timer) LowUnderflow() bool {
 	return t.lowUnderflow
 }

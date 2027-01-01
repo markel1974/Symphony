@@ -232,18 +232,24 @@ func (v *VIA) Reset() {
 }
 
 // setIFR sets one or more interrupt flags in IFR (bits 0..6) and re-evaluates the /IRQ output line.
+//
+//go:nosplit
 func (v *VIA) setIFR(mask uint8) {
 	v.ifr |= mask & ifrMask
 	v.updateIRQ()
 }
 
 // clearIFR clears one or more interrupt flags in IFR (bits 0..6) and re-evaluates the /IRQ output line.
+//
+//go:nosplit
 func (v *VIA) clearIFR(mask uint8) {
 	v.ifr &^= mask & ifrMask
 	v.updateIRQ()
 }
 
 // updateIRQ centrally computes /IRQ = ((IFR & IER & 0x7F) != 0) and notifies the socket on transitions.
+//
+//go:nosplit
 func (v *VIA) updateIRQ() {
 	active := (v.ifr & v.ier & ifrMask) != 0
 	if active == v.irqAsserted {
@@ -262,6 +268,8 @@ func (v *VIA) updateIRQ() {
 }
 
 // effectivePRBOutput returns ORB combined with Timer 1's PB7 output flip-flop when ACR[7]=1.
+//
+//go:nosplit
 func (v *VIA) effectivePRBOutput() uint8 {
 	out := v.prb
 	if (v.acr & acrT1PB7Enable) != 0 {
@@ -274,6 +282,7 @@ func (v *VIA) effectivePRBOutput() uint8 {
 	return out
 }
 
+//go:nosplit
 func (v *VIA) signalEffectivePRB() {
 	if v.socketSignalPRB != nil {
 		v.socketSignalPRB(v.effectivePRBOutput())
@@ -301,22 +310,18 @@ func (v *VIA) WriteByte(addr uint16, data uint8) {
 //go:nosplit
 func (v *VIA) Emulate() {
 	extCB1Rising := v.stepControlLines()
-
-	// Always sample PB6 every Phi2 cycle so switching ACR[5] from Phi2 to PB6 mode never sees stale lastPB6 state.
-	currentPB6 := false
+	// Always sample PB6 every Phi2 cycle when bound so switching ACR[5] from Phi2 to PB6 mode never sees stale lastPB6 state.
+	pb6Falling := false
 	if v.socketReadPB6 != nil {
-		currentPB6 = v.socketReadPB6()
+		currentPB6 := v.socketReadPB6()
+		pb6Falling = v.lastPB6 && !currentPB6
+		v.lastPB6 = currentPB6
 	}
-	pb6Falling := v.lastPB6 && !currentPB6
-	v.lastPB6 = currentPB6
-
 	// Timer 2 clock selection: Phi2 (ACR[5]=0) or falling edge on PB6 (ACR[5]=1).
 	t2ClockPulse := (v.acr&acrT2PulsePB6) == 0 || pb6Falling
 	v.timer2.SetClockPulse(t2ClockPulse)
-
 	v.timer1.Emulate()
 	v.timer2.Emulate()
-
 	// Timer 1 underflow handling.
 	if v.timer1.Underflow() {
 		freeRun := (v.acr & acrT1FreeRun) != 0
@@ -337,13 +342,11 @@ func (v *VIA) Emulate() {
 			v.setIFR(ifrT1)
 		}
 	}
-
 	// Timer 2 16-bit one-shot underflow handling (fires once per T2C-H write).
 	if v.timer2.Underflow() && v.timer2.Armed() {
 		v.timer2.SetArmed(false)
 		v.setIFR(ifrT2)
 	}
-
 	// Shift Register & T2 8-bit low-byte rate generator.
 	srMode := v.srMode()
 	t2LowTick := false

@@ -13,31 +13,43 @@ const (
 )
 
 // isC2OutputMode reports whether mode configures a C2 control line as an output.
+//
+//go:nosplit
 func isC2OutputMode(mode uint8) bool {
 	return (mode & 0x04) != 0
 }
 
 // isC2IndependentMode reports whether mode configures C2 as an independent interrupt input.
+//
+//go:nosplit
 func isC2IndependentMode(mode uint8) bool {
 	return mode == pcrC2InNegIndependent || mode == pcrC2InPosIndependent
 }
 
 // ca2Mode returns the CA2 control mode encoded in PCR bits 1 through 3.
+//
+//go:nosplit
 func (v *VIA) ca2Mode() uint8 {
 	return (v.pcr >> 1) & 0x07
 }
 
 // cb2Mode returns the CB2 control mode encoded in PCR bits 7-5.
+//
+//go:nosplit
 func (v *VIA) cb2Mode() uint8 {
 	return (v.pcr >> 5) & 0x07
 }
 
 // srMode returns the shift register mode encoded in ACR bits 4:2.
+//
+//go:nosplit
 func (v *VIA) srMode() uint8 {
 	return (v.acr >> 2) & 0x07
 }
 
 // driveCA2 sets the CA2 output level and notifies the socket writer when present.
+//
+//go:nosplit
 func (v *VIA) driveCA2(level bool) {
 	v.ca2Out = level
 	if v.socketWriteCA2 != nil {
@@ -46,6 +58,8 @@ func (v *VIA) driveCA2(level bool) {
 }
 
 // driveCB2 sets the CB2 output level and notifies the attached socket writer when present.
+//
+//go:nosplit
 func (v *VIA) driveCB2(level bool) {
 	v.cb2Out = level
 	if v.socketWriteCB2 != nil {
@@ -151,6 +165,8 @@ func (v *VIA) onPortBHandshakeAccess(isWrite bool) {
 }
 
 // readPortAPins computes the live electrical pad level on Port A (ORA outputs combined with external input pins).
+//
+//go:nosplit
 func (v *VIA) readPortAPins() uint8 {
 	extA := uint8(0xff)
 	if v.socketReadPortA != nil {
@@ -170,6 +186,8 @@ func (v *VIA) ReadPortAValue() uint8 {
 }
 
 // readExternalPortB fetches the live external pin levels on Port B.
+//
+//go:nosplit
 func (v *VIA) readExternalPortB() uint8 {
 	if v.socketReadPortB != nil {
 		return v.socketReadPortB()
@@ -197,8 +215,10 @@ func (v *VIA) readPortBValue() uint8 {
 }
 
 // stepControlLines processes 1-cycle CA2/CB2 pulse restoration, samples CA1/CA2/CB1/CB2 edges once per Phi2 cycle,
-// updates transparent/latched Port A & B input latches, restores handshake outputs on active C1 edges,
+// updates Port A & B input latches on active edges when latching is enabled, restores handshake outputs on active C1 edges,
 // and returns whether an external CB1 rising edge occurred during this cycle (for SR external clock modes 3 & 7).
+//
+//go:nosplit
 func (v *VIA) stepControlLines() bool {
 	// Complete any 1-cycle Phi2 pulse output started on the previous cycle.
 	if v.ca2PulsePending {
@@ -223,9 +243,8 @@ func (v *VIA) stepControlLines() bool {
 	ca1Falling := !currentCA1 && v.lastCA1
 	v.lastCA1 = currentCA1
 
-	ca1ActiveEdge := ((v.pcr&bit0) == 0 && ca1Falling) || ((v.pcr&bit0) != 0 && ca1Rising)
-	if ca1ActiveEdge {
-		// Capture Port A pads on the active CA1 edge only if the latch is not already frozen by an unread CA1 flag.
+	if ((v.pcr&bit0) == 0 && ca1Falling) || ((v.pcr&bit0) != 0 && ca1Rising) {
+		// Capture Port A pads on the active CA1 edge only if latching is enabled and not already frozen by an unread CA1 flag.
 		if (v.acr&acrPALatch) != 0 && (v.ifr&ifrCA1) == 0 {
 			v.iraLatch = v.readPortAPins()
 		}
@@ -234,30 +253,30 @@ func (v *VIA) stepControlLines() bool {
 			v.driveCA2(true)
 		}
 	} else if (v.acr&acrPALatch) == 0 || (v.ifr&ifrCA1) == 0 {
+		// While the latch is transparent (ACR[0]=0) or not frozen by an unread CA1 flag,
+		// keep tracking the live Port A pad levels so a subsequent read sees them.
 		v.iraLatch = v.readPortAPins()
 	}
 
 	// CA2 (when configured as input, PCR[3] = 0)
-	currentCA2 := false
 	if v.socketReadCA2 != nil {
-		currentCA2 = v.socketReadCA2()
-	}
-	ca2Rising := currentCA2 && !v.lastCA2
-	ca2Falling := !currentCA2 && v.lastCA2
-	v.lastCA2 = currentCA2
+		currentCA2 := v.socketReadCA2()
+		ca2Rising := currentCA2 && !v.lastCA2
+		ca2Falling := !currentCA2 && v.lastCA2
+		v.lastCA2 = currentCA2
 
-	if ca2Mode := v.ca2Mode(); !isC2OutputMode(ca2Mode) {
-		ca2PosEdge := (ca2Mode & 0x02) != 0
-		if (!ca2PosEdge && ca2Falling) || (ca2PosEdge && ca2Rising) {
-			v.setIFR(ifrCA2)
+		if ca2Mode := v.ca2Mode(); !isC2OutputMode(ca2Mode) {
+			ca2PosEdge := (ca2Mode & 0x02) != 0
+			if (!ca2PosEdge && ca2Falling) || (ca2PosEdge && ca2Rising) {
+				v.setIFR(ifrCA2)
+			}
 		}
 	}
 
 	// CB1
 	srMode := v.srMode()
-	cb1Internal := IsInternalClockMode(srMode)
 	extCB1Rising := false
-	if !cb1Internal {
+	if !IsInternalClockMode(srMode) {
 		currentCB1 := false
 		if v.socketReadCB1 != nil {
 			currentCB1 = v.socketReadCB1()
@@ -267,8 +286,7 @@ func (v *VIA) stepControlLines() bool {
 		v.lastCB1 = currentCB1
 		extCB1Rising = cb1Rising
 
-		cb1ActiveEdge := ((v.pcr&bit4) == 0 && cb1Falling) || ((v.pcr&bit4) != 0 && cb1Rising)
-		if cb1ActiveEdge {
+		if ((v.pcr&bit4) == 0 && cb1Falling) || ((v.pcr&bit4) != 0 && cb1Rising) {
 			if (v.acr&acrPBLatch) != 0 && (v.ifr&ifrCB1) == 0 {
 				v.irbLatch = v.readExternalPortB()
 			}
@@ -277,30 +295,32 @@ func (v *VIA) stepControlLines() bool {
 				v.driveCB2(true)
 			}
 		} else if (v.acr&acrPBLatch) == 0 || (v.ifr&ifrCB1) == 0 {
+			// While the latch is transparent (ACR[1]=0) or not frozen by an unread CB1 flag,
+			// keep tracking the live Port B external pin levels so a subsequent read sees them.
 			v.irbLatch = v.readExternalPortB()
 		}
 	} else {
 		// While CB1 is driven internally by the Shift Register clock generator, keep lastCB1 tracking the internal pad level.
 		v.lastCB1 = v.shiftRegister.cb1Out
+		// Keep the Port B input latch transparent while not frozen, mirroring the external-mode behaviour.
 		if (v.acr&acrPBLatch) == 0 || (v.ifr&ifrCB1) == 0 {
 			v.irbLatch = v.readExternalPortB()
 		}
 	}
 
 	// CB2 (when SR is disabled and PCR[7] = 0 configures CB2 as input)
-	currentCB2 := false
 	if v.socketReadCB2 != nil {
-		currentCB2 = v.socketReadCB2()
-	}
-	cb2Rising := currentCB2 && !v.lastCB2
-	cb2Falling := !currentCB2 && v.lastCB2
-	v.lastCB2 = currentCB2
+		currentCB2 := v.socketReadCB2()
+		cb2Rising := currentCB2 && !v.lastCB2
+		cb2Falling := !currentCB2 && v.lastCB2
+		v.lastCB2 = currentCB2
 
-	if srMode == srModeDisabled {
-		if cb2Mode := v.cb2Mode(); !isC2OutputMode(cb2Mode) {
-			cb2PosEdge := (cb2Mode & 0x02) != 0
-			if (!cb2PosEdge && cb2Falling) || (cb2PosEdge && cb2Rising) {
-				v.setIFR(ifrCB2)
+		if srMode == srModeDisabled {
+			if cb2Mode := v.cb2Mode(); !isC2OutputMode(cb2Mode) {
+				cb2PosEdge := (cb2Mode & 0x02) != 0
+				if (!cb2PosEdge && cb2Falling) || (cb2PosEdge && cb2Rising) {
+					v.setIFR(ifrCB2)
+				}
 			}
 		}
 	}

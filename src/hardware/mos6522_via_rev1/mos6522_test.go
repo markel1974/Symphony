@@ -762,3 +762,146 @@ func TestCB1InternalToExternalModeTransition(t *testing.T) {
 		t.Fatalf("spurious external CB1 rising edge shifted %d bits on mode switch, want 0", via.shiftRegister.shiftCounter)
 	}
 }
+
+// TestPortATransparentLatchTracksLivePins verifies that, while input latching is disabled (ACR[0]=0),
+// the internal Port A latch keeps tracking the live external pad levels across Phi2 cycles, so a read
+// reflects pin changes that happened in earlier cycles (not just in the same cycle as the read).
+// This is the transparent-latch behaviour restored in stepControlLines().
+func TestPortATransparentLatchTracksLivePins(t *testing.T) {
+	via, sock := newTestVIA(t)
+
+	via.WriteByte(0x03, 0x00) // DDRA = 0x00 (all inputs)
+	via.WriteByte(0x0b, 0x00) // ACR[0]=0: latching disabled -> transparent latch
+	via.WriteByte(0x0c, 0x00) // PCR: CA1 active on falling edge (no edge will be generated here)
+
+	// Drive live pins and step a Phi2 cycle so the transparent latch refreshes via stepControlLines().
+	sock.portAIn = 0x3c
+	via.Emulate()
+
+	// Change pins again, step another cycle WITHOUT reading, then read: the latch must have
+	// been refreshed by the Emulate() calls, not only by the read itself.
+	sock.portAIn = 0x96
+	via.Emulate()
+	via.Emulate()
+
+	// Read $0F: even if the read path did not refresh, the latch already tracked 0x96.
+	if got := via.ReadByte(0x0f); got != 0x96 {
+		t.Fatalf("transparent Port A read = 0x%02X, want 0x96 (live pins)", got)
+	}
+
+	// Confirm the latch is genuinely updated by stepControlLines(): change pins, step a cycle,
+	// then peek the internal latch directly (without a read that could mask the refresh).
+	sock.portAIn = 0x5a
+	via.Emulate()
+	if via.iraLatch != 0x5a {
+		t.Fatalf("iraLatch after Emulate() = 0x%02X, want 0x5a (transparent latch must track live pins)", via.iraLatch)
+	}
+}
+
+// TestPortBTransparentLatchTracksLivePins verifies that, while input latching is disabled (ACR[1]=0),
+// the internal Port B latch keeps tracking the live external pad levels across Phi2 cycles in
+// external-CB1 mode. This mirrors TestPortATransparentLatchTracksLivePins for the Port B path.
+func TestPortBTransparentLatchTracksLivePins(t *testing.T) {
+	via, sock := newTestVIA(t)
+
+	via.WriteByte(0x02, 0x00) // DDRB = 0x00 (all inputs)
+	via.WriteByte(0x0b, 0x00) // ACR[1]=0: latching disabled -> transparent latch
+	via.WriteByte(0x0c, 0x00) // PCR: CB1 active on falling edge; SR disabled (external CB1 mode)
+
+	// Drive live pins and step a Phi2 cycle so the transparent latch refreshes via stepControlLines().
+	sock.portBIn = 0x3c
+	via.Emulate()
+
+	// Change pins, step a cycle WITHOUT reading, then peek the internal latch directly.
+	sock.portBIn = 0x96
+	via.Emulate()
+	via.Emulate()
+	if via.irbLatch != 0x96 {
+		t.Fatalf("irbLatch after Emulate() = 0x%02X, want 0x96 (transparent latch must track live pins)", via.irbLatch)
+	}
+
+	// A read must reflect the tracked value.
+	sock.portBIn = 0x5a
+	via.Emulate()
+	if got := via.ReadByte(0x00); got != 0x5a {
+		t.Fatalf("transparent Port B read ($00) = 0x%02X, want 0x5a (live pins)", got)
+	}
+}
+
+// TestPortBFrozenLatchNotRefreshedByLivePins verifies the complementary behaviour: when latching is
+// enabled (ACR[1]=1) and an unread CB1 flag freezes the latch (IFR[CB1]=1), live Port B pin changes
+// must NOT leak into irbLatch via stepControlLines(). The frozen value must survive across cycles.
+func TestPortBFrozenLatchNotRefreshedByLivePins(t *testing.T) {
+	via, sock := newTestVIA(t)
+
+	via.WriteByte(0x02, 0x00)       // DDRB = 0x00 (all inputs)
+	via.WriteByte(0x0b, acrPBLatch) // ACR[1]=1: latching enabled
+	via.WriteByte(0x0c, 0x00)       // CB1 active on falling edge
+
+	// Active falling edge latches 0x42 and sets IFR[CB1] (freezing the latch).
+	sock.portBIn = 0x42
+	sock.cb1In = false
+	via.Emulate()
+	if (via.ReadByte(0x0d) & ifrCB1) == 0 {
+		t.Fatalf("expected IFR[CB1] set after active CB1 edge")
+	}
+
+	// With the latch frozen, live pin changes plus several Phi2 cycles must NOT touch irbLatch.
+	sock.portBIn = 0xc3
+	via.Emulate()
+	via.Emulate()
+	if via.irbLatch != 0x42 {
+		t.Fatalf("irbLatch = 0x%02X while frozen, want 0x42 (frozen latch must ignore live pins)", via.irbLatch)
+	}
+	// A read must still return the frozen value.
+	if got := via.ReadByte(0x00); got != 0x42 {
+		t.Fatalf("IRB ($00) while frozen = 0x%02X, want 0x42", got)
+	}
+	// Reading $00 cleared IFR[CB1]; now the latch unfreezes and must track live pins again.
+	sock.portBIn = 0x7e
+	via.Emulate()
+	if via.irbLatch != 0x7e {
+		t.Fatalf("irbLatch = 0x%02X after unfreeze, want 0x7e (live pins)", via.irbLatch)
+	}
+}
+
+// TestPortAIndependentLatchFreezeUnfreeze verifies that the CA1-independent-interrupt variant
+// (PCR bit 0 = 1) still freezes the Port A latch on the active edge and that the transparent
+// refresh resumes only after IFR[CA1] is cleared.
+func TestPortAIndependentLatchFreezeUnfreeze(t *testing.T) {
+	via, sock := newTestVIA(t)
+
+	via.WriteByte(0x03, 0x00)       // DDRA = 0x00 (all inputs)
+	via.WriteByte(0x0b, acrPALatch) // ACR[0]=1: latching enabled
+	// PCR bit 0 = 1 -> CA1 active on RISING edge. Keep CA2 as input so $01 read does not handshake.
+	via.WriteByte(0x0c, 0x01)
+
+	// Start CA1 LOW so the subsequent HIGH is a genuine rising edge (newTestVIA/Reset leave CA1 HIGH).
+	sock.ca1 = false
+	sock.portAIn = 0x11
+	via.Emulate() // transparent: latch tracks 0x11
+
+	// Rising edge on CA1 latches 0x22 and sets IFR[CA1].
+	sock.portAIn = 0x22
+	sock.ca1 = true
+	via.Emulate()
+	if (via.ReadByte(0x0d) & ifrCA1) == 0 {
+		t.Fatalf("expected IFR[CA1] set after rising CA1 edge")
+	}
+
+	// Frozen: live changes + cycles must not update the latch.
+	sock.portAIn = 0x88
+	via.Emulate()
+	via.Emulate()
+	if via.iraLatch != 0x22 {
+		t.Fatalf("iraLatch = 0x%02X while frozen, want 0x22", via.iraLatch)
+	}
+
+	// Clear IFR[CA1] (independent mode: $01 read does NOT clear it, so clear via $0D write).
+	via.WriteByte(0x0d, ifrCA1)
+	sock.portAIn = 0x99
+	via.Emulate()
+	if via.iraLatch != 0x99 {
+		t.Fatalf("iraLatch = 0x%02X after unfreeze, want 0x99 (live pins)", via.iraLatch)
+	}
+}

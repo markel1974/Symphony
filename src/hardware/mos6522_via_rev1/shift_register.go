@@ -102,6 +102,8 @@ func (s *ShiftRegister) Set(data uint8) {
 }
 
 // IsInternalClockMode reports whether srMode drives CB1 internally (modes 1, 2, 4, 5, 6).
+//
+//go:nosplit
 func IsInternalClockMode(srMode uint8) bool {
 	switch srMode {
 	case srModeInT2, srModeInPhi2, srModeOutFreeRunT2, srModeOutT2, srModeOutPhi2:
@@ -112,6 +114,8 @@ func IsInternalClockMode(srMode uint8) bool {
 }
 
 // IsT2ClockMode reports whether srMode uses Timer 2's 8-bit low counter as its shift rate (modes 1, 4, 5).
+//
+//go:nosplit
 func IsT2ClockMode(srMode uint8) bool {
 	return srMode == srModeInT2 || srMode == srModeOutFreeRunT2 || srMode == srModeOutT2
 }
@@ -169,6 +173,8 @@ func (s *ShiftRegister) OnModeChange(oldMode, newMode uint8) {
 // Step advances the shift register according to srMode and the current cycle's clock sources.
 // Returns true when an 8-bit transfer completes and IFR bit 2 (SR interrupt flag) must be set.
 // Note: Mode 4 (free-running shift out at T2 rate) recirculates continuously and never asserts IFR bit 2.
+//
+//go:nosplit
 func (s *ShiftRegister) Step(srMode uint8, t2LowTick bool, extCB1Rising bool) bool {
 	if srMode == srModeDisabled {
 		return false
@@ -257,6 +263,7 @@ func (s *ShiftRegister) Handle(shiftIn bool) bool {
 	return s.shiftCounter == 8
 }
 
+//go:nosplit
 func (s *ShiftRegister) shiftBitIn() {
 	inBit := uint8(0)
 	if s.readCB2 != nil && s.readCB2() {
@@ -265,6 +272,7 @@ func (s *ShiftRegister) shiftBitIn() {
 	s.sr = (s.sr << 1) | inBit
 }
 
+//go:nosplit
 func (s *ShiftRegister) shiftBitOut() {
 	msb := (s.sr & 0x80) != 0
 	// On MOS 6522 silicon (Fig. 17), all shift-out modes recirculate SR[7] back into SR[0].
