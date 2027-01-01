@@ -200,15 +200,16 @@ func (b *BordersUnit) flipFlopAt(p int) uint8 {
 	return b.horizontalFlipFlop
 }
 
-// draw outputs the border over the pixels [p0, p1) of the column of this
+// draw4 outputs the border over the pixels [p0, p1) of the column of this
 // cycle where the main border flip-flop is set. The pixels carry $D020 into
 // the color resolution stage of the beam.
 //
 //go:nosplit
-func (b *BordersUnit) draw(p0, p1 int) {
+func (b *BordersUnit) draw4(p0 int) {
 	if b.column < 0 {
 		return
 	}
+	p1 := p0 + 4
 	base := b.column * borderWidth
 	c := sourced(srcEC, b.ec)
 	for p := p0; p < p1; p++ {
@@ -223,7 +224,7 @@ func (b *BordersUnit) draw(p0, p1 int) {
 //
 //go:nosplit
 func (b *BordersUnit) DrawColumn() {
-	b.draw(0, phase2Pixel)
+	b.draw4(0)
 }
 
 // Phase2 outputs the φ2 half (pixels 4-7) of the border column of the cycle,
@@ -233,7 +234,7 @@ func (b *BordersUnit) DrawColumn() {
 //
 //go:nosplit
 func (b *BordersUnit) Phase2() {
-	b.draw(phase2Pixel, borderWidth)
+	b.draw4(phase2Pixel)
 }
 
 // UpdateVerticalFlipFlop updates the vertical border flip-flop state based on the current raster Y coordinate and control flags.
