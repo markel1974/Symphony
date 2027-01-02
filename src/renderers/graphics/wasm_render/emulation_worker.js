@@ -128,7 +128,9 @@ async function initWorker(config) {
         _wasmInstance = result.instance;
 
         // Esegui il modulo Go
-        _go.run(_wasmInstance);
+        _go.run(_wasmInstance).catch(err => {
+            self.postMessage({ type: 'error', data: 'Go runtime error: ' + err.message });
+        });
 
         // Aspetta che le funzioni siano registrate
         await waitForFunctions();
