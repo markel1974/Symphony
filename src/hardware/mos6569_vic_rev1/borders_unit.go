@@ -209,37 +209,36 @@ func (b *BordersUnit) flipFlopAt(p int) uint8 {
 	return b.horizontalFlipFlop
 }
 
+func (b *BordersUnit) getMask(p0 int) uint8 {
+	mask := b.flipFlopAt(p0) | (b.flipFlopAt(p0+1) << 1) | (b.flipFlopAt(p0+2) << 2) | (b.flipFlopAt(p0+3) << 3)
+	return mask
+}
+
 // draw4 outputs the border over the pixels [p0, p1) of the column of this
 // cycle where the main border flip-flop is set. The pixels carry $D020 into
 // the color resolution stage of the beam.
 //
 //go:nosplit
-func (b *BordersUnit) draw4(p0 int) {
-	if b.column < 0 {
-		return
-	}
-	mask := b.flipFlopAt(p0) | (b.flipFlopAt(p0+1) << 1) | (b.flipFlopAt(p0+2) << 2) | (b.flipFlopAt(p0+3) << 3)
-	if mask == 0 { // FAST: bordo completamente aperto
-		return
-	}
+func (b *BordersUnit) draw(mask uint8, p0 int) {
 	base := b.column * borderWidth
+	offset := base + p0
 	c := Sourced(srcEC, b.ec)
 	if mask == 0xf { // FAST: bordo completamente chiuso
-		b.beam.Draw4(base+p0, c, c, c, c)
+		b.beam.Draw4(offset, c, c, c, c)
 		return
 	}
 	// SLOW: transizione di bordo (solo 1..3 pixel attivi)
 	if mask&1 != 0 {
-		b.beam.Draw(base+p0, c)
+		b.beam.Draw(offset, c)
 	}
 	if mask&2 != 0 {
-		b.beam.Draw(base+p0+1, c)
+		b.beam.Draw(offset+1, c)
 	}
 	if mask&4 != 0 {
-		b.beam.Draw(base+p0+2, c)
+		b.beam.Draw(offset+2, c)
 	}
 	if mask&8 != 0 {
-		b.beam.Draw(base+p0+3, c)
+		b.beam.Draw(offset+3, c)
 	}
 }
 
@@ -248,7 +247,12 @@ func (b *BordersUnit) draw4(p0 int) {
 //
 //go:nosplit
 func (b *BordersUnit) DrawColumn() {
-	b.draw4(0)
+	if b.column < 0 {
+		return
+	}
+	if mask := b.getMask(0); mask > 0 {
+		b.draw(mask, 0)
+	}
 }
 
 // Phase2 outputs the φ2 half (pixels 4-7) of the border column of the cycle,
@@ -258,14 +262,19 @@ func (b *BordersUnit) DrawColumn() {
 //
 //go:nosplit
 func (b *BordersUnit) Phase2() {
-	b.draw4(phase2Pixel)
+	if b.column < 0 {
+		return
+	}
+	if mask := b.getMask(phase2Pixel); mask > 0 {
+		b.draw(mask, phase2Pixel)
+	}
 }
 
 // UpdateVerticalFlipFlop updates the vertical border flip-flop state based on the current raster Y coordinate and control flags.
 //
 //go:nosplit
 func (b *BordersUnit) UpdateVerticalFlipFlop(rasterY uint16) {
-	// 3.9. The border unit: vertical border comparators are active every cycle.
+	// The border unit: vertical border comparators are active every cycle.
 	if b.dyBottom == rasterY {
 		b.verticalFlipFlop = 1
 	} else if b.dyTop == rasterY && b.den {
