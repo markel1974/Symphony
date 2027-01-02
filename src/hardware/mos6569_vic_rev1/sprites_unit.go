@@ -754,34 +754,36 @@ func (sp *SpritesUnit) computeColumnXMatch(wrap bool, x0 int) uint8 {
 	if cand == 0 {
 		return 0
 	}
-	t := sp.column
-	var xMatch uint8
+	var minX int
+	window := uint(characterPixelWidth)
 	if wrap {
-		wrapBase := sp.xLimit - int(spritesNumber)
-		for m := cand; m != 0; m &= m - 1 {
-			sNum := uint8(mathbits.TrailingZeros8(m))
-			rawX := int(sp.mXx[sNum])
-			if rawX < sp.xLimit {
-				pos := rawX - wrapBase
-				if uint(pos-x0) < characterPixelWidth {
-					t.xPos[sNum&spritesMask] = pos
-					xMatch |= m & -m
-				}
+		minX = sp.xLimit - int(spritesNumber) + x0
+		// If the window exceeds xLimit (e.g. when x0 > 0), reduce the valid width
+		if rem := sp.xLimit - minX; rem < characterPixelWidth {
+			if rem <= 0 {
+				return 0
 			}
+			window = uint(rem)
 		}
-		return xMatch
+	} else {
+		minX = x0 - int(spritesNumber)
 	}
-	for m := cand; m != 0; m &= m - 1 {
-		sNum := uint8(mathbits.TrailingZeros8(m))
-		rawX := int(sp.mXx[sNum])
-		if rawX < sp.xLimit {
-			pos := rawX + int(spritesNumber)
-			if uint(pos-x0) < characterPixelWidth {
-				t.xPos[sNum&spritesMask] = pos
-				xMatch |= m & -m
-			}
+
+	xPos := &sp.column.xPos
+	mXx := &sp.mXx
+	var xMatch uint8
+
+	for m := cand; m != 0; {
+		bit := m & -m
+		m ^= bit
+		sNum := uint8(mathbits.TrailingZeros8(bit))
+		offset := int(mXx[sNum]) - minX
+		if uint(offset) < window {
+			xPos[sNum] = x0 + offset
+			xMatch |= bit
 		}
 	}
+
 	return xMatch
 }
 
