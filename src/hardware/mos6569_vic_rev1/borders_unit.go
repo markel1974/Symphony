@@ -224,14 +224,10 @@ func (b *BordersUnit) drawPhi1() {
 	if ff == 0 {
 		return
 	}
-	offset := b.column << 3
+	offset := b.column * borderWidth
 	c := Sourced(srcEC, b.ec)
 	beam := b.beam
-	if offset <= beam.lineWidth-4 && offset >= beam.resolved {
-		beam.pixels32[(uint(offset)&pixelsMask)>>2] = uint32(c) * 0x01010101
-		if end := offset + 4; end > beam.drawnEnd {
-			beam.drawnEnd = end
-		}
+	if beam.UpdatePixels(offset, c) {
 		return
 	}
 	beam.Draw4(offset, c, c, c, c)
@@ -250,7 +246,7 @@ func (b *BordersUnit) drawPhi2() {
 	if !ffBefore && !ffMain {
 		return
 	}
-	offset := (b.column << 3) + phase2Pixel
+	offset := b.column*borderWidth + phase2Pixel
 	c := Sourced(srcEC, b.ec)
 	beam := b.beam
 	if ffBefore != ffMain {
@@ -263,11 +259,7 @@ func (b *BordersUnit) drawPhi2() {
 		}
 		return
 	}
-	if offset <= beam.lineWidth-4 && offset >= beam.resolved {
-		beam.pixels32[(uint(offset)&pixelsMask)>>2] = uint32(c) * 0x01010101
-		if end := offset + 4; end > beam.drawnEnd {
-			beam.drawnEnd = end
-		}
+	if beam.UpdatePixels(offset, c) {
 		return
 	}
 	beam.Draw4(offset, c, c, c, c)

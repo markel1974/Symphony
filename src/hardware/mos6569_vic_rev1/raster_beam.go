@@ -266,6 +266,20 @@ func (s *RasterBeam) SetColorRegister(src uint8, data uint8) {
 	}
 }
 
+// UpdatePixels sets 4 4-byte-aligned pixels starting at offset to uniform color c when fast-path conditions hold.
+//
+//go:nosplit
+func (s *RasterBeam) UpdatePixels(offset int, c uint8) bool {
+	if (offset&3) == 0 && offset <= s.lineWidth-4 && offset >= s.resolved {
+		s.pixels32[(uint(offset)&pixelsMask)>>2] = uint32(c) * 0x01010101
+		if end := offset + 4; end > s.drawnEnd {
+			s.drawnEnd = end
+		}
+		return true
+	}
+	return false
+}
+
 // Draw sets the pixel at GetOffset to color (source in the high nibble).
 //
 //go:nosplit
