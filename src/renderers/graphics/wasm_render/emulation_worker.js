@@ -14,9 +14,12 @@ let _getDisplayHeightFunction = null;
 let _keyPressedFunction = null;
 let _keyReleasedFunction = null;
 
-
-
 let _isInitialized = false;
+let _wasmSurfaceView = null;
+let _lastSurfacePtr = 0;
+let _lastSurfaceLen = 0;
+let _lastAudioWasmBuffer = null;
+const _audioViewsCache = new Map();
 
 const _videoPool = [];
 const _audioPool = [];
@@ -83,10 +86,6 @@ self.onmessage = async function(e) {
     }
 };
 
-let _wasmSurfaceView = null;
-let _lastSurfacePtr = 0;
-let _lastSurfaceLen = 0;
-
 function getWasmSurfaceView() {
     const ptr = _getSurfacePointerFunction();
     const len = _getSurfaceLenFunction();
@@ -97,9 +96,6 @@ function getWasmSurfaceView() {
     }
     return _wasmSurfaceView;
 }
-
-let _lastAudioWasmBuffer = null;
-const _audioViewsCache = new Map();
 
 function getWasmAudioView(ptr, samples) {
     const currentBuffer = _wasmInstance.exports.mem.buffer;
