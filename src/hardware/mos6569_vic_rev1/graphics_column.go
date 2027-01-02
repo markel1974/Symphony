@@ -46,11 +46,9 @@ func (t *GraphicsColumn) Reset() {
 // PendingAck reports whether a column is waiting for its φ2 half and clears
 // the state.
 func (t *GraphicsColumn) PendingAck() bool {
-	if !t.pending {
-		return false
-	}
+	pending := t.pending
 	t.pending = false
-	return true
+	return pending
 }
 
 // GetColStart returns the beam x coordinate of the column in progress.

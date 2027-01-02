@@ -756,11 +756,11 @@ func (sp *SpritesUnit) CommitSpriteFlags() {
 //
 //go:nosplit
 func (sp *SpritesUnit) computeColumnXMatch(wrap bool, x0 int) uint8 {
-	cand := sp.lineFlags
+	candidates := sp.lineFlags
 	if sp.displayCheck {
-		cand |= sp.currentSpriteFlags
+		candidates |= sp.currentSpriteFlags
 	}
-	if cand == 0 {
+	if candidates == 0 {
 		return 0
 	}
 	var minX, base int
@@ -781,7 +781,7 @@ func (sp *SpritesUnit) computeColumnXMatch(wrap bool, x0 int) uint8 {
 	xPos := &sp.column.xPos
 	mXx := &sp.mXx
 	var xMatch uint8
-	for m := cand; m != 0; {
+	for m := candidates; m != 0; {
 		bit := m & -m
 		m ^= bit
 		sNum := mathbits.TrailingZeros8(bit) & 7
