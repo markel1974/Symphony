@@ -44,11 +44,9 @@ func (t *SpriteColumn) Update(colStart int, xMatch uint8, vc uint16, dmaPtr, dma
 //
 //go:nosplit
 func (t *SpriteColumn) PendingAck() bool {
-	if !t.pending {
-		return false
-	}
+	pending := t.pending
 	t.pending = false
-	return true
+	return pending
 }
 
 // GetColStart returns the starting X coordinate of the 8-pixel column.
