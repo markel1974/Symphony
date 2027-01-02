@@ -8,16 +8,16 @@ package mos6569
 // write to X is seen from the next cycle (comparing the current registers in
 // φ2 breaks spritesplit/ss-xpos and spritex/testsuite).
 type SpriteColumn struct {
-	pending      bool
-	x0, x1       int
-	colStart     int
-	xPos         [spritesNumber]int
-	xMatch       uint8 // bitmask of sprites whose X comparator position falls within [colStart, colStart+8)
-	vc           uint16
-	inDisplay    bool
-	dmaPtr       uint8
-	dmaData      uint8
-	displayCheck bool // the display check (cycle 58) happened in this cycle
+	pending       bool
+	x0, x1        int
+	colStart      int
+	xPos          [spritesNumber]int
+	xMatch        uint8 // bitmask of sprites whose X comparator position falls within [colStart, colStart+8)
+	vc            uint16
+	dmaPtr        uint8
+	dmaData       uint8
+	displayCheck  bool // the display check (cycle 58) happened in this cycle
+	displayAccess bool
 }
 
 // NewSpriteColumn creates and returns a new SpriteColumn with default state.
@@ -29,17 +29,17 @@ func NewSpriteColumn() *SpriteColumn {
 // xPos entries for matching sprites (xMatch) are written directly in place prior to Update.
 //
 //go:nosplit
-func (t *SpriteColumn) Update(x0, x1, head int, xMatch uint8, vc uint16, inDisplay bool, dmaPtr, dmaData uint8, displayCheck bool) {
+func (t *SpriteColumn) Update(x0, x1, head int, xMatch uint8, vc uint16, dmaPtr, dmaData uint8, displayCheck bool, displayAccess bool) {
 	t.pending = true
 	t.x0 = head
 	t.x1 = x1
 	t.colStart = x0
 	t.xMatch = xMatch
 	t.vc = vc
-	t.inDisplay = inDisplay
 	t.dmaPtr = dmaPtr
 	t.dmaData = dmaData
 	t.displayCheck = displayCheck
+	t.displayAccess = displayAccess
 }
 
 // PendingAck reports whether a column is waiting for its φ2 half and clears
