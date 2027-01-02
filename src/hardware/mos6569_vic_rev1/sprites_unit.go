@@ -886,9 +886,6 @@ func (sp *SpritesUnit) drawColumn8Phi1(colStart int, xMatch uint8, vc uint16, di
 //
 //go:nosplit
 func (sp *SpritesUnit) drawSprites(colStart, x0, x1 int, xMatch, dmaPtr, dmaData uint8, vc uint16, displayAccess bool) {
-	if x0 >= x1 {
-		return
-	}
 	pendingMatch := sp.lineFlags & xMatch
 	set := pendingMatch | sp.spritesActive | dmaPtr | dmaData
 	if set == 0 {
