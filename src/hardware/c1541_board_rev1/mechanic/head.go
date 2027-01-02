@@ -157,8 +157,7 @@ func (h *Head) dumpWrite(b uint8) {
 
 // DecayVibration reduces the vibrationFactor of the head toward a stable value, stopping at a minimum threshold of 1.0.
 func (h *Head) DecayVibration() {
-	// Valore di decadimento per tick di emulazione. Può essere regolato.
-
+	// Decay amount per emulation tick. Adjustable.
 	if h.vibrationFactor > 1.0 {
 		h.vibrationFactor -= vibrationDecayRate
 		if h.vibrationFactor < 1.0 {
