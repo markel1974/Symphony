@@ -746,7 +746,7 @@ func (sp *SpritesUnit) CommitSpriteFlags() {
 // within the 8-pixel column [x0, x0+8), returning their bitmask.
 //
 //go:nosplit
-func (sp *SpritesUnit) computeColumnXMatch(x0 int, wrap bool) uint8 {
+func (sp *SpritesUnit) computeColumnXMatch(wrap bool, x0 int) uint8 {
 	cand := sp.lineFlags
 	if sp.displayCheck {
 		cand |= sp.currentSpriteFlags
@@ -796,8 +796,7 @@ func (sp *SpritesUnit) computeColumnXMatch(x0 int, wrap bool) uint8 {
 //go:nosplit
 func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 	//inDisplay := x0 >= 32 && x0 <= 344 && displayAccess && vc > 0
-	xMatch := sp.computeColumnXMatch(x0, x0 <= 0)
-	sp.drawColumn8Phi1(x0, xMatch, vc, displayAccess)
+	sp.drawColumn8Phi1(x0 <= 0, x0, vc, displayAccess)
 }
 
 // StepHBlank advances the sprites across a pre-display HBLANK cycle [x0, x0+8)
@@ -805,8 +804,7 @@ func (sp *SpritesUnit) DrawColumn(vc uint16, displayAccess bool, x0 int) {
 //
 //go:nosplit
 func (sp *SpritesUnit) StepHBlank(x0 int) {
-	xMatch := sp.computeColumnXMatch(x0, true)
-	sp.drawColumn8Phi1(x0, xMatch, 0, true)
+	sp.drawColumn8Phi1(true, x0, 0, true)
 }
 
 // StepOffscreen advances the sprites across an off-screen HBLANK beam range
@@ -814,9 +812,7 @@ func (sp *SpritesUnit) StepHBlank(x0 int) {
 //
 //go:nosplit
 func (sp *SpritesUnit) StepOffscreen(offsetFromRight int) {
-	x0 := sp.lineWidth + offsetFromRight
-	xMatch := sp.computeColumnXMatch(x0, false)
-	sp.drawColumn8Phi1(x0, xMatch, 0, false)
+	sp.drawColumn8Phi1(false, sp.lineWidth+offsetFromRight, 0, false)
 }
 
 // Phase2 generates the φ2 half of the column of the cycle (pixels 4-7),
@@ -884,7 +880,8 @@ func (sp *SpritesUnit) activeSprites(xMatch, dmaPtr, dmaData uint8) (uint8, uint
 // sprite DMA cycles marked in this cycle belong to this column.
 //
 //go:nosplit
-func (sp *SpritesUnit) drawColumn8Phi1(colStart int, xMatch uint8, vc uint16, displayAccess bool) {
+func (sp *SpritesUnit) drawColumn8Phi1(wrap bool, colStart int, vc uint16, displayAccess bool) {
+	xMatch := sp.computeColumnXMatch(wrap, colStart)
 	dmaPtr, dmaData, displayCheck := sp.dmaPtr, sp.dmaData, sp.displayCheck
 	if set, pendingMatch := sp.activeSprites(xMatch, dmaPtr, dmaData); set > 0 {
 		sp.drawSprites(set, pendingMatch, colStart, colStart, colStart+phase2Pixel, xMatch, dmaPtr, dmaData, vc, displayAccess)
