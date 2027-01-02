@@ -62,22 +62,29 @@ func NewSequencerPal(vic *VIC) *Sequencer {
 	const palWidth = 384
 	const palHeight = 272
 	const palTotalRasters = 312
-
+	const palFirstDisplayedLine = 16
+	const palLastDisplayedLine = 287
+	const palBorderFirstCycle = 13
+	const palFirstDmaLine = 48
+	const palLastDmaLine = 247
+	const palRow25YStart = 51
+	const palRow25YStop = 251
 	seq := &Sequencer{
 		lineWidth:          palWidth,
 		height:             palHeight,
 		totalRasters:       palTotalRasters,
-		firstDisplayedLine: 16,
-		lastDisplayedLine:  287,
-		firstDmaLine:       48,
-		lastDmaLine:        247,
-		row25YStart:        51,
-		row25YStop:         251,
+		firstDisplayedLine: palFirstDisplayedLine,
+		lastDisplayedLine:  palLastDisplayedLine,
+		firstDmaLine:       palFirstDmaLine,
+		lastDmaLine:        palLastDmaLine,
+		row25YStart:        palRow25YStart,
+		row25YStop:         palRow25YStop,
+		row24YStart:        palRow25YStart + 4,
+		row24YStop:         palRow25YStop - 4,
 		rasterYMax:         palTotalRasters - 1,
 		displaySize:        (palWidth + 64) * palHeight,
-		borderFirstCycle:   13,
+		borderFirstCycle:   palBorderFirstCycle,
 	}
-	seq.prepare()
 	seq.phi1 = NewSequencerPhi1Pal(vic, seq.borderFirstCycle)
 	seq.phi2 = NewSequencerPhi2Pal(vic, seq.borderFirstCycle)
 	return seq
@@ -88,22 +95,29 @@ func NewSequencerNtsc(vic *VIC) *Sequencer {
 	const ntscWidth = 384
 	const ntscHeight = 240
 	const ntscTotalRasters = 263
-
+	const ntscFirstDisplayedLine = 13
+	const ntscLastDisplayedLine = 261
+	const ntscBorderFirstCycle = 15
+	const ntscFirstDmaLine = 48
+	const ntscLastDmaLine = 247
+	const ntscRow25YStart = 51
+	const ntscRow25YStop = 251
 	seq := &Sequencer{
 		lineWidth:          ntscWidth,
 		height:             ntscHeight,
 		totalRasters:       ntscTotalRasters,
-		firstDisplayedLine: 13,
-		lastDisplayedLine:  261,
-		firstDmaLine:       48,
-		lastDmaLine:        247,
-		row25YStart:        51,
-		row25YStop:         251,
+		firstDisplayedLine: ntscFirstDisplayedLine,
+		lastDisplayedLine:  ntscLastDisplayedLine,
+		firstDmaLine:       ntscFirstDmaLine,
+		lastDmaLine:        ntscLastDmaLine,
+		row25YStart:        ntscRow25YStart,
+		row25YStop:         ntscRow25YStop,
+		row24YStart:        ntscRow25YStart + 4,
+		row24YStop:         ntscRow25YStop - 4,
 		rasterYMax:         ntscTotalRasters - 1,
 		displaySize:        (ntscWidth + 64) * ntscHeight,
-		borderFirstCycle:   15,
+		borderFirstCycle:   ntscBorderFirstCycle,
 	}
-	seq.prepare()
 	seq.phi1 = NewSequencerPhi1Ntsc(vic, seq.borderFirstCycle)
 	seq.phi2 = NewSequencerPhi2Ntsc(vic, seq.borderFirstCycle)
 	return seq
@@ -184,10 +198,4 @@ func (seq *Sequencer) GetFirstDisplayedLine() uint16 {
 // GetLastDisplayedLine retrieves the last displayed raster line value from the Sequencer instance.
 func (seq *Sequencer) GetLastDisplayedLine() uint16 {
 	return seq.lastDisplayedLine
-}
-
-// prepare computes the 24-row vertical border comparison coordinates.
-func (seq *Sequencer) prepare() {
-	seq.row24YStart = seq.row25YStart + 4
-	seq.row24YStop = seq.row25YStop - 4
 }

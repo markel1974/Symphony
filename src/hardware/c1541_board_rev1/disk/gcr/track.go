@@ -187,6 +187,35 @@ func (t *Track) Write(data uint8) {
 	t.data[t.cursor] = data
 }
 
+// WriteWithDensity writes data at the current cursor position using the active UE7
+// hardware density d (0..3), resizing the track buffer to match one 200,000 µs
+// (300.0 RPM) revolution at that density if the track was unformatted or formatted
+// at a different zone density.
+func (t *Track) WriteWithDensity(data uint8, d uint8) {
+	if !t.valid {
+		return
+	}
+	wantSize := getTrackSizeForDensity(d)
+	if wantSize <= 0 {
+		return
+	}
+	if len(t.data) != wantSize {
+		oldLen := uint32(len(t.data))
+		oldBuf := t.data
+		t.data = make([]uint8, wantSize)
+		if oldLen > 0 {
+			for i := range t.data {
+				src := (uint64(i) * uint64(oldLen)) / uint64(wantSize)
+				t.data[i] = oldBuf[src]
+			}
+			t.cursor = scalePos(t.cursor, oldLen, uint32(wantSize))
+		} else {
+			t.cursor = 0
+		}
+	}
+	t.data[t.cursor] = data
+}
+
 // allocate materialises the track's data buffer to its full physical length
 // (in GCR bytes) filled with $00. It is a no-op for invalid tracks (track 0),
 // which physically carry no data, and for tracks with no known geometry.

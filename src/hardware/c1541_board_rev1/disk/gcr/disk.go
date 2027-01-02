@@ -38,6 +38,8 @@ type Disk struct {
 	currentTrack ITrack
 	usable       bool
 	wp           bool
+	writeDensity uint8
+	hasDensity   bool
 }
 
 // NewDisk initializes a new Disk instance with tracks and sets it as usable with the start track as the current track.
@@ -174,7 +176,20 @@ func (g *Disk) Next() uint8 {
 	return g.currentTrack.Next()
 }
 
+// SetWriteDensity records the active UE7 hardware density (0..3 from VIA2 PB5-PB6)
+// so writing onto an unformatted or differently-zoned track sizes one 300-RPM revolution accurately.
+func (g *Disk) SetWriteDensity(d uint8) {
+	g.writeDensity = d & 0x03
+	g.hasDensity = true
+}
+
 // Write writes the specified byte of data to the current position in the current track of the disk.
 func (g *Disk) Write(data uint8) {
+	if g.hasDensity {
+		if tr, ok := g.currentTrack.(*Track); ok {
+			tr.WriteWithDensity(data, g.writeDensity)
+			return
+		}
+	}
 	g.currentTrack.Write(data)
 }

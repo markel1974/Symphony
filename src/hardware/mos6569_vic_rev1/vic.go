@@ -112,7 +112,7 @@ func (vic *VIC) Bind(socket references.IMos6569Socket) error {
 	} else {
 		sequencer = NewSequencerNtsc(vic)
 	}
-	vic.textBuffer = NewTextBuffer() //(int(sequencer.GetRasterYMax()), columnsMax)
+	vic.textBuffer = NewTextBuffer()
 
 	vic.currPhi1 = sequencer.StartPhi1()
 	vic.currPhi2 = sequencer.StartPhi2()
@@ -357,6 +357,13 @@ func (vic *VIC) ReadRegister(addr uint16) uint8 {
 	return data
 }
 
+// ReadUnconnected reads data from an unconnected register.
+//
+//go:nosplit
+func (vic *VIC) ReadUnconnected() uint8 {
+	return 0xff
+}
+
 // WriteRegister writes data to a register at the specified address, handling various control and memory settings.
 //
 //go:nosplit
@@ -365,15 +372,25 @@ func (vic *VIC) WriteRegister(addr uint16, data uint8) {
 	vic.writes[addr&registerMask](data)
 }
 
+// WriteRasterLow writes the low byte of the raster value to the VIC-II's raster register.
+//
+//go:nosplit
+func (vic *VIC) WriteRasterLow(data uint8) {
+	vic.interrupts.WriteRasterLow(vic.comparatorRasterY(), data)
+}
+
+// WriteUnconnected writes data to an unconnected register.
+//
+//go:nosplit
+func (vic *VIC) WriteUnconnected(_ uint8) {
+}
+
 // createReadRegister initializes an array of functions for reading VIC-II registers based on their respective indices.
 // Each register is mapped to a specific read function, or defaults to returning 0xff if unconnected.
 func (vic *VIC) createReadRegister() [RegisterCount]func() uint8 {
 	var reads [RegisterCount]func() uint8
-	var unconnected = func() uint8 {
-		return 0xff
-	}
 	for idx := range reads {
-		reads[idx] = unconnected
+		reads[idx] = vic.ReadUnconnected
 	}
 	reads[0x00] = vic.sprites.ReadMXx0
 	reads[0x01] = vic.sprites.ReadMXy0
@@ -428,9 +445,8 @@ func (vic *VIC) createReadRegister() [RegisterCount]func() uint8 {
 // createWriteRegister initializes an array of functions for writing data to various VIC-II registers.
 func (vic *VIC) createWriteRegister() [RegisterCount]func(uint8) {
 	var writes [RegisterCount]func(uint8)
-	var unconnected = func(uint8) {}
 	for idx := range writes {
-		writes[idx] = unconnected
+		writes[idx] = vic.WriteUnconnected
 	}
 	writes[0x00] = vic.sprites.WriteMXx0
 	writes[0x01] = vic.sprites.WriteMXy0
@@ -449,21 +465,21 @@ func (vic *VIC) createWriteRegister() [RegisterCount]func(uint8) {
 	writes[0x0e] = vic.sprites.WriteMXx7
 	writes[0x0f] = vic.sprites.WriteMXy7
 	writes[0x10] = vic.sprites.WriteMX8
-	writes[0x11] = vic.WriteCR1                                                                      // Control register 1
-	writes[0x12] = func(data uint8) { vic.interrupts.WriteRasterLow(vic.comparatorRasterY(), data) } // Raster counter low
-	writes[0x13] = vic.lightPen.WriteX                                                               // Light pen X
-	writes[0x14] = vic.lightPen.WriteY                                                               // Light pen Y
-	writes[0x15] = vic.sprites.WriteMe                                                               // Sprite enabled
-	writes[0x16] = vic.WriteCR2                                                                      // Control register 2
-	writes[0x17] = vic.sprites.WriteMYe                                                              // Sprite Y expansion
-	writes[0x18] = vic.memory.SetVABase                                                              // MemoryUnit pointers
-	writes[0x19] = vic.interrupts.WriteLatch                                                         // IRQ Latch
-	writes[0x1a] = vic.interrupts.WriteMask                                                          // IRQ mask
-	writes[0x1b] = vic.sprites.WriteMDp                                                              // Sprite data priority
-	writes[0x1c] = vic.sprites.WriteMMc                                                              // Sprite Color
-	writes[0x1d] = vic.sprites.WriteMXe                                                              // Sprite X expansion
-	writes[0x1e] = vic.collisions.SetSprite                                                          // Sprite-sprite collision
-	writes[0x1f] = vic.collisions.SetBackground                                                      // Sprite-background collision
+	writes[0x11] = vic.WriteCR1                 // Control register 1
+	writes[0x12] = vic.WriteRasterLow           // Raster counter low
+	writes[0x13] = vic.lightPen.WriteX          // Light pen X
+	writes[0x14] = vic.lightPen.WriteY          // Light pen Y
+	writes[0x15] = vic.sprites.WriteMe          // Sprite enabled
+	writes[0x16] = vic.WriteCR2                 // Control register 2
+	writes[0x17] = vic.sprites.WriteMYe         // Sprite Y expansion
+	writes[0x18] = vic.memory.SetVABase         // MemoryUnit pointers
+	writes[0x19] = vic.interrupts.WriteLatch    // IRQ Latch
+	writes[0x1a] = vic.interrupts.WriteMask     // IRQ mask
+	writes[0x1b] = vic.sprites.WriteMDp         // Sprite data priority
+	writes[0x1c] = vic.sprites.WriteMMc         // Sprite Color
+	writes[0x1d] = vic.sprites.WriteMXe         // Sprite X expansion
+	writes[0x1e] = vic.collisions.SetSprite     // Sprite-sprite collision
+	writes[0x1f] = vic.collisions.SetBackground // Sprite-background collision
 	writes[0x20] = vic.borders.WriteEc
 	writes[0x21] = vic.graphics.WriteB0c
 	writes[0x22] = vic.graphics.WriteB1c

@@ -79,6 +79,21 @@ func getTrackInfo(trackIdx uint8) (sectors uint8, cyclesPerByte int, size int) {
 	return 0, 0, 0
 }
 
+// getTrackSizeForDensity returns the 300-RPM physical byte capacity (200,000 µs / bytePeriod)
+// for a track written at UE7 hardware density d (0..3 -> 32/30/28/26 µs per byte).
+func getTrackSizeForDensity(d uint8) int {
+	switch d & 0x03 {
+	case 3:
+		return realTrackSizeBytesZone3
+	case 2:
+		return realTrackSizeBytesZone2
+	case 1:
+		return realTrackSizeBytesZone1
+	default:
+		return realTrackSizeBytesZone0
+	}
+}
+
 // getImageSize calculates the total size of the image in bytes based on the number of sectors and bytes per sector.
 func getImageSize() uint {
 	return _totalSectors * blockBytesLen

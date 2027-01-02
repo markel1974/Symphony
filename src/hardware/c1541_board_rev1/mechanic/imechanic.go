@@ -91,6 +91,8 @@ type IMechanic interface {
 
 	SetWrite(w bool)
 
+	SetDensity(d uint8)
+
 	EmulationRequired() bool
 
 	Emulate()

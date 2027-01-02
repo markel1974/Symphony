@@ -266,30 +266,34 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 		0x85, 0x7c, // $0403: STA $7C
 		0xa9, 0x00, // $0405: LDA #$00
 		0x8d, 0x00, 0x18, // $0407: STA $1800 (release CLK/DATA/ATNA)
-		// Clear any prior VIA1 CA1 flag by reading $1801, then signal C64 ready via CLK LOW ($1800 = $08)
-		0xad, 0x01, 0x18, // $040A: LDA $1801
-		0xa9, 0x08, // $040D: LDA #$08
-		0x8d, 0x00, 0x18, // $040F: STA $1800 (CLK LOW = ready for ATN pulse!)
+		// Wait for KERNAL UNLISTEN to finish (ATN released -> $1800 bit 7 == 0),
+		// clear any prior VIA1 CA1 flag by reading $1801, then signal C64 ready via CLK+DATA both HIGH -> DATA LOW?
+		// Better: hold CLK=HIGH, DATA=HIGH ($1800=$00) for UNLISTEN, wait ATN==0, read $1801, then pull BOTH CLK+DATA LOW ($1800=$0A)!
+		0x2c, 0x00, 0x18, // $040A: BIT $1800 (wait ATN released after UNLISTEN)
+		0x30, 0xfb, // $040D: BMI $040A
+		0xad, 0x01, 0x18, // $040F: LDA $1801 (clear VIA1 CA1 IFR bit 1)
+		0xa9, 0x0a, // $0412: LDA #$0A (BOTH CLK & DATA LOW -> $DD00 & $C0 == $00, impossible in CBM DOS when ATN is high!)
+		0x8d, 0x00, 0x18, // $0414: STA $1800
 		// Wait for C64 to pulse ATN via $DD02 (check VIA1 IFR $180D bit 1 = $02!)
-		0xad, 0x0d, 0x18, // $0412: LDA $180D
-		0x29, 0x02, // $0415: AND #$02
-		0xf0, 0xf9, // $0417: BEQ $0412
+		0xad, 0x0d, 0x18, // $0417: LDA $180D
+		0x29, 0x02, // $041A: AND #$02
+		0xf0, 0xf9, // $041C: BEQ $0417
 		// Wait for ATN release ($1800 bit 7 == 0)
-		0x2c, 0x00, 0x18, // $0419: BIT $1800
-		0x30, 0xfb, // $041C: BMI $0419
-		// Release CLK ($1800 = $00)
-		0xa9, 0x00, // $041E: LDA #$00
-		0x8d, 0x00, 0x18, // $0420: STA $1800
+		0x2c, 0x00, 0x18, // $041E: BIT $1800
+		0x30, 0xfb, // $0421: BMI $041E
+		// Release BOTH CLK & DATA HIGH ($1800 = $00 -> $DD00 & $C0 == $C0) while preparing Track 41!
+		0xa9, 0x00, // $0423: LDA #$00
+		0x8d, 0x00, 0x18, // $0425: STA $1800
 		// Verify zero-page $7C was NOT corrupted by ATN!
-		0xa5, 0x7c, // $0423: LDA $7C
-		0xc9, 0xa5, // $0425: CMP #$A5
-		0xf0, 0x03, // $0427: BEQ $042C
-		0x4c, 0x29, 0x04, // $0429: JMP $0429 (hang on $7C corruption)
+		0xa5, 0x7c, // LDA $7C
+		0xc9, 0xa5, // CMP #$A5
+		0xf0, 0x03, // BEQ +3
+		0x18, 0x90, 0xfe, // CLC : BCC *-2 (hang on $7C corruption)
 		// Check VIA2 PB4 ($1C00 & $10) -> must be non-zero (writable!)
-		0xad, 0x00, 0x1c, // $042C: LDA $1C00
-		0x29, 0x10, // $042F: AND #$10
-		0xd0, 0x03, // $0431: BNE $0436
-		0x4c, 0x33, 0x04, // $0433: JMP $0433 (hang if falsely write-protected)
+		0xad, 0x00, 0x1c, // LDA $1C00
+		0x29, 0x10, // AND #$10
+		0xd0, 0x03, // BNE +3
+		0x18, 0x90, 0xfe, // CLC : BCC *-2 (hang if falsely write-protected)
 		// Turn motor ON + density 0 (Zone 0, bits 5-6 = 00): PB2=1, PB3=1 (LED) -> $0C
 		0xad, 0x00, 0x1c, // $0436: LDA $1C00
 		0x29, 0x03, // $0439: AND #$03
@@ -305,9 +309,9 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 		0xca,       // $044B: DEX
 		0xd0, 0xf6, // $044C: BNE $0444
 		0x88,       // $044E: DEY
-		0xd0, 0xf0, // $044F: BNE $0442
-		// Step head inward 46 half-steps (from Track 18 -> Track 41, half-track 82 > old limit 71!)
-		0xa0, 0x2e, // $0451: LDY #$2E (46 half-steps: 36 + 46 = 82 = Track 41.0!)
+		0xd0, 0xf1, // $044F: BNE $0442
+		// Step head inward 80 half-steps (from power-on Track 1 -> Track 41, half-track 82 > old limit 71!)
+		0xa0, 0x50, // $0451: LDY #$50 (80 half-steps: 2 + 80 = 82 = Track 41.0!)
 		0xad, 0x00, 0x1c, // $0453: LDA $1C00
 		0xaa,       // $0456: TAX
 		0xe8,       // $0457: INX
@@ -319,15 +323,15 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 		0x05, 0x70, // $0462: ORA $70
 		0x8d, 0x00, 0x1c, // $0464: STA $1C00
 		// Wait ~6ms per half-step
-		0xa2, 0x0c, // $0467: LDX #$0C
-		0xa9, 0x64, // $0469: LDA #$64
-		0x38,       // $046B: SEC
-		0xe9, 0x01, // $046C: SBC #$01
-		0xd0, 0xfb, // $046E: BNE $046B
-		0xca,       // $0470: DEX
-		0xd0, 0xf5, // $0471: BNE $0469
-		0x88,       // $0473: DEY
-		0xd0, 0xdc, // $0474: BNE $0453
+		0xa2, 0x0c, // LDX #$0C
+		0xa9, 0x64, // LDA #$64
+		0x38,       // SEC
+		0xe9, 0x01, // SBC #$01
+		0xd0, 0xfb, // BNE *-5
+		0xca,       // DEX
+		0xd0, 0xf6, // BNE *-10 (back to LDA #$64)
+		0x88,       // DEY
+		0xd0, 0xdd, // BNE *-35 (back to LDA $1C00)
 		// Write $55 over 6400 bytes of Track 41, then 5 bytes of $FF (single SYNC mark!)
 		0xa9, 0xff, // $0476: LDA #$FF
 		0x8d, 0x03, 0x1c, // $0478: STA $1C03 (DDRA = $FF output)
@@ -335,29 +339,29 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 		0x8d, 0x0c, 0x1c, // $047D: STA $1C0C
 		0xa9, 0x55, // $0480: LDA #$55
 		0x8d, 0x01, 0x1c, // $0482: STA $1C01
-		0xa0, 0x19, // $0485: LDY #$19 (25 * 256 = 6400 bytes of $55 > 6250 track capacity)
-		0xa2, 0x00, // $0487: LDX #$00
-		0x50, 0xfe, // $0489: BVC $0489
-		0xb8,       // $048B: CLV
-		0xca,       // $048C: DEX
-		0xd0, 0xfb, // $048D: BNE $0489
-		0x88,       // $048F: DEY
-		0xd0, 0xf6, // $0490: BNE $0487
+		0xa0, 0x19, // LDY #$19 (25 * 256 = 6400 bytes of $55 > 6250 track capacity)
+		0xa2, 0x00, // LDX #$00
+		0x50, 0xfe, // BVC *-2
+		0xb8,       // CLV
+		0xca,       // DEX
+		0xd0, 0xfa, // BNE *-6 (back to BVC *-2)
+		0x88,       // DEY
+		0xd0, 0xf5, // BNE *-11 (back to LDX #$00)
 		// Write 6 bytes of $FF (SYNC) + 4 trailing bytes of $55
-		0xa9, 0xff, // $0492: LDA #$FF
-		0x8d, 0x01, 0x1c, // $0494: STA $1C01
-		0xa2, 0x06, // $0497: LDX #$06
-		0x50, 0xfe, // $0499: BVC $0499
-		0xb8,       // $049B: CLV
-		0xca,       // $049C: DEX
-		0xd0, 0xfb, // $049D: BNE $0499
-		0xa9, 0x55, // $049F: LDA #$55
-		0x8d, 0x01, 0x1c, // $04A1: STA $1C01
-		0xa2, 0x04, // $04A4: LDX #$04
-		0x50, 0xfe, // $04A6: BVC $04A6
-		0xb8,       // $04A8: CLV
-		0xca,       // $04A9: DEX
-		0xd0, 0xfb, // $04AA: BNE $04A6
+		0xa9, 0xff, // LDA #$FF
+		0x8d, 0x01, 0x1c, // STA $1C01
+		0xa2, 0x06, // LDX #$06
+		0x50, 0xfe, // BVC *-2
+		0xb8,       // CLV
+		0xca,       // DEX
+		0xd0, 0xfa, // BNE *-6 (back to BVC *-2)
+		0xa9, 0x55, // LDA #$55
+		0x8d, 0x01, 0x1c, // STA $1C01
+		0xa2, 0x04, // LDX #$04
+		0x50, 0xfe, // BVC *-2
+		0xb8,       // CLV
+		0xca,       // DEX
+		0xd0, 0xfa, // BNE *-6 (back to BVC *-2)
 		// Switch back to Read mode with DDRA=$00, ACR=$00 (live UD2!), PCR=$E0 (CA2 input pulled HIGH -> SOE!)
 		0xa9, 0x00, // $04AC: LDA #$00
 		0x8d, 0x03, 0x1c, // $04AE: STA $1C03
@@ -372,21 +376,21 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 		0xb8,       // $04C3: CLV
 		0x50, 0xfe, // $04C4: BVC $04C4
 		0xad, 0x01, 0x1c, // $04C6: LDA $1C01
-		0xc9, 0x55, // $04C9: CMP #$55
-		0xf0, 0x03, // $04CB: BEQ $04D0
-		0x4c, 0xcd, 0x04, // $04CD: JMP $04CD
+		0xc9, 0x55, // CMP #$55
+		0xf0, 0x03, // BEQ +3
+		0x18, 0x90, 0xfe, // CLC : BCC *-2 (hang on live UD2 mismatch)
 		// Wait for next SYNC -> pull DATA low ($1800 = $02) -> wait SYNC end -> wait next SYNC -> release DATA ($1800 = $00)!
-		0x2c, 0x00, 0x1c, // $04D0: BIT $1C00
-		0x30, 0xfb, // $04D3: BMI $04D0
-		0xa9, 0x02, // $04D5: LDA #$02
-		0x8d, 0x00, 0x18, // $04D7: STA $1800 (DATA LOW = revolution start)
-		0x2c, 0x00, 0x1c, // $04DA: BIT $1C00
-		0x10, 0xfb, // $04DD: BPL $04DA
-		0x2c, 0x00, 0x1c, // $04DF: BIT $1C00
-		0x30, 0xfb, // $04E2: BMI $04DF
-		0xa9, 0x00, // $04E4: LDA #$00
-		0x8d, 0x00, 0x18, // $04E6: STA $1800 (DATA HIGH = revolution end)
-		0x4c, 0xe9, 0x04, // $04E9: JMP $04E9
+		0x2c, 0x00, 0x1c, // BIT $1C00
+		0x30, 0xfb, // BMI *-3
+		0xa9, 0x02, // LDA #$02
+		0x8d, 0x00, 0x18, // STA $1800 (DATA LOW = revolution start)
+		0x2c, 0x00, 0x1c, // BIT $1C00
+		0x10, 0xfb, // BPL *-3
+		0x2c, 0x00, 0x1c, // BIT $1C00
+		0x30, 0xfb, // BMI *-3
+		0xa9, 0x00, // LDA #$00
+		0x8d, 0x00, 0x18, // STA $1800 (DATA HIGH = revolution end)
+		0x18, 0x90, 0xfe, // CLC : BCC *-2
 	}
 
 	// Build a pure 6502 C64 PRG (loaded at $0801 via m.autostart) that sends M-W packets + M-E $0400
@@ -430,7 +434,7 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 		// Loop packets: LDY #$00 : LDA ($FB),Y : BEQ done_pkts
 		0xa0, 0x00, // loop_pkt ($0826):
 		0xb1, 0xfb, // LDA ($FB),Y
-		0xf0, 0x23, // BEQ done_pkts (+35 -> $084F)
+		0xf0, 0x26, // BEQ done_pkts (+38 -> $0852)
 		0x85, 0xfd, // STA $FD (len)
 		0xa2, 0x0f, // LDX #$0F
 		0x20, 0xc9, 0xff, // JSR $FFC9 (CHKOUT)
@@ -441,9 +445,10 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 		0xc8,       // INY
 		0xc6, 0xfd, // DEC $FD
 		0xd0, 0xf6, // BNE send_byte ($0835)
+		0x84, 0xfe, // STY $FE (save Y before CLRCHN clobbers Y!)
 		0x20, 0xcc, 0xff, // JSR $FFCC (CLRCHN)
-		// Advance $FB/$FC by Y
-		0x98,       // TYA
+		// Advance $FB/$FC by saved Y ($FE)
+		0xa5, 0xfe, // LDA $FE
 		0x18,       // CLC
 		0x65, 0xfb, // ADC $FB
 		0x85, 0xfb,
@@ -454,15 +459,19 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 		0x78,       // SEI
 		0xa9, 0x03, // LDA #$03 (IEC bits 3-5 all 0 in PRA!)
 		0x8d, 0x00, 0xdd, // STA $DD00
-		0xa9, 0x3f, // LDA #$3F (release ATN/CLK/DATA HIGH via DDRA outputs of 0 -> wait: 7406 inverts! PRA=0 + DDRA=1 -> 7406 input=0 -> IEC line HIGH! DDRA=0 -> 7406 input pulled HIGH -> IEC line LOW!)
-		// WAIT A SECOND! Check 7406 polarity on C64 CIA2!
-		// In C64: CIA2 PA3..PA5 drive 7406 inverter inputs!
-		// When DDRA bit = 0 (input, pulled HIGH = 1), 7406 inverts 1 -> 0 (LOW = asserted on IEC!).
-		// When PRA bit = 0 and DDRA bit = 1 (output 0), 7406 inverts 0 -> 1 (HIGH = released on IEC!).
+		0xa9, 0x3f,
 		0x8d, 0x02, 0xdd, // STA $DD02 ($3F = all released HIGH!)
-		// Wait for 1541 ready signal: CLK LOW ($DD00 bit 6 == 0 -> BVS loops while bit 6 == 1)
-		0x2c, 0x00, 0xdd, // BIT $DD00
-		0x70, 0xfb, // BVS *-3
+		// Wait ~256,000 cycles (~260 ms) so 1541 finishes UNLISTEN, parses M-E, and reaches $0417!
+		0xa2, 0xc8, // LDX #$C8
+		0xa0, 0x00, // LDY #$00
+		0x88,       // DEY
+		0xd0, 0xfd, // BNE *-1
+		0xca,       // DEX
+		0xd0, 0xf8, // BNE *-6
+		// Wait for 1541 $0414 ready signal: BOTH CLK & DATA LOW ($DD00 & $C0 == $00)
+		0xad, 0x00, 0xdd,
+		0x29, 0xc0,
+		0xd0, 0xf9,
 		// Pulse ATN LOW exclusively via $DD02 bit 3 = 0 ($37), then back to $3F!
 		0xa9, 0x37,
 		0x8d, 0x02, 0xdd, // ATN LOW via DDRA!
@@ -471,9 +480,11 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 		0xd0, 0xfd,
 		0xa9, 0x3f,
 		0x8d, 0x02, 0xdd, // ATN HIGH via DDRA!
-		// Wait for 1541 to release CLK HIGH ($DD00 bit 6 == 1 -> BVC loops while bit 6 == 0)
-		0x2c, 0x00, 0xdd,
-		0x50, 0xfb,
+		// Wait for 1541 $0425 ack: BOTH CLK & DATA HIGH ($DD00 & $C0 == $C0)
+		0xad, 0x00, 0xdd,
+		0x29, 0xc0,
+		0xc9, 0xc0,
+		0xd0, 0xf7,
 		// Setup CIA2 Timer A+B 32-bit cascade
 		0xa9, 0x00,
 		0x8d, 0x0e, 0xdd,
@@ -494,9 +505,10 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 		// Wait for 1541 revolution END: DATA HIGH ($DD00 bit 7 == 1 -> BPL loops while LOW)
 		0x2c, 0x00, 0xdd,
 		0x10, 0xfb,
-		// Stop Timer A & B
+		// Stop Timer A & B (preserve CRB INMODE=$40 while clearing START so stop cycle doesn't switch TB to Phi2)
 		0xa9, 0x00,
 		0x8d, 0x0e, 0xdd,
+		0xa9, 0x40,
 		0x8d, 0x0f, 0xdd,
 		// Copy $DD04..$DD07 to RAM $02..$05
 		0xad, 0x04, 0xdd,
@@ -555,7 +567,7 @@ func TestC1541DriveSpeed300RPMAndFastloaderFeatures(t *testing.T) {
 	remaining := (tb << 16) | ta
 	elapsedC64Cycles := float64(0xffffffff - remaining)
 	rpm := (60.0 * 985_248.0) / elapsedC64Cycles
-	t.Logf("C64 CIA2-measured Track 41 revolution = %.0f PAL cycles => %.2f RPM", elapsedC64Cycles, rpm)
+	t.Logf("C64 CIA2-measured Track 41 revolution: TA=$%04X TB=$%04X => %.0f PAL cycles => %.2f RPM", ta, tb, elapsedC64Cycles, rpm)
 	if math.Abs(rpm-300.0) > 0.5 {
 		t.Fatalf("C64 CIA2-measured RPM = %.2f, want 300.0 ± 0.5 RPM", rpm)
 	}
@@ -623,7 +635,6 @@ func TestC1541DiagnosticCartReal(t *testing.T) {
 	}
 
 	t.Run("SpeedCheck", func(t *testing.T) {
-		// Use a writable blank formatted disk so SpeedCheck doesn't hit OS write-protect on hessian!
 		m, _, err := newMachineWithDiskAndCart(buildMinimalD64(), false, cart, true)
 		if err != nil {
 			t.Fatalf("setup failed: %v", err)
@@ -632,9 +643,11 @@ func TestC1541DiagnosticCartReal(t *testing.T) {
 		m.board.KeyboardSetCommand("s")
 		m.run(1_000_000)
 		m.board.KeyboardSetCommand("\r")
-		for step := 1; step <= 6; step++ {
-			m.run(2_500_000)
-			t.Logf("SpeedCheck [+%dM cycles]:\n%s", step*2, formatScreen40x25(m.board.GetText()))
+		m.run(4_000_000)
+		scr := formatScreen40x25(m.board.GetText())
+		t.Logf("SpeedCheck Result:\n%s", scr)
+		if strings.Contains(scr, "ERROR") || (!strings.Contains(scr, "299.") && !strings.Contains(scr, "300.")) {
+			t.Fatalf("SpeedCheck did not measure ~300.0 RPM:\n%s", scr)
 		}
 	})
 
@@ -647,11 +660,97 @@ func TestC1541DiagnosticCartReal(t *testing.T) {
 		m.board.KeyboardSetCommand("a")
 		m.run(1_000_000)
 		m.board.KeyboardSetCommand(" ")
-		for step := 1; step <= 8; step++ {
-			m.run(3_000_000)
-			t.Logf("AlignmentCheck [+%dM cycles]:\n%s", step*3, formatScreen40x25(m.board.GetText()))
+		m.run(15_000_000)
+		scr := formatScreen40x25(m.board.GetText())
+		t.Logf("AlignmentCheck Result:\n%s", scr)
+		if !strings.Contains(scr, "1   1  100   0-") || !strings.Contains(scr, "2   2  100   0-") {
+			t.Fatalf("AlignmentCheck did not report 100%% on-track / 0%% between-track:\n%s", scr)
 		}
 	})
+}
+
+// TestC1541Turrican3Real verifies that TURRI3-0.D64 progresses cleanly past the +7 Trainer
+// (where the 1541 spindle motor turns off while waiting for Y/N prompts and then seeks across
+// 27 tracks concurrently with the 300 ms motor spin-up) into the Turrican 3 intro/title screen.
+func TestC1541Turrican3Real(t *testing.T) {
+	const diskPath = "/Users/tinmr305/Downloads/c64carts/TURRI3-0.D64"
+	d64, wp, err := config.ImageFromFile(diskPath)
+	if err != nil {
+		t.Skipf("skipping local Turrican 3 test (%s not available): %v", diskPath, err)
+	}
+
+	m, root, err := newMachineWithDiskAndCart(d64, wp, nil, true)
+	if err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+	waitForReady(t, m, 5_000_000)
+
+	var driveCPU references.IComponent
+	var driveVia2 references.IMos6522
+	var walk func(c references.IComponent)
+	walk = func(c references.IComponent) {
+		if _, ok := c.(references.IMos6510); ok && !strings.Contains(c.HardwareId(), "c64") {
+			driveCPU = c
+		}
+		if v, ok := c.(references.IMos6522); ok && strings.HasSuffix(c.HardwareId(), ":1") {
+			driveVia2 = v
+		}
+		for _, ch := range c.GetChildren() {
+			walk(ch)
+		}
+	}
+	walk(root)
+
+	typeCommand(m, "LOAD\"*\",8,1\r")
+	loaded := false
+	for i := 0; i < 20_000_000; i++ {
+		m.board.Emulate()
+		if i%19656 == 0 {
+			scr := screenText(m.board.GetText())
+			if strings.Contains(scr, "LOADING") && strings.Count(scr, "READY.") >= 2 {
+				loaded = true
+				break
+			}
+		}
+	}
+	if !loaded {
+		t.Fatalf("TURRI3-0.D64 failed initial LOAD\"*\",8,1")
+	}
+	typeCommand(m, "RUN\r")
+
+	// Enter cracktro, press SPACE into +7 Trainer 2.0, answer Y/N prompts, and launch game.
+	m.run(8_000_000)
+	m.board.KeyboardSetCommand(" ")
+	for i := 0; i < 20; i++ {
+		m.run(1_000_000)
+		if strings.Contains(formatScreen40x25(m.board.GetText()), "TRAINER 2.0") {
+			break
+		}
+	}
+	for q := 0; q < 10; q++ {
+		m.board.KeyboardSetCommand("n")
+		m.run(800_000)
+	}
+	m.board.KeyboardSetCommand(" \r")
+	m.run(28_000_000)
+
+	var drvPC uint16
+	if driveCPU != nil {
+		if v, err := driveCPU.PropertyGet("pc"); err == nil {
+			if pc, ok := v.(uint16); ok {
+				drvPC = pc
+			}
+		}
+	}
+	var v2pb uint8
+	if driveVia2 != nil {
+		v2pb = driveVia2.ReadPRB()
+	}
+	ledOn := (v2pb & 0x08) != 0
+	t.Logf("Turrican 3 at +28M post-trainer: 1541_PC=$%04X VIA2_PB=$%02X led=%v", drvPC, v2pb, ledOn)
+	if ledOn || (drvPC >= 0x041c && drvPC <= 0x0421) {
+		t.Fatalf("Turrican 3 C1541 stuck in continuous loading (1541_PC=$%04X VIA2_PB=$%02X)", drvPC, v2pb)
+	}
 }
 
 // TestC1541TheSpaceIsBrokenReal boots the real "the-space-is-broken.d64" demo (if present locally)

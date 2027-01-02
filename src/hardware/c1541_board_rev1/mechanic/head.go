@@ -279,7 +279,11 @@ func (h *Head) Move(disk disk.IDisk, headPosRequired uint8) bool {
 	seekTime *= h.vibrationFactor
 
 	if h.consecutiveSteps++; h.consecutiveSteps > 1 {
-		seekTime += float64(h.consecutiveSteps-1) * headExtraSettlingPerStep
+		extraSteps := h.consecutiveSteps - 1
+		if extraSteps > 2 {
+			extraSteps = 2
+		}
+		seekTime += float64(extraSteps) * headExtraSettlingPerStep
 	}
 	if seekTime > headMaxDelay {
 		seekTime = headMaxDelay

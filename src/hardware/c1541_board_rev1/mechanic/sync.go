@@ -86,6 +86,12 @@ func (j *Sync) SetWrite(w bool) {
 	j.writing = w
 }
 
+func (j *Sync) SetDensity(d uint8) {
+	if dg, ok := j.disk.(interface{ SetWriteDensity(uint8) }); ok {
+		dg.SetWriteDensity(d)
+	}
+}
+
 // EmulationRequired returns false because the Sync mechanism does not
 // perform timing-based emulation (it operates immediately without simulation).
 func (j *Sync) EmulationRequired() bool {

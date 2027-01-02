@@ -388,3 +388,30 @@ func TestAsyncWriteProtected(t *testing.T) {
 		t.Errorf("byte written at byte time = 0x%02x, want 0x55", d.data[0])
 	}
 }
+
+// TestAsyncSeekDuringSpinUp verifies that head stepper movement executes concurrently
+// with the 300 ms spindle motor spin-up (as relied upon by 1541 DOS / JiffyDOS jobs
+// after the motor turns off during interactive trainer/menu screens, e.g. Turrican 3).
+func TestAsyncSeekDuringSpinUp(t *testing.T) {
+	a := NewAsync(nil, nil, "TEST", 0)
+	d := newStubDisk()
+	d.data = make([]byte, 100)
+	a.InsertDisk(d)
+
+	// Start with motor off at Track 6 (half-track 12), then activate motor (300 ms spin-up)
+	// and step 54 half-steps inward to Track 33 (half-track 66) every 4.5 ms during spin-up.
+	a.head.currentPos = 12
+	a.headPosRequired = 12
+	a.SetMotor(true)
+
+	for step := 0; step < 54; step++ {
+		a.MoveHeadIn()
+		for tick := 0; tick < 4500; tick++ {
+			a.Emulate()
+		}
+	}
+
+	if a.head.currentPos != 66 {
+		t.Fatalf("head.currentPos after seek during spin-up = %d, want 66 (Track 33.0)", a.head.currentPos)
+	}
+}

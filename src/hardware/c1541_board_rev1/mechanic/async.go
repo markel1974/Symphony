@@ -22,6 +22,7 @@ type Async struct {
 	disk            disk.IDisk
 	diskChanged     bool
 	headPosRequired uint8
+	density         uint8
 	head            *Head
 	motor           *Motor
 	bitCells        int // bit cells since the last byte time (UE3 bit counter)
@@ -78,6 +79,7 @@ func (j *Async) InsertDisk(d disk.IDisk) error {
 	}
 	j.disk = d
 	j.Reset()
+	j.SetDensity(j.density)
 	j.diskChanged = true
 	return nil
 }
@@ -92,6 +94,14 @@ func (j *Async) SetWrite(w bool) {
 	j.head.SetWritingMode(w)
 }
 
+// SetDensity forwards the active UE7 hardware density (0..3) to density-aware disk media.
+func (j *Async) SetDensity(d uint8) {
+	j.density = d & 0x03
+	if dg, ok := j.disk.(interface{ SetWriteDensity(uint8) }); ok {
+		dg.SetWriteDensity(j.density)
+	}
+}
+
 // EmulationRequired returns true if the Mechanic is currently emulating disk operations
 func (j *Async) EmulationRequired() bool {
 	return true
@@ -100,14 +110,15 @@ func (j *Async) EmulationRequired() bool {
 // Emulate performs the time-based mechanics for one CPU cycle (1 µs): motor
 // spin-up, head movement (seek) and vibration damping. Disk I/O timing is driven
 // by the bit cell clock (see BitCellClock), not by Emulate.
+// On real C1541 hardware the 4-phase head stepper coils respond immediately to
+// VIA2 PB0-PB1 steps while the spindle motor is spinning up (used by CBM DOS /
+// JiffyDOS jobs that seek across tracks concurrently with the 300 ms spin-up).
 func (j *Async) Emulate() {
 	if !j.motor.IsActive() {
 		return
 	}
-	if j.motor.SpinUp() {
-		return
-	}
-	// Head movement (seek) happens independently of disk rotation
+	j.motor.SpinUp()
+	// Head movement (seek) happens independently of spindle spin-up and disk rotation.
 	j.head.Move(j.disk, j.headPosRequired)
 	j.head.DecayVibration()
 }

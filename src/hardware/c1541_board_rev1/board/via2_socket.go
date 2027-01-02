@@ -271,7 +271,11 @@ func (v *VIA2Socket) SignalPRB(prb uint8) {
 	//Code density; %00 = Lowest; %11 = Highest. Wired to D0-D1 of the programmable
 	//clock divider (74LS193): divide by 16-d => bit cell 4.00/3.75/3.50/3.25 µs.
 	if (m & densityControl) != 0 {
-		v.density.SetDensity((prb & densityControl) >> densityShift)
+		d := (prb & densityControl) >> densityShift
+		v.density.SetDensity(d)
+		if v.mec != nil {
+			v.mec.SetDensity(d)
+		}
 	}
 	//Bit [7]
 	//0 = SYNC marks are being currently read from disk; 1 = Code bytes are being read.
