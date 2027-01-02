@@ -48,6 +48,15 @@ const (
 // noXMatch: beam x never reached (sprite X beyond the X comparator range).
 const noXMatch = -1 << 30
 
+// spriteSet returns the set of active sprites for the current cycle.
+//
+//go:nosplit
+func spriteSet(lineFlags, spritesActive, xMatch, dmaPtr, dmaData uint8) (uint8, uint8) {
+	pendingMatch := lineFlags & xMatch
+	set := pendingMatch | spritesActive | dmaPtr | dmaData
+	return set, pendingMatch
+}
+
 // SpritePhi2Access records a pending sprite access scheduled for the Phi2 phase.
 type SpritePhi2Access struct {
 	pending bool
@@ -835,7 +844,7 @@ func (sp *SpritesUnit) Phase2() {
 		sp.lineFlags = sp.currentSpriteFlags
 	}
 	xMatch, dmaPtr, dmaData := t.xMatch, t.dmaPtr, t.dmaData
-	set, pendingMatch := sp.activeSprites(xMatch, dmaPtr, dmaData)
+	set, pendingMatch := spriteSet(sp.lineFlags, sp.spritesActive, xMatch, dmaPtr, dmaData)
 	if set == 0 {
 		return
 	}
@@ -868,15 +877,6 @@ func (sp *SpritesUnit) Phase2() {
 	sp.drawSprites(set, pendingMatch, col1, col7, col8, dmaPtr, dmaData, vc, displayAccess)
 }
 
-// activeSprites returns the set of active sprites for the current cycle.
-//
-//go:nosplit
-func (sp *SpritesUnit) activeSprites(xMatch, dmaPtr, dmaData uint8) (uint8, uint8) {
-	pendingMatch := sp.lineFlags & xMatch
-	set := pendingMatch | sp.spritesActive | dmaPtr | dmaData
-	return set, pendingMatch
-}
-
 // drawColumn8Phi1 generates the φ1 half of the sprite pixels of the column [x0, x1)
 // of this cycle (pixels 0-3); the rest is generated in φ2 (Phase2). The
 // sprite DMA cycles marked in this cycle belong to this column.
@@ -885,7 +885,7 @@ func (sp *SpritesUnit) activeSprites(xMatch, dmaPtr, dmaData uint8) (uint8, uint
 func (sp *SpritesUnit) drawColumn8Phi1(wrap bool, colStart int, vc uint16, displayAccess bool) {
 	xMatch := sp.computeColumnXMatch(wrap, colStart)
 	dmaPtr, dmaData, displayCheck := sp.dmaPtr, sp.dmaData, sp.displayCheck
-	if set, pendingMatch := sp.activeSprites(xMatch, dmaPtr, dmaData); set > 0 {
+	if set, pendingMatch := spriteSet(sp.lineFlags, sp.spritesActive, xMatch, dmaPtr, dmaData); set > 0 {
 		sp.drawSprites(set, pendingMatch, colStart, colStart, colStart+phase2Pixel, dmaPtr, dmaData, vc, displayAccess)
 	}
 	sp.column.Update(colStart, xMatch, vc, dmaPtr, dmaData, displayCheck, displayAccess)
