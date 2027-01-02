@@ -31,6 +31,13 @@ type BordersUnit struct {
 	dyBottom           uint16 // Comparison values for borders logic
 	ec                 uint8  // VIC register - border
 	den                bool   // den bit
+
+	// Precomputed masks for φ1 (p0=0) and φ2 (p0=4) halves.
+	// Each is a 4-bit mask of which pixels have the border flip-flop set.
+	// Recomputed when horizontalFlipFlop, ffBeforePx7, or cycleStage change.
+	maskPhase1 uint8
+	maskPhase2 uint8
+	masksDirty bool
 }
 
 // NewBorder initializes and returns a new BordersUnit object using the provided VIC core and display buffer interface.
@@ -98,6 +105,7 @@ func (b *BordersUnit) WriteEc(data uint8) {
 func (b *BordersUnit) NewCycle() {
 	b.column = -1
 	b.cycleStage = borderStageNone
+	b.masksDirty = true
 }
 
 // SetColumnSel sets the column selection mode to the specified state, enabling or disabling related behaviors.
@@ -113,11 +121,13 @@ func (b *BordersUnit) SetColumnSel(columnSel bool) {
 		if !b.columnSel && b.verticalFlipFlop == 0 {
 			b.horizontalFlipFlop = 0
 		}
+		b.masksDirty = true
 	case borderStageCycle55:
 		b.horizontalFlipFlop = b.ffBeforePx7
 		if !b.columnSel {
 			b.horizontalFlipFlop = 1
 		}
+		b.masksDirty = true
 	}
 }
 
@@ -154,6 +164,7 @@ func (b *BordersUnit) Column40Update(rasterY uint16) {
 	if !b.columnSel && b.verticalFlipFlop == 0 {
 		b.horizontalFlipFlop = 0
 	}
+	b.masksDirty = true
 }
 
 // Column55Apply evaluates the 38-column right border comparator in cycle 55 (X=$14F -> beam x=343, pixel 7 of cycle 55).
@@ -165,6 +176,7 @@ func (b *BordersUnit) Column55Apply() {
 	if !b.columnSel {
 		b.horizontalFlipFlop = 1
 	}
+	b.masksDirty = true
 }
 
 // Column38Apply updates the sequence state for the mid-right border bit in cycle 56.
@@ -179,6 +191,7 @@ func (b *BordersUnit) Column40Apply() {
 	if b.columnSel {
 		b.horizontalFlipFlop = 1
 	}
+	b.masksDirty = true
 }
 
 // SetDen sets the value of the den property in the BordersUnit instance.
@@ -201,44 +214,51 @@ func (b *BordersUnit) BeginColumn(idx uint8) {
 // flipFlopAt returns the main border flip-flop at pixel p of the column of
 // this cycle: in cycles 17/55 the 38-column comparator switches it at pixel 7.
 //
-//go:nosplit
-func (b *BordersUnit) flipFlopAt(p int) uint8 {
-	if p < borderWidth-1 && (b.cycleStage == borderStageCycle17 || b.cycleStage == borderStageCycle55) {
-		return b.ffBeforePx7
-	}
-	return b.horizontalFlipFlop
-}
+//	func (b *BordersUnit) flipFlopAt(p int) uint8 {
+//		if p < borderWidth-1 && (b.cycleStage == borderStageCycle17 || b.cycleStage == borderStageCycle55) {
+//			return b.ffBeforePx7
+//		}
+//		return b.horizontalFlipFlop
+//	}
+//
+
 // getMask returns the 4-bit border flip-flop mask for pixels [p0, p0+4).
+// Uses precomputed masks for fast lookup. Recomputes lazily if state changed.
 //
 //go:nosplit
 func (b *BordersUnit) getMask(p0 int) uint8 {
-	// Inline flipFlopAt logic to avoid 4 function calls
+	if b.masksDirty {
+		b.recomputeMasks()
+		b.masksDirty = false
+	}
+	if p0 == 0 {
+		return b.maskPhase1
+	}
+	return b.maskPhase2
+}
+
+// recomputeMasks recomputes the precomputed border masks for φ1 and φ2 halves.
+// Call this whenever horizontalFlipFlop, ffBeforePx7, or cycleStage changes.
+//
+//go:nosplit
+func (b *BordersUnit) recomputeMasks() {
 	isStage17Or55 := b.cycleStage == borderStageCycle17 || b.cycleStage == borderStageCycle55
 	ffBefore := b.ffBeforePx7
 	ffMain := b.horizontalFlipFlop
 
-	mask := uint8(0)
-	if p0 < borderWidth-1 && isStage17Or55 {
-		mask |= ffBefore
+	// Phase 1: pixels 0,1,2,3 (all < 7)
+	if isStage17Or55 {
+		b.maskPhase1 = ffBefore | (ffBefore << 1) | (ffBefore << 2) | (ffBefore << 3)
 	} else {
-		mask |= ffMain
+		b.maskPhase1 = ffMain | (ffMain << 1) | (ffMain << 2) | (ffMain << 3)
 	}
-	if p0+1 < borderWidth-1 && isStage17Or55 {
-		mask |= ffBefore << 1
+
+	// Phase 2: pixels 4,5,6,7 (only 4,5,6 < 7; pixel 7 uses ffMain)
+	if isStage17Or55 {
+		b.maskPhase2 = ffBefore | (ffBefore << 1) | (ffBefore << 2) | ffMain
 	} else {
-		mask |= ffMain << 1
+		b.maskPhase2 = ffMain | (ffMain << 1) | (ffMain << 2) | ffMain
 	}
-	if p0+2 < borderWidth-1 && isStage17Or55 {
-		mask |= ffBefore << 2
-	} else {
-		mask |= ffMain << 2
-	}
-	if p0+3 < borderWidth-1 && isStage17Or55 {
-		mask |= ffBefore << 3
-	} else {
-		mask |= ffMain << 3
-	}
-	return mask
 }
 
 // draw4 outputs the border over the pixels [p0, p1) of the column of this
@@ -312,6 +332,7 @@ func (b *BordersUnit) UpdateVerticalFlipFlop(rasterY uint16) {
 		if !b.columnSel && b.verticalFlipFlop == 0 {
 			b.horizontalFlipFlop = 0
 		}
+		b.masksDirty = true
 	}
 }
 
