@@ -838,23 +838,28 @@ func (sp *SpritesUnit) Phase2() {
 	if t.displayCheck {
 		sp.lineFlags = sp.currentSpriteFlags
 	}
+	set, pendingMatch := sp.activeSprites(t.xMatch, t.dmaPtr, t.dmaData)
+	if set == 0 {
+		return
+	}
+	xMatch, dmaPtr, dmaData, vc, displayAccess := t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess
 	col1 := t.colStart
 	col8 := col1 + characterPixelWidth
 	col4 := col1 + phase2Pixel
 	// Fast path (>99.9% of cycles): no mid-cycle change to $D01B, $D01C, or $D01D,
 	// so pixels [4..8) share identical latches and render in a single pass.
 	if ((sp.mdp ^ sp.latchMdp) | (sp.mxe ^ sp.latchMxe) | (sp.mmc ^ sp.latchMmc)) == 0 {
-		sp.drawSprites(t.colStart, col4, col8, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
+		sp.drawSprites(set, pendingMatch, col1, col4, col8, xMatch, dmaPtr, dmaData, vc, displayAccess)
 		return
 	}
 
 	col6 := col1 + spriteLatchPixel
 	col7 := col1 + spriteLatchMcPixel
 	// pixels 4-5: bits latched in the previous cycle
-	sp.drawSprites(col1, col4, col6, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
+	sp.drawSprites(set, pendingMatch, col1, col4, col6, xMatch, dmaPtr, dmaData, vc, displayAccess)
 	sp.latchMdp = sp.mdp
 	sp.latchMxe = sp.mxe
-	sp.drawSprites(col1, col6, col7, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
+	sp.drawSprites(set, pendingMatch, col1, col6, col7, xMatch, dmaPtr, dmaData, vc, displayAccess)
 	if toggled := sp.mmc ^ sp.latchMmc; toggled != 0 {
 		for m := toggled; m != 0; m &= m - 1 {
 			sNum := uint8(mathbits.TrailingZeros8(m))
@@ -862,7 +867,16 @@ func (sp *SpritesUnit) Phase2() {
 		}
 		sp.latchMmc = sp.mmc
 	}
-	sp.drawSprites(col1, col7, col8, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
+	sp.drawSprites(set, pendingMatch, col1, col7, col8, xMatch, dmaPtr, dmaData, vc, displayAccess)
+}
+
+// activeSprites returns the set of active sprites for the current cycle.
+//
+//go:nosplit
+func (sp *SpritesUnit) activeSprites(xMatch, dmaPtr, dmaData uint8) (uint8, uint8) {
+	pendingMatch := sp.lineFlags & xMatch
+	set := pendingMatch | sp.spritesActive | dmaPtr | dmaData
+	return set, pendingMatch
 }
 
 // drawColumn8Phi1 generates the φ1 half of the sprite pixels of the column [x0, x1)
@@ -872,7 +886,9 @@ func (sp *SpritesUnit) Phase2() {
 //go:nosplit
 func (sp *SpritesUnit) drawColumn8Phi1(colStart int, xMatch uint8, vc uint16, displayAccess bool) {
 	dmaPtr, dmaData, displayCheck := sp.dmaPtr, sp.dmaData, sp.displayCheck
-	sp.drawSprites(colStart, colStart, colStart+phase2Pixel, xMatch, dmaPtr, dmaData, vc, displayAccess)
+	if set, pendingMatch := sp.activeSprites(xMatch, dmaPtr, dmaData); set > 0 {
+		sp.drawSprites(set, pendingMatch, colStart, colStart, colStart+phase2Pixel, xMatch, dmaPtr, dmaData, vc, displayAccess)
+	}
 	sp.column.Update(colStart, xMatch, vc, dmaPtr, dmaData, displayCheck, displayAccess)
 	sp.dmaPtr = 0
 	sp.dmaData = 0
@@ -885,13 +901,7 @@ func (sp *SpritesUnit) drawColumn8Phi1(colStart int, xMatch uint8, vc uint16, di
 // and fully inlined per-pixel collision/beam emission.
 //
 //go:nosplit
-func (sp *SpritesUnit) drawSprites(colStart, x0, x1 int, xMatch, dmaPtr, dmaData uint8, vc uint16, displayAccess bool) {
-	pendingMatch := sp.lineFlags & xMatch
-	set := pendingMatch | sp.spritesActive | dmaPtr | dmaData
-	if set == 0 {
-		return
-	}
-
+func (sp *SpritesUnit) drawSprites(set, pendingMatch uint8, colStart, x0, x1 int, xMatch, dmaPtr, dmaData uint8, vc uint16, displayAccess bool) {
 	clx := sp.collisions
 	beam := sp.beam
 	xPos := &sp.column.xPos
