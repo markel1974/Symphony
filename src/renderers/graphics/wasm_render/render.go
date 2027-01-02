@@ -17,13 +17,14 @@ type Render struct {
 	h              int
 	input          *Inputs
 	vBlankReceived bool
-	emulating      bool
+	frames         int
 }
 
 // NewRender initializes and returns a new WASM Render instance.
 func NewRender() *Render {
 	return &Render{
-		input: NewInputs(),
+		frames: 1,
+		input:  NewInputs(),
 	}
 }
 
@@ -61,27 +62,32 @@ func (g *Render) VBlank() {
 func (g *Render) LedActivity(_ uint8, _ bool) {
 }
 
+func (g *Render) EmulateMulti() bool {
+	frames := g.frames
+	board := g.board
+	for f := 0; f < frames; f++ {
+		g.vBlankReceived = false
+		for !g.vBlankReceived {
+			board.Emulate()
+		}
+	}
+	return true
+}
+
+func (g *Render) SetFrames(frames int) {
+	if frames < 1 {
+		frames = 1
+	}
+	g.frames = frames
+}
+
 func (g *Render) initWasm() error {
-	// emulate steps 1 (or args[0]) complete video frames synchronously without re-entrancy.
-	emulate := func(_ js.Value, args []js.Value) interface{} {
-		if g.emulating {
-			return false
-		}
-		g.emulating = true
-		frames := 1
-		if len(args) > 0 && args[0].Type() == js.TypeNumber {
-			if n := args[0].Int(); n > 1 {
-				frames = n
-			}
-		}
+	emulate := func(_ js.Value, _ []js.Value) interface{} {
 		board := g.board
-		for f := 0; f < frames; f++ {
-			g.vBlankReceived = false
-			for !g.vBlankReceived {
-				board.Emulate()
-			}
+		g.vBlankReceived = false
+		for !g.vBlankReceived {
+			board.Emulate()
 		}
-		g.emulating = false
 		return true
 	}
 	getSurfacePointer := func(_ js.Value, _ []js.Value) interface{} {

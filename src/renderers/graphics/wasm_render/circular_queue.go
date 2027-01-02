@@ -8,17 +8,17 @@ import (
 )
 
 const (
-	// Definiamo gli indici nel blocco di controllo (un array di uint32)
-	headControlIndex = 0 // Indice di scrittura (head)
-	tailControlIndex = 1 // Indice di lettura (tail)
+	// Indices in the control block (a uint32 array)
+	headControlIndex = 0 // Write index (head)
+	tailControlIndex = 1 // Read index (tail)
 )
 
-// CircularQueueWasm gestisce la logica del ring buffer sulla memoria condivisa.
+// CircularQueueWasm manages the ring buffer logic on shared memory.
 type CircularQueueWasm struct {
-	control   *[]uint32  // Puntatore alla sezione di controllo (head/tail) della SharedArrayBuffer
-	data      *[]float32 // Puntatore alla sezione dati della SharedArrayBuffer
-	capacity  uint32     // Capacità totale del buffer in chunk
-	chunkSize int        // Dimensione di un singolo chunk in campioni
+	control   *[]uint32  // Pointer to the control section (head/tail) of the SharedArrayBuffer
+	data      *[]float32 // Pointer to the data section of the SharedArrayBuffer
+	capacity  uint32     // Total buffer capacity in chunks
+	chunkSize int        // Size of a single chunk in samples
 }
 
 func NewCircularQueueWasm(control *[]uint32, data *[]float32, capacity uint32, chunkSize int) *CircularQueueWasm {
@@ -30,18 +30,18 @@ func NewCircularQueueWasm(control *[]uint32, data *[]float32, capacity uint32, c
 	}
 }
 
-// Push aggiunge un chunk nel buffer condiviso. È chiamata dal produttore (Go).
+// Push adds a chunk to the shared buffer. Called by the producer (Go).
 func (q *CircularQueueWasm) Push(chunk *[]float32) bool {
 	head := atomic.LoadUint32(&(*q.control)[headControlIndex])
 	tail := atomic.LoadUint32(&(*q.control)[tailControlIndex])
 	nextHead := (head + 1) % q.capacity
 	if nextHead == tail {
 		fmt.Println("WASM Audio: Ring buffer full, dropping frame!")
-		return false // Buffer pieno
+		return false // Buffer full
 	}
 	offset := int(head) * q.chunkSize
 	copy((*q.data)[offset:], *chunk)
-	// Aggiorna l'indice di testa in modo atomico, rendendolo visibile a JS
+	// Update the head index atomically, making it visible to JS
 	atomic.StoreUint32(&(*q.control)[headControlIndex], nextHead)
 	return true
 }

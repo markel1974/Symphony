@@ -36,6 +36,7 @@
     let hasUserInteracted = false;
     let audioSampleRate = 0;
     let nextStartTime = 0;
+    let audioReadySent = false;
 
     // ============================================
     // Messaggistica con il Worker
@@ -46,13 +47,20 @@
         switch (type) {
             case 'initComplete':
                 isWorkerReady = true;
-                console.log('Worker pronto:', data);
+                console.log('Worker ready:', data);
 
                 imageWidth = data.width;
                 imageHeight = data.height;
 
                 setupWebGL();
                 startRendering();
+                // Re-send audioReady: if the AudioContext was already running at load
+                // (browser without autoplay block) the previous message may have been
+                // ignored by the worker, still in the initialization phase.
+                // The operation is idempotent in the worker.
+                if (hasUserInteracted) {
+                    worker.postMessage({ type: 'audioReady' });
+                }
                 break;
 
             case 'frameData':
@@ -78,7 +86,7 @@
                 break;
 
             case 'error':
-                console.error('Errore dal worker:', data);
+                console.error('Error from worker:', data);
                 break;
         }
     };
@@ -167,7 +175,7 @@
         gl.linkProgram(shaderProgram);
 
         if (!gl.getProgramParameter(shaderProgram, gl.LINK_STATUS)) {
-            console.error("Errore nel linking dello shader: " + gl.getProgramInfoLog(shaderProgram));
+            console.error("Shader linking error: " + gl.getProgramInfoLog(shaderProgram));
             return null;
         }
         return shaderProgram;
@@ -179,7 +187,7 @@
         gl.compileShader(shader);
 
         if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            console.error("Errore nella compilazione dello shader: " + gl.getShaderInfoLog(shader));
+            console.error("Shader compilation error: " + gl.getShaderInfoLog(shader));
             gl.deleteShader(shader);
             return null;
         }
@@ -202,7 +210,7 @@
 
     function updateTextureWithData(gl, texture, width, height, dataArray) {
         gl.bindTexture(gl.TEXTURE_2D, texture);
-        // Aggiorna solo i pixel esistenti senza riallocare la texture
+        // Update only existing pixels without reallocating the texture
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, dataArray);
     }
 
@@ -256,30 +264,32 @@
     }
 
     // ============================================
-    // Rendering Loop - Polling a 30 FPS
+    // Rendering Loop - Polling at 30 FPS
     // ============================================
-    // Il main thread richiede il frame al worker a intervalli di 30 FPS
-    // Il worker gira alla massima velocità, ma il rendering è limitato
+    // The main thread requests frames from the worker at 30 FPS intervals.
+    // Uses setTimeout instead of requestAnimationFrame: in many contexts
+    // (unfocused tab, embedded browser) rAF is throttled to ~1 Hz,
+    // while setTimeout stays responsive. The check cost is negligible.
     let renderLoopActive = false;
     let lastPollTime = 0;
     const POLL_INTERVAL = 33.33; // 30 FPS
 
-    function renderLoop(timestamp) {
+    function renderLoop() {
         if (!renderLoopActive) return;
 
-        // Polling: richiede il frame al worker
-        if (timestamp - lastPollTime >= POLL_INTERVAL) {
-            lastPollTime = timestamp;
+        const now = performance.now();
+        if (now - lastPollTime >= POLL_INTERVAL) {
+            lastPollTime = now;
             worker.postMessage({ type: 'getFrame' });
         }
 
-        requestAnimationFrame(renderLoop);
+        setTimeout(renderLoop, 8);
     }
 
     function startRendering() {
         renderLoopActive = true;
         lastPollTime = 0;
-        requestAnimationFrame(renderLoop);
+        setTimeout(renderLoop, 0);
     }
 
     function stopRendering() {
@@ -305,14 +315,25 @@
             audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 });
             audioSampleRate = audioCtx.sampleRate;
 
+            // If AudioContext is already running (no autoplay block), notify the worker immediately
+            if (audioCtx.state === 'running') {
+                hasUserInteracted = true;
+                audioReadySent = true;
+                worker.postMessage({ type: 'audioReady' });
+                return;
+            }
+
             document.body.addEventListener('click', async () => {
                 if (!hasUserInteracted && audioCtx && audioCtx.state === 'suspended') {
                     try {
                         await audioCtx.resume();
                         hasUserInteracted = true;
+                        audioReadySent = true;
                         console.log("AudioContext resumed");
+                        // Notify the worker: it can now start generating audio
+                        worker.postMessage({ type: 'audioReady' });
                     } catch (e) {
-                        console.error("Errore nel resume dell'AudioContext:", e);
+                        console.error("Error resuming AudioContext:", e);
                     }
                 }
             }, { once: true });
@@ -351,11 +372,15 @@
     setupAudio();
 
     // Invia messaggio al worker per iniziare
+    // URL param: ?crt=nome.crt (default mayhem.crt), ?shell=1 (shell VT100)
+    const urlParams = new URLSearchParams(window.location.search);
     worker.postMessage({
         type: 'init',
         data: {
             wasmExecUrl: 'wasm_exec.js',
-            wasmUrl: 'symphony.wasm'
+            wasmUrl: 'symphony.wasm',
+            cartridgeName: urlParams.get('crt') || 'mayhem.crt',
+            noShell: urlParams.get('shell') !== '1'
         }
     });
 </script>

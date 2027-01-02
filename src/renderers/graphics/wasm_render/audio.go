@@ -68,7 +68,7 @@ func (a *Audio) initWasm() error {
 		a.audioCtx = args[0]
 		a.sampleRate = args[1].Float()
 		a.onSamplesReady = args[2]
-		a.running = !a.audioCtx.IsUndefined() && a.audioCtx.Get("state").String() == "running"
+		a.running = !a.audioCtx.IsUndefined() && !a.audioCtx.IsNull() && a.audioCtx.Get("state").String() == "running"
 		return nil
 	}
 	setRunning := func(_ js.Value, args []js.Value) interface{} {

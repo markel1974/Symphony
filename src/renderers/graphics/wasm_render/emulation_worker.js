@@ -1,5 +1,5 @@
-// Web Worker per l'emulazione C64
-// Esegue l'emulazione in un thread separato per non bloccare il main thread
+// Web Worker for C64 emulation
+// Runs emulation in a separate thread to avoid blocking the main thread
 
 let _go = null;
 let _wasmInstance = null;
@@ -24,6 +24,10 @@ const _audioViewsCache = new Map();
 const _videoPool = [];
 const _audioPool = [];
 
+// Audio gating: the worker does not generate audio until the main thread
+// confirms the AudioContext is in 'running' state (after user interaction).
+let _audioEnabled = false;
+
 self.onmessage = async function(e) {
     const { type, data } = e.data;
 
@@ -34,7 +38,7 @@ self.onmessage = async function(e) {
         return;
     }
 
-    // Guardia unica: ignora qualsiasi comando finché WASM non è pronto
+    // Single guard: ignore any command until WASM is ready
     if (!_isInitialized) {
         return;
     }
@@ -61,7 +65,7 @@ self.onmessage = async function(e) {
             const height = _getDisplayHeightFunction();
             const surfaceData = getWasmSurfaceView();
 
-            // Prende un Uint8Array riciclato se disponibile e della stessa lunghezza
+            // Reuse a recycled Uint8Array if available and of the same length
             let fc = _videoPool.pop();
             if (!fc || fc.length !== surfaceData.length) {
                 fc = new Uint8Array(surfaceData.length);
@@ -83,6 +87,14 @@ self.onmessage = async function(e) {
                 _audioPool.push(data);
             }
             break;
+
+        case 'audioReady':
+            // Main thread confirms AudioContext is running: enable audio production
+            _audioEnabled = true;
+            if (_wasmAudioSetRunning) {
+                _wasmAudioSetRunning(true);
+            }
+            break;
     }
 };
 
@@ -99,7 +111,7 @@ function getWasmSurfaceView() {
 
 function getWasmAudioView(ptr, samples) {
     const currentBuffer = _wasmInstance.exports.mem.buffer;
-    // Se Go ha espanso la memoria (memory.grow), svuota la cache
+    // If Go expanded memory (memory.grow), clear the cache
     if (_lastAudioWasmBuffer !== currentBuffer) {
         _lastAudioWasmBuffer = currentBuffer;
         _audioViewsCache.clear();
@@ -114,12 +126,38 @@ function getWasmAudioView(ptr, samples) {
 
 async function initWorker(config) {
     try {
-        // Carica wasm_exec.js
+        // Load wasm_exec.js
         importScripts(config.wasmExecUrl);
+
+        // Build the config read by the Go code (main/main.go does
+        // js.Global().Get("symphonyConfig") and exits if undefined).
+        // In the worker js.Global() is self, so it must be set before _go.run().
+        const symphonyConfig = {
+            useStub: false,
+            cartridgeName: config.cartridgeName || 'mayhem.crt',
+            cartridgeBuffer: undefined,
+            // wasm.html has no console UI: by default the worker starts without VT100 shell
+            noShell: config.noShell !== false,
+            consoleAuth: config.consoleAuth === true,
+            consoleUser: config.consoleUser || '',
+            consolePass: config.consolePass || '',
+        };
+
+        // The worker downloads the cartridge buffer (fetch is available in workers).
+        // main.go requires cartridgeBuffer non-null when cartridgeName is set.
+        if (symphonyConfig.cartridgeName) {
+            const cartResp = await fetch(symphonyConfig.cartridgeName);
+            if (!cartResp.ok) {
+                throw new Error('Unable to load cartridge "' + symphonyConfig.cartridgeName + '" (HTTP ' + cartResp.status + ')');
+            }
+            symphonyConfig.cartridgeBuffer = await cartResp.arrayBuffer();
+        }
+
+        self.symphonyConfig = symphonyConfig;
 
         _go = new Go();
 
-        // Carica e istanzia il modulo WASM
+        // Load and instantiate the WASM module
         const result = await WebAssembly.instantiateStreaming(
             fetch(config.wasmUrl),
             _go.importObject
@@ -127,15 +165,15 @@ async function initWorker(config) {
 
         _wasmInstance = result.instance;
 
-        // Esegui il modulo Go
+        // Run the Go module
         _go.run(_wasmInstance).catch(err => {
             self.postMessage({ type: 'error', data: 'Go runtime error: ' + err.message });
         });
 
-        // Aspetta che le funzioni siano registrate
+        // Wait for functions to be registered
         await waitForFunctions();
 
-        // Configura l'audio: il worker legge i samples dalla memoria WASM e li invia al main thread tramite postMessage
+        // Configure audio: the worker reads samples from WASM memory and sends them to the main thread via postMessage
         setupAudioBridge();
 
         _isInitialized = true;
@@ -154,7 +192,7 @@ async function initWorker(config) {
         return;
     }
 
-    // Avvia automaticamente l'emulazione solo se l'init è andato a buon fine
+    // Automatically start emulation only if init succeeded
     startEmulation();
 }
 
@@ -192,14 +230,15 @@ function waitForFunctions(maxAttempts = 50) {
     });
 }
 
-// onAudioSamplesReady Callback invocata dal Go code: riceve (ptr, samples)
-// ptr è l'indirizzo nella memoria lineare WASM del primo sample float32
+// onAudioSamplesReady callback invoked by the Go code: receives (ptr, samples)
+// ptr is the address in WASM linear memory of the first float32 sample
 function onAudioSamplesReady(ptr, samples) {
-    if (samples <= 0) {
+    // If audio is not enabled (main thread not ready), discard samples
+    if (!_audioEnabled || samples <= 0) {
         return;
     }
     const samplesArray = getWasmAudioView(ptr, samples);
-    // Prende un Float32Array riciclato se disponibile e della stessa lunghezza
+    // Reuse a recycled Float32Array if available and of the same length
     let copy = _audioPool.pop();
     if (!copy || copy.length !== samples) {
         copy = new Float32Array(samples);
@@ -208,18 +247,21 @@ function onAudioSamplesReady(ptr, samples) {
     self.postMessage({ type: 'audio', data: { samples: copy } }, [copy.buffer]);
 }
 
-// Configura il bridge audio per il worker
-// Il Go code registra wasmAudioInit(ctx, sampleRate, onSamplesReady)
-// Nel worker non abbiamo AudioContext, quindi passiamo null e
-// forniamo una callback che legge dalla memoria WASM e invia al main thread
+// Configure the audio bridge for the worker
+// The Go code registers wasmAudioInit(ctx, sampleRate, onSamplesReady)
+// In the worker there is no AudioContext, so we pass undefined and
+// provide a callback that reads from WASM memory and sends to the main thread.
+// Audio production stays disabled (_audioEnabled = false) until the
+// main thread sends 'audioReady' (AudioContext running after user interaction).
 function setupAudioBridge() {
     const sampleRate = 44100;
-    // Inizializza l'audio nel Go code
-    // Passiamo null per audioCtx (non disponibile nel worker)
-    // Il Go code memorizza la callback e la usa in Write()
-    _wasmAudioInit(null, sampleRate, onAudioSamplesReady);
-    // Segna l'audio come "running" per permettere la scrittura
-    _wasmAudioSetRunning(true);
+    // Initialize audio in the Go code
+    // Pass undefined for audioCtx (not available in the worker)
+    // The Go code stores the callback and uses it in Write()
+    // undefined (not null): the Go code does audioCtx.Get("state") and would panic on null
+    _wasmAudioInit(undefined, sampleRate, onAudioSamplesReady);
+    // Audio disabled: the Go code will not generate samples until 'audioReady' arrives
+    _wasmAudioSetRunning(false);
 }
 
 function startEmulation() {

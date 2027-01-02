@@ -47,7 +47,7 @@ func JsBufferToGoBytes(jsValue js.Value) ([]byte, error) {
 	}
 	length := jsTypedArray.Get("byteLength").Int()
 	if length == 0 {
-		return []byte{}, nil // Restituisce una slice vuota se la lunghezza è 0
+		return []byte{}, nil // Return an empty slice if length is 0
 	}
 	goByteSlice := make([]byte, length)
 	copiedBytes := js.CopyBytesToGo(goByteSlice, jsTypedArray)
