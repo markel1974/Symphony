@@ -838,20 +838,23 @@ func (sp *SpritesUnit) Phase2() {
 	if t.displayCheck {
 		sp.lineFlags = sp.currentSpriteFlags
 	}
-	colStart := t.colStart
+	col1 := t.colStart
+	col8 := col1 + characterPixelWidth
+	col4 := col1 + phase2Pixel
 	// Fast path (>99.9% of cycles): no mid-cycle change to $D01B, $D01C, or $D01D,
 	// so pixels [4..8) share identical latches and render in a single pass.
 	if ((sp.mdp ^ sp.latchMdp) | (sp.mxe ^ sp.latchMxe) | (sp.mmc ^ sp.latchMmc)) == 0 {
-		sp.drawSprites(t.x0, t.x1, colStart, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
+		sp.drawSprites(t.colStart, col4, col8, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
 		return
 	}
-	pixel6 := colStart + spriteLatchPixel
+
+	col6 := col1 + spriteLatchPixel
+	col7 := col1 + spriteLatchMcPixel
 	// pixels 4-5: bits latched in the previous cycle
-	sp.drawSprites(t.x0, pixel6, colStart, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
+	sp.drawSprites(col1, col4, col6, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
 	sp.latchMdp = sp.mdp
 	sp.latchMxe = sp.mxe
-	pixel7 := colStart + spriteLatchMcPixel
-	sp.drawSprites(pixel6, pixel7, colStart, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
+	sp.drawSprites(col1, col6, col7, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
 	if toggled := sp.mmc ^ sp.latchMmc; toggled != 0 {
 		for m := toggled; m != 0; m &= m - 1 {
 			sNum := uint8(mathbits.TrailingZeros8(m))
@@ -859,7 +862,7 @@ func (sp *SpritesUnit) Phase2() {
 		}
 		sp.latchMmc = sp.mmc
 	}
-	sp.drawSprites(pixel7, t.x1, colStart, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
+	sp.drawSprites(col1, col7, col8, t.xMatch, t.dmaPtr, t.dmaData, t.vc, t.displayAccess)
 }
 
 // drawColumn8Phi1 generates the φ1 half of the sprite pixels of the column [x0, x1)
@@ -867,9 +870,10 @@ func (sp *SpritesUnit) Phase2() {
 // sprite DMA cycles marked in this cycle belong to this column.
 //
 //go:nosplit
-func (sp *SpritesUnit) drawColumn8Phi1(x0 int, xMatch uint8, vc uint16, displayAccess bool) {
-	sp.drawSprites(x0, x0+phase2Pixel, x0, xMatch, sp.dmaPtr, sp.dmaData, vc, displayAccess)
-	sp.column.Update(x0, x0+characterPixelWidth, x0+phase2Pixel, xMatch, vc, sp.dmaPtr, sp.dmaData, sp.displayCheck, displayAccess)
+func (sp *SpritesUnit) drawColumn8Phi1(colStart int, xMatch uint8, vc uint16, displayAccess bool) {
+	dmaPtr, dmaData, displayCheck := sp.dmaPtr, sp.dmaData, sp.displayCheck
+	sp.drawSprites(colStart, colStart, colStart+phase2Pixel, xMatch, dmaPtr, dmaData, vc, displayAccess)
+	sp.column.Update(colStart, xMatch, vc, dmaPtr, dmaData, displayCheck, displayAccess)
 	sp.dmaPtr = 0
 	sp.dmaData = 0
 	sp.displayCheck = false
@@ -881,7 +885,7 @@ func (sp *SpritesUnit) drawColumn8Phi1(x0 int, xMatch uint8, vc uint16, displayA
 // and fully inlined per-pixel collision/beam emission.
 //
 //go:nosplit
-func (sp *SpritesUnit) drawSprites(x0, x1, colStart int, xMatch, dmaPtr, dmaData uint8, vc uint16, displayAccess bool) {
+func (sp *SpritesUnit) drawSprites(colStart, x0, x1 int, xMatch, dmaPtr, dmaData uint8, vc uint16, displayAccess bool) {
 	if x0 >= x1 {
 		return
 	}

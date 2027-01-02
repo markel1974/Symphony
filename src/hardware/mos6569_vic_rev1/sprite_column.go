@@ -9,7 +9,6 @@ package mos6569
 // φ2 breaks spritesplit/ss-xpos and spritex/testsuite).
 type SpriteColumn struct {
 	pending       bool
-	x0, x1        int
 	colStart      int
 	xPos          [spritesNumber]int
 	xMatch        uint8 // bitmask of sprites whose X comparator position falls within [colStart, colStart+8)
@@ -29,11 +28,9 @@ func NewSpriteColumn() *SpriteColumn {
 // xPos entries for matching sprites (xMatch) are written directly in place prior to Update.
 //
 //go:nosplit
-func (t *SpriteColumn) Update(x0, x1, head int, xMatch uint8, vc uint16, dmaPtr, dmaData uint8, displayCheck bool, displayAccess bool) {
+func (t *SpriteColumn) Update(colStart int, xMatch uint8, vc uint16, dmaPtr, dmaData uint8, displayCheck bool, displayAccess bool) {
 	t.pending = true
-	t.x0 = head
-	t.x1 = x1
-	t.colStart = x0
+	t.colStart = colStart
 	t.xMatch = xMatch
 	t.vc = vc
 	t.dmaPtr = dmaPtr
