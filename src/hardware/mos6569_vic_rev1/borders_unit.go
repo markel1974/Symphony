@@ -208,9 +208,36 @@ func (b *BordersUnit) flipFlopAt(p int) uint8 {
 	}
 	return b.horizontalFlipFlop
 }
-
+// getMask returns the 4-bit border flip-flop mask for pixels [p0, p0+4).
+//
+//go:nosplit
 func (b *BordersUnit) getMask(p0 int) uint8 {
-	mask := b.flipFlopAt(p0) | (b.flipFlopAt(p0+1) << 1) | (b.flipFlopAt(p0+2) << 2) | (b.flipFlopAt(p0+3) << 3)
+	// Inline flipFlopAt logic to avoid 4 function calls
+	isStage17Or55 := b.cycleStage == borderStageCycle17 || b.cycleStage == borderStageCycle55
+	ffBefore := b.ffBeforePx7
+	ffMain := b.horizontalFlipFlop
+
+	mask := uint8(0)
+	if p0 < borderWidth-1 && isStage17Or55 {
+		mask |= ffBefore
+	} else {
+		mask |= ffMain
+	}
+	if p0+1 < borderWidth-1 && isStage17Or55 {
+		mask |= ffBefore << 1
+	} else {
+		mask |= ffMain << 1
+	}
+	if p0+2 < borderWidth-1 && isStage17Or55 {
+		mask |= ffBefore << 2
+	} else {
+		mask |= ffMain << 2
+	}
+	if p0+3 < borderWidth-1 && isStage17Or55 {
+		mask |= ffBefore << 3
+	} else {
+		mask |= ffMain << 3
+	}
 	return mask
 }
 
