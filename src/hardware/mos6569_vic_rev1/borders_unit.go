@@ -21,15 +21,15 @@ type BordersUnit struct {
 	*component.BaseComponent
 	reflect            *BordersUnitReflect
 	beam               *RasterBeam
-	horizontalFlipFlop uint8
-	verticalFlipFlop   uint8
-	column             int   // border column of the current cycle (-1: none)
-	cycleStage         uint8 // active X-comparator pixel-7 stage in the current cycle
-	ffBeforePx7        uint8 // horizontalFlipFlop value on pixels 0..6 of cycle 17 / cycle 55
-	columnSel          bool  // columnSel indicates whether column selection mode is enabled.
+	column             int    // border column of the current cycle (-1: none)
 	dyTop              uint16 // Comparison values for borders logic
 	dyBottom           uint16 // Comparison values for borders logic
+	horizontalFlipFlop uint8
+	ffBeforePx7        uint8 // horizontalFlipFlop value on pixels 0..6 of cycle 17 / cycle 55
+	cycleStage         uint8 // active X-comparator pixel-7 stage in the current cycle
+	verticalFlipFlop   uint8
 	ec                 uint8 // VIC register - border
+	columnSel          bool  // columnSel indicates whether column selection mode is enabled.
 	den                bool  // den bit
 }
 
@@ -97,6 +97,7 @@ func (b *BordersUnit) WriteEc(data uint8) {
 //go:nosplit
 func (b *BordersUnit) NewCycle() {
 	b.column = -1
+	b.ffBeforePx7 = 0
 	b.cycleStage = borderStageNone
 }
 
@@ -131,12 +132,24 @@ func (b *BordersUnit) SetDYBottom(bottom uint16) {
 	b.dyBottom = bottom
 }
 
+// updateVFF evaluates the vertical border comparators without the intra-cycle
+// φ2 Cycle-17 re-evaluation (used during φ1 before BeginColumn).
+//
+//go:nosplit
+func (b *BordersUnit) updateVFF(rasterY uint16) {
+	if b.dyBottom == rasterY {
+		b.verticalFlipFlop = 1
+	} else if b.dyTop == rasterY && b.den {
+		b.verticalFlipFlop = 0
+	}
+}
+
 // Column38Update updates the sequencer state for column 38 based on the horizontal and vertical flip-flop states.
 // Note: on the MOS 6569, the 38-column left comparison (X=$01F, beam x=39) already occurred on pixel 7 of cycle 17.
 //
 //go:nosplit
 func (b *BordersUnit) Column38Update(rasterY uint16) {
-	b.UpdateVerticalFlipFlop(rasterY)
+	b.updateVFF(rasterY)
 }
 
 // Column40Update evaluates the left horizontal border comparators in cycle 17 (beam x=32..39):
@@ -145,15 +158,16 @@ func (b *BordersUnit) Column38Update(rasterY uint16) {
 //
 //go:nosplit
 func (b *BordersUnit) Column40Update(rasterY uint16) {
-	b.UpdateVerticalFlipFlop(rasterY)
-	if b.columnSel && b.verticalFlipFlop == 0 {
+	b.updateVFF(rasterY)
+	ff := b.horizontalFlipFlop
+	if b.verticalFlipFlop == 0 {
+		if b.columnSel {
+			ff = 0
+		}
 		b.horizontalFlipFlop = 0
 	}
-	b.ffBeforePx7 = b.horizontalFlipFlop
+	b.ffBeforePx7 = ff
 	b.cycleStage = borderStageCycle17
-	if !b.columnSel && b.verticalFlipFlop == 0 {
-		b.horizontalFlipFlop = 0
-	}
 }
 
 // Column55Apply evaluates the 38-column right border comparator in cycle 55 (X=$14F -> beam x=343, pixel 7 of cycle 55).
@@ -198,69 +212,65 @@ func (b *BordersUnit) BeginColumn(idx uint8) {
 	b.column = int(idx)
 }
 
-// flipFlopAt returns the main border flip-flop at pixel p of the column of
-// this cycle: in cycles 17/55 the 38-column comparator switches it at pixel 7.
-//
-//	func (b *BordersUnit) flipFlopAt(p int) uint8 {
-//		if p < borderWidth-1 && (b.cycleStage == borderStageCycle17 || b.cycleStage == borderStageCycle55) {
-//			return b.ffBeforePx7
-//		}
-//		return b.horizontalFlipFlop
-//	}
-//
-
-// getMask returns the 4-bit border flip-flop mask for pixels [p0, p0+4).
+// drawPhi1 writes the φ1 half (pixels 0..3) of a border column.
+// On pixels 0..3 (all < pixel 7), the active flip-flop is uniform across all 4 pixels.
 //
 //go:nosplit
-func (b *BordersUnit) getMask(p0 int) uint8 {
-	// Branchless: compute ff for each pixel without branches
-	isStage17Or55 := b.cycleStage == borderStageCycle17 || b.cycleStage == borderStageCycle55
-	ffBefore := b.ffBeforePx7
-	ffMain := b.horizontalFlipFlop
-
-	// For each pixel, select ffBefore if (p < 7 && isStage17Or55), else ffMain
-	// Since p0 is always 0 or phase2Pixel (4), we can use bit manipulation:
-	// pixel p uses ffBefore if p < 7 && isStage17Or55
-
-	// Build mask using bitwise ops to avoid branches
-	mask := uint8(0)
-	for i := 0; i < 4; i++ {
-		p := p0 + i
-		if p < borderWidth-1 && isStage17Or55 {
-			mask |= ffBefore << uint(i)
-		} else {
-			mask |= ffMain << uint(i)
-		}
+func (b *BordersUnit) drawPhi1() {
+	ff := b.horizontalFlipFlop
+	if b.cycleStage != borderStageNone {
+		ff = b.ffBeforePx7
 	}
-	return mask
-}
-
-// draw4 outputs the border over the pixels [p0, p1) of the column of this
-// cycle where the main border flip-flop is set. The pixels carry $D020 into
-// the color resolution stage of the beam.
-//
-//go:nosplit
-func (b *BordersUnit) draw(mask uint8, p0 int) {
-	base := b.column * borderWidth
-	offset := base + p0
-	c := Sourced(srcEC, b.ec)
-	if mask == 0xf { // FAST: bordo completamente chiuso
-		b.beam.Draw4(offset, c, c, c, c)
+	if ff == 0 {
 		return
 	}
-	// SLOW: transizione di bordo (solo 1..3 pixel attivi)
-	if mask&1 != 0 {
-		b.beam.Draw(offset, c)
+	offset := b.column << 3
+	c := Sourced(srcEC, b.ec)
+	beam := b.beam
+	if offset <= beam.lineWidth-4 && offset >= beam.resolved {
+		beam.pixels32[(uint(offset)&pixelsMask)>>2] = uint32(c) * 0x01010101
+		if end := offset + 4; end > beam.drawnEnd {
+			beam.drawnEnd = end
+		}
+		return
 	}
-	if mask&2 != 0 {
-		b.beam.Draw(offset+1, c)
+	beam.Draw4(offset, c, c, c, c)
+}
+
+// drawPhi2 writes the φ2 half (pixels 4..7) of a border column.
+// Pixels 4..6 share ffBefore (when cycleStage != borderStageNone), while pixel 7 uses horizontalFlipFlop.
+//
+//go:nosplit
+func (b *BordersUnit) drawPhi2() {
+	ffMain := b.horizontalFlipFlop != 0
+	ffBefore := ffMain
+	if b.cycleStage != borderStageNone {
+		ffBefore = b.ffBeforePx7 != 0
 	}
-	if mask&4 != 0 {
-		b.beam.Draw(offset+2, c)
+	if !ffBefore && !ffMain {
+		return
 	}
-	if mask&8 != 0 {
-		b.beam.Draw(offset+3, c)
+	offset := (b.column << 3) + phase2Pixel
+	c := Sourced(srcEC, b.ec)
+	beam := b.beam
+	if ffBefore != ffMain {
+		if ffBefore {
+			beam.Draw(offset, c)
+			beam.Draw(offset+1, c)
+			beam.Draw(offset+2, c)
+		} else {
+			beam.Draw(offset+3, c)
+		}
+		return
 	}
+	if offset <= beam.lineWidth-4 && offset >= beam.resolved {
+		beam.pixels32[(uint(offset)&pixelsMask)>>2] = uint32(c) * 0x01010101
+		if end := offset + 4; end > beam.drawnEnd {
+			beam.drawnEnd = end
+		}
+		return
+	}
+	beam.Draw4(offset, c, c, c, c)
 }
 
 // DrawColumn outputs the φ1 half (pixels 0-3) of the border column of this
@@ -268,11 +278,8 @@ func (b *BordersUnit) draw(mask uint8, p0 int) {
 //
 //go:nosplit
 func (b *BordersUnit) DrawColumn() {
-	if b.column < 0 {
-		return
-	}
-	if mask := b.getMask(0); mask > 0 {
-		b.draw(mask, 0)
+	if (b.horizontalFlipFlop|b.ffBeforePx7) != 0 && b.column >= 0 {
+		b.drawPhi1()
 	}
 }
 
@@ -283,11 +290,8 @@ func (b *BordersUnit) DrawColumn() {
 //
 //go:nosplit
 func (b *BordersUnit) Phase2() {
-	if b.column < 0 {
-		return
-	}
-	if mask := b.getMask(phase2Pixel); mask > 0 {
-		b.draw(mask, phase2Pixel)
+	if (b.horizontalFlipFlop|b.ffBeforePx7) != 0 && b.column >= 0 {
+		b.drawPhi2()
 	}
 }
 
@@ -295,12 +299,7 @@ func (b *BordersUnit) Phase2() {
 //
 //go:nosplit
 func (b *BordersUnit) UpdateVerticalFlipFlop(rasterY uint16) {
-	// The border unit: vertical border comparators are active every cycle.
-	if b.dyBottom == rasterY {
-		b.verticalFlipFlop = 1
-	} else if b.dyTop == rasterY && b.den {
-		b.verticalFlipFlop = 0
-	}
+	b.updateVFF(rasterY)
 	if b.cycleStage == borderStageCycle17 && b.column >= 0 {
 		b.horizontalFlipFlop = b.ffBeforePx7
 		if !b.columnSel && b.verticalFlipFlop == 0 {
